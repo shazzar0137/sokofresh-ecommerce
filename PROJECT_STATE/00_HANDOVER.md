@@ -1,12 +1,14 @@
 # 00 Handover
 
-_Last updated: 2026-11-27 evening (Phase 3 closed: PR #1 and PR #2 merged; `main` = `809964b`)_
+_Last updated: 2026-11-30 (Phase 4 backend catalogue slice done on `feature/phase-4-catalogue-slice`, PR open, not merged; `main` = `c0a2047`)_
+
+> **Phase 4 backend: quality gate passed for development** (`backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md`, review `PHASE_4_BACKEND_REVIEW.md`): D-055 implemented; catalogue, inventory, store settings, zones, Django admin, 7 public read endpoints, demo seed; 633 tests, 97% coverage; 6 independent reviews + re-review, no open Critical/High. **Owner to:** review and merge the PR; confirm D-056 (ADR-0014 items 22–34); decide KI-013 (admin static files) and KI-023 (media storage) before deployment; KI-022 remainder with KI-014. Frontend Phase 4 (catalogue screens) can start from CONTRACTS.md F-9..F-20.
 
 > **Phase 3 integration gate: passed for development.** The owner merged PR #2 (2026-11-27 15:13 Nairobi) after the review (`docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`). **Not approved for deployment:** KI-007 and KI-012 to KI-015 remain open by design.
 
 > **GitHub:** Claude can push feature branches (Claude GitHub App). The owner merges by pull request. `main` is protected by the ruleset "Protect main" (no deletion, no force push, PR required, 0 approvals); it currently requires only *Secret scan (gitleaks)*, so the other seven checks still need adding (KI-020).
 
-> **Before Phase 4:** the owner's go-ahead. KI-011 is decided (D-055) and is implemented as the first Phase 4 backend task. KI-022 is decided in the Phase 4 design. KI-013 waits until Phase 8.
+> **Phase 4:** go-ahead given by the owner (2026-11-30 brief). KI-011 resolved (D-055 implemented). KI-022 partly mitigated, rest escalated (D-058). KI-013 raised to a deployment blocker.
 
 ## Continuity rule
 
@@ -22,7 +24,7 @@ Goal: a complete, secure, maintainable, production-ready application.
 
 ## Current phase
 
-**Phase 2 is complete.** **Phase 3 (Foundations)** is built and on `main` (PR #1, 2026-11-27): backend (`PHASE_3_BACKEND_COMPLETION_REPORT.md`) and frontend (`PHASE_3_FRONTEND_COMPLETION_REPORT.md`). The Architect's integration review and its corrections are on PR #2, awaiting the owner. Storefront features are not built (Phase 4 onward).
+Phases 1–3 complete (Phase 3 merged by PR #1 and #2). **Phase 4 (catalogue slice): backend done** on `feature/phase-4-catalogue-slice` (PR open, awaiting the owner); **frontend catalogue screens not started** (Frontend session, using the Phase 4 contract).
 
 ## Approved architecture (summary)
 
@@ -47,12 +49,13 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 - Phase 3 frontend (merged): Next.js 16.4.6 App Router, design tokens from the PDF/Figma, foundation components, typed API client, MSW, security headers, same-origin rewrites; independent frontend review (`frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md`).
 - Phase 3 integration review (2026-11-27, PR #2, merged): 6 independent reviewers + re-review; fixes for production CSRF behind the rewrite, admin login attempt limits and MFA start-up gate, extra password routes, settings validation, CI path filters, a real-stack CI job, contract and coverage gaps. Latest results: backend 272 tests, 96% coverage; frontend 360 Vitest + 53 Playwright; real-stack smoke all checks passing; all four workflows green on GitHub.
 - ADR-0014 and D-046 confirmed by the owner (2026-11-27, D-052).
-- KI-011 decided by the owner (2026-11-27, D-055): nullable phone (unique when present) + separate hash column on account deletion.
+- KI-011 decided by the owner (2026-11-27, D-055) and implemented (2026-11-30, D-057).
+- **Phase 4 backend (2026-11-30, branch, not merged):** catalogue (categories, farms/suppliers, products with English/Swahili names, integer KES and was-price, images, meal kits), inventory (stock levels, append-only history with DB trigger, locked set/adjust services), store settings (single row), delivery zones, Django admin with audit log, 7 public read endpoints (search en/sw with typo tolerance), demo seed command; contract v0.2.0 and frontend types regenerated; 633 tests, 97% coverage; independent reviews and re-review done.
 
 ## Outstanding
 
-- **Owner:** add the seven remaining required checks to the "Protect main" ruleset (KI-020); give the go-ahead for Phase 4; create the Neon development project; KRA PIN and ODPC registration (coming soon); real dispatch point; choose the delivery partner; Google Cloud billing account for Maps; slot times and cut-offs for slot areas. Accountant check of retention: future update.
-- Open known issues: see `04_KNOWN_ISSUES.md`; **KI-014 (client IP through the Next.js rewrite) and KI-007 (admin MFA) block any deployment**.
+- **Owner:** review and merge the Phase 4 backend PR; confirm D-056; decide KI-013 and KI-023 (D-058); set business values in admin (free-delivery threshold, low-stock number, zone fees, dispatch point); add the seven remaining required checks to the "Protect main" ruleset (KI-020); create the Neon development project; KRA PIN and ODPC registration (coming soon); real dispatch point; choose the delivery partner; Google Cloud billing account for Maps; slot times and cut-offs for slot areas. Accountant check of retention: future update.
+- Open known issues: see `04_KNOWN_ISSUES.md`; **KI-007 (admin MFA), KI-013 (admin static files), KI-014 (client IP through the rewrite) and KI-023 (media storage) block any deployment**.
 
 ## Architectural constraints
 
@@ -65,6 +68,7 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 
 ## Next action
 
-1. Owner: add the seven remaining required checks to the "Protect main" ruleset (review report §7, KI-020).
-2. Owner: go-ahead for Phase 4.
-3. Phase 4, in order: implement D-055 (KI-011: user phone nullable + hash column, migration and tests) before any table references users; decide KI-022 in the Phase 4 design; then the catalogue slice (backend API first, Schemathesis with it; then the frontend catalogue). Explain each new package before installing.
+1. Owner: review PR "Phase 4 backend: catalogue slice" and merge if satisfied; confirm D-056 (ADR-0014 items 22–34, incl. `tile_tone`).
+2. Owner: decide KI-013 (recommended WhiteNoise) and KI-023 (Cloudflare R2) before Phase 8; KI-022 remainder with KI-014.
+3. Frontend session: Phase 4 catalogue screens (header, home, shop, search, meal kits, zone list picker) against the real API — CONTRACTS.md F-9..F-20, seed with `seed_demo_catalogue --with-store-settings`; acceptance: home/shop show seeded data at 360/768/1280 px, axe clean.
+4. Backend Phase 5 (after go-ahead): accounts and basket; move remaining throttles to the atomic counter (KI-024); staff MFA (KI-007).
