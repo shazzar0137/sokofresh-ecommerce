@@ -42,6 +42,13 @@ def _image_url(request, file) -> str | None:
 # --- Query parameters ------------------------------------------------------------
 
 
+@extend_schema_field(
+    {"type": "string", "minLength": 2, "maxLength": 100, "pattern": "^[^\\u0000]*$"}
+)
+class _SearchField(serializers.CharField):
+    """CharField (refuses NUL, trims spaces); the schema documents both (RR-4)."""
+
+
 class ProductQuerySerializer(serializers.Serializer):
     category = serializers.RegexField(
         # A slug, or empty.
@@ -54,16 +61,16 @@ class ProductQuerySerializer(serializers.Serializer):
             "empty means all categories."
         ),
     )
-    # DRF's CharField already refuses the NUL character.
-    q = serializers.CharField(
+    q = _SearchField(
         min_length=2,
         max_length=100,
         required=False,
         allow_blank=True,
         trim_whitespace=True,
         help_text=(
-            "Search English and Swahili product and category names (2–100 characters; "
-            "empty means no search). Words of 4+ letters tolerate small spelling differences."
+            "Search English and Swahili product and category names (2–100 characters after "
+            "trimming spaces; empty means no search). Words of 4+ letters tolerate small "
+            "spelling differences."
         ),
     )
     ordering = serializers.ChoiceField(

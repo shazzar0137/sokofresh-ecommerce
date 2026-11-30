@@ -47,7 +47,10 @@ def catalogue_data(db, monkeypatch, _keep_test_connection):
     # Generated tests send hundreds of requests; lift the per-IP limit for them.
     from rest_framework.throttling import SimpleRateThrottle
 
+    from apps.core.public_api import AtomicRateThrottle
+
     monkeypatch.setattr(SimpleRateThrottle, "allow_request", lambda self, request, view: True)
+    monkeypatch.setattr(AtomicRateThrottle, "allow_request", lambda self, request, view: True)
     category = CategoryFactory(slug="mboga")
     product = ProductFactory(
         slug="sukuma-wiki", category=category, source=SourceFactory(), compare_at_price_kes=150

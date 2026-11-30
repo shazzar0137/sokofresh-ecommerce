@@ -34,10 +34,10 @@ class Command(BaseCommand):
                 deleted = cursor.rowcount
             total += deleted
             self.stdout.write(f"{alias}: {deleted} expired rows deleted")
-        # Rate-limit windows older than a day (the longest window used is a minute).
+        # Rate-limit windows older than an hour (the longest window used is a minute).
         from apps.core.models import RateLimitCounter
 
-        old = RateLimitCounter.objects.filter(window_start__lt=timezone.now() - timedelta(days=1))
+        old = RateLimitCounter.objects.filter(window_start__lt=timezone.now() - timedelta(hours=1))
         counters = old.delete()[0]
         self.stdout.write(f"rate limits: {counters} old counters deleted")
         total += counters

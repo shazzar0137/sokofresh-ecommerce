@@ -134,7 +134,7 @@ class StoreSettings(models.Model):
 
     @classmethod
     def load(cls) -> "StoreSettings":
-        """The settings row for staff tools, created if missing (migration 0002 creates it)."""
+        """The settings row for staff tools, created if missing (migration 0003 creates it)."""
         obj, _ = cls.objects.get_or_create(singleton=True)
         return obj
 

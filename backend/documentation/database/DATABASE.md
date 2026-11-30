@@ -1,12 +1,13 @@
 # Database (as implemented)
 
-_Updated 2026-11-26 (Phase 3, after the independent review). The full planned data model is in `../architecture/BACKEND_ANALYSIS_2026-11.md` §2–3 (with amendments); tables are added phase by phase._
+_Updated 2026-11-30 (Phase 4 catalogue slice, after its independent review). The full planned data model is in `../architecture/BACKEND_ANALYSIS_2026-11.md` §2–3 (with amendments); tables are added phase by phase._
 
 ## Engine and connection
 
 - **PostgreSQL** via the Django ORM (ADR-0003). Tests run against real PostgreSQL, never SQLite.
 - Connection from the `DATABASE_URL` environment variable (django-environ), e.g. `postgres://user:password@host:5432/db?sslmode=require`. Never written in code.
-- Connections reused for 60 s (`DATABASE_CONN_MAX_AGE`) with health checks.
+- Connections reused for 60 s (`DATABASE_CONN_MAX_AGE`) with health checks; **0 in development** (runserver opens a thread per request and kept connections pile up: reviews SEC-3/PERF-12). Production server and pool size: decide with KI-014 (Phase 8).
+- Extension **`pg_trgm`** (product search), created by migration `catalogue.0001`. It is a "trusted" extension (PostgreSQL 13+), so the database owner creates it without superuser rights; Neon supports it.
 - **Neon pooler:** if `DATABASE_URL` uses Neon's pooled (`-pooler`) host, set `DATABASE_TRANSACTION_POOLER=true` (turns off server-side cursors, which PgBouncer transaction mode cannot handle). With the direct host, leave it unset.
 - Timestamps stored in **UTC**; displayed and cut-offs calculated in **Africa/Nairobi** (`USE_TZ = True`, `TIME_ZONE = "Africa/Nairobi"`).
 
@@ -31,6 +32,26 @@ _Updated 2026-11-26 (Phase 3, after the independent review). The full planned da
 | `sokofresh_cache` | Django database cache | Rate-limit counters. Created by migration `core.0001`; limit 100,000 rows (about 40 MB). Expired rows are removed by `manage.py purge_expired_cache`, which must run from host cron (e.g. hourly; ADR-0011 item 9). Residual risk: a flood from many IP addresses can still evict counters until Turnstile is added in Phase 5 (KI-012) |
 | `django_content_type`, `auth_permission`, `django_migrations` | Django | Framework bookkeeping |
 
+## Tables added in Phase 4
+
+| Table | Purpose | Main database rules |
+|---|---|---|
+| `catalogue_category` | Category tabs (data, not code) | unique slug (format CHECK); English and Swahili names not blank |
+| `catalogue_source` | Farm or supplier profile; contact columns are **staff only** | kind in (farm, supplier) |
+| `catalogue_product` | Products | integer KES `price_kes` > 0; `compare_at_price_kes` NULL or > price; names/unit not blank; `tile_tone` one of 15 design colours or empty; category PROTECT; `is_demo` marks seed data |
+| `catalogue_productimage` | Photos, ordered | alt text not blank; files re-encoded on upload and deleted with the row |
+| `catalogue_mealkit`, `catalogue_mealkititem` | Kits and their items | price > 0; an image needs alt text; item quantity > 0; one row per product per kit; product PROTECT |
+| `inventory_stocklevel` | Sellable stock now, one row per product (created with the product) | quantity ≥ 0; low-stock threshold NULL or ≤ 50. A plain `save()` never writes the quantity |
+| `inventory_stockmovement` | Append-only stock history (who, when, change, result, reason, note) | change ≠ 0; result ≥ 0; reason in list; **trigger refuses UPDATE and DELETE** (migration `inventory.0002`); product and actor PROTECT |
+| `store_storesettings` | One row (created by migration `store.0003`) | singleton CHECK + unique; at least one payment timing (B-5); fast radius 1–200 km (default 42, B-14); dispatch point both-or-neither and in range; free-delivery threshold NULL or > 0; low-stock default ≤ 50; an active announcement needs text |
+| `delivery_deliveryzone` | Zones for the zone picker | county in (nairobi, kiambu, kajiado, machakos) (B-8); mode in (fast, slots); ETA both-or-neither, min > 0, max ≥ min, only for fast zones |
+| `core_ratelimitcounter` | Fixed-window request counters for the public catalogue limit | unique (key, window); one atomic `INSERT … ON CONFLICT` per request; old rows removed by `purge_expired_cache` |
+| `auditlog_logentry` | django-auditlog: staff edits to catalogue, prices, stock thresholds, settings and zones, with the staff user; no IP address | Users and stock movements are deliberately not audited (D-055, B-10) |
+
+**How stock changes:** only through `apps/inventory/services.py`, which locks the `StockLevel` row (`SELECT … FOR UPDATE`), checks the result is not negative, saves it and writes a `StockMovement`, in one transaction (backend analysis §3.4). Tested with parallel threads. Known limits (code rules, not database rules): a queryset `.update()` on `quantity_available` or `bulk_update` would change stock without a movement (DB-7); and the role that owns the tables can disable the history trigger or `TRUNCATE` (DB-2: a separate runtime database role is planned for Phase 8, KI-025).
+
+**Search indexes:** GIN trigram indexes on `name_en`/`name_sw` (word-similarity operator) and on `UPPER(name_en)`/`UPPER(name_sw)` (case-insensitive substring); the search combines them with `UNION` because PostgreSQL misjudges an `OR` of them (measured 7 ms vs 224 ms at 30,000 products, re-review: 0.5–58 ms with realistic names). After a bulk import run `VACUUM ANALYZE catalogue_product`: until the GIN indexes' pending list is flushed, PostgreSQL may scan the table instead (re-review RR-6).
+
 ## The custom user model (`accounts_user`)
 
 Created before the first migration (Django cannot easily switch user models later).
@@ -38,7 +59,8 @@ Created before the first migration (Django cannot easily switch user models late
 | Column | Type | Rules |
 |---|---|---|
 | `id` | bigint identity | Primary key; never shown in URLs |
-| `phone` | varchar(16) | **Unique**; login identifier; **CHECK** `^\+254[17][0-9]{8}$` (Kenyan mobile in E.164) |
+| `phone` | varchar(16), nullable | **Unique when present**; login identifier; **CHECK** `^\+254[17][0-9]{8}$` when present. NULL only for a deleted account (D-055) |
+| `phone_hash` | varchar(64), nullable | Keyed HMAC-SHA256 of a deleted account's number (`DJANGO_PHONE_HASH_KEY`, required in production). **CHECKs:** exactly one of phone / phone_hash; 64 lower-case hex; no phone ⇒ inactive and not verified. Partial index for exact lookups |
 | `phone_verified` | boolean | Set when the user confirms a code |
 | `email` | varchar(254), nullable | Optional; **unique ignoring case** when present (`accounts_user_email_unique_ci`); **CHECK** NULL or non-empty, trimmed and lower-case (`accounts_user_email_normalised`); normalised on every save |
 | `full_name` | varchar(150) | Optional |
@@ -52,7 +74,8 @@ The phone CHECK and email uniqueness are **database constraints**, so even code 
 
 - Generated per app with `uv run python manage.py makemigrations`, committed, and never edited after being applied in a shared environment.
 - CI and the test suite fail if a model change has no migration.
-- Current migrations: `core.0001_create_cache_table`, `accounts.0001_initial` (user), `accounts.0002_create_role_groups` (roles), `accounts.0003_user_email_password_constraints`.
+- Current migrations: `core.0001_create_cache_table`, `core.0002_ratelimitcounter`; `accounts.0001`–`0005` (0004–0005: D-055, with a reverse guard that refuses clearly once any account was deleted); `catalogue.0001`–`0002`; `inventory.0001`–`0003` (0002: append-only trigger); `store.0001`–`0003` (0003: creates the settings row); `delivery.0001`–`0002`.
+- Role permissions for the Phase 4 models are added after every `migrate` (`apps/store/permissions.py`, post_migrate); it only adds, so removing a permission later needs a data migration.
 - Admin login accepts local phone formats (`UserManager.get_by_natural_key` normalises).
 
 ## Deploying to a new database
@@ -67,9 +90,10 @@ uv run python manage.py purge_expired_cache
 
 ## Design decision: deleted customers' phone numbers (D-055)
 
-**DB-4 (decided 2026-11-27, D-055; not yet implemented):** the approved deletion plan (backend analysis §3.5) replaces a deleted customer's phone with a one-way hash, but the phone column only accepts real Kenyan numbers (CHECK constraint, 16 characters), and keeping a hashed or old number would also block the number's next owner (Kenyan operators recycle numbers). Decision: make `phone` nullable (unique when present, the Kenyan-number check only when present) and keep the hash in a separate column. Implemented as the first Phase 4 backend task (KI-011).
+**DB-4 (decided 2026-11-27, D-055; implemented 2026-11-30, Phase 4):** the approved deletion plan (backend analysis §3.5) replaces a deleted customer's phone with a one-way hash, but the phone column only accepts real Kenyan numbers (CHECK constraint, 16 characters), and keeping a hashed or old number would also block the number's next owner (Kenyan operators recycle numbers). Decision: make `phone` nullable (unique when present, the Kenyan-number check only when present) and keep the hash in a separate column. Implemented as the first Phase 4 backend task (KI-011): `accounts.services.clear_phone_for_deletion()` locks the row, stores the hash, clears the number and deactivates the account (idempotent). The full deletion flow (FR-43) comes later.
 
 ## Not yet done
 
-- Neon project and development branch (owner account needed); `pg_trgm` availability on Neon (ADR-0003 "verify") is checked in Phase 4 when search is built.
+- Neon project and development branch (owner account needed). `pg_trgm` is on Neon's supported-extension list (checked 2026-11-30); not yet tried on a real Neon branch.
+- Separate migration-owner and runtime database roles (runtime role: only SELECT/INSERT on history tables) — Phase 8, KI-025.
 - Backups and restore tests (Phase 8).

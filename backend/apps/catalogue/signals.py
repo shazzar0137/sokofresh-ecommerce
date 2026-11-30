@@ -16,8 +16,8 @@ def delete_file_after_commit(sender, instance, **kwargs) -> None:
             transaction.on_commit(lambda storage=storage, name=name: storage.delete(name))
 
 
-def delete_replaced_meal_kit_image(sender, instance, **kwargs) -> None:
-    """When a kit's image is replaced or cleared, remove the old file."""
+def delete_replaced_image(sender, instance, **kwargs) -> None:
+    """When an image is replaced or cleared, remove the old file (RR-2)."""
     if not instance.pk:
         return
     old = sender.objects.filter(pk=instance.pk).values_list("image", flat=True).first()

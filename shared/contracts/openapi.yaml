@@ -233,13 +233,14 @@ paths:
         schema:
           oneOf:
           - type: string
-            maxLength: 100
             minLength: 2
+            maxLength: 100
+            pattern: ^[^\u0000]*$
           - type: string
             maxLength: 0
         description: Search English and Swahili product and category names (2–100
-          characters; empty means no search). Words of 4+ letters tolerate small spelling
-          differences.
+          characters after trimming spaces; empty means no search). Words of 4+ letters
+          tolerate small spelling differences.
       tags:
       - catalogue
       security:

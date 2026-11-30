@@ -527,3 +527,53 @@ def test_audit_log_shows_staff_only_models_they_may_view(staff, staff_user, data
     visible = {e.content_type.model for e in response.context["cl"].result_list}
     assert "product" not in visible
     assert LogEntry.objects.filter(content_type__model="product").exists()
+
+
+def test_staff_cannot_mark_zones_as_real_and_changes_are_logged(staff_user, admin_role_user, data):
+    """RR-3: the action needs change permission and is recorded."""
+    from django.contrib.admin.models import LogEntry as AdminLog
+    from django.test import Client
+
+    from apps.delivery.models import DeliveryZone
+
+    def login(user):
+        client = Client()
+        client.post(
+            f"{ADMIN}login/", {"username": user.phone, "password": "a-long-staff-password-1"}
+        )
+        return client
+
+    staff, boss = login(staff_user), login(admin_role_user)
+
+    zone = DeliveryZone.objects.first()
+    DeliveryZone.objects.filter(pk=zone.pk).update(is_demo=True)
+    staff.post(
+        f"{ADMIN}delivery/deliveryzone/",
+        {"action": "mark_as_real", "_selected_action": [zone.pk]},
+    )
+    zone.refresh_from_db()
+    assert zone.is_demo is True
+    boss.post(
+        f"{ADMIN}delivery/deliveryzone/",
+        {"action": "mark_as_real", "_selected_action": [zone.pk]},
+    )
+    zone.refresh_from_db()
+    assert zone.is_demo is False
+    assert AdminLog.objects.filter(object_id=str(zone.pk)).exists()
+
+
+def test_stock_race_writes_no_admin_history(staff, data, monkeypatch):
+    """RR-7: nothing saved, so no "Changed" entry in the admin history."""
+    from django.contrib.admin.models import LogEntry as AdminLog
+
+    def raced(*args, **kwargs):
+        raise services.StockError("Only 0 in stock; cannot remove 2.", "negative_stock")
+
+    monkeypatch.setattr(services, "adjust_stock", raced)
+    services.set_stock(data, 3)
+    before = AdminLog.objects.count()
+    staff.post(
+        f"{ADMIN}inventory/stocklevel/{data.stock_level.pk}/change/",
+        {"change_by": "-2", "note": "sold", "low_stock_threshold": ""},
+    )
+    assert AdminLog.objects.count() == before

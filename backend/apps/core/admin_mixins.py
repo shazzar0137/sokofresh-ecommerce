@@ -1,5 +1,7 @@
 """Shared Django admin helpers."""
 
+from django.contrib import admin
+
 
 class SlugLockedOnChangeMixin:
     """The slug is typed (or filled from the name) once, then read-only (D-018)."""
@@ -17,8 +19,12 @@ class MarkAsRealMixin:
 
     actions = ("mark_as_real",)
 
+    @admin.action(description="Keep as real data (remove the demo mark)", permissions=["change"])
     def mark_as_real(self, request, queryset):
-        count = queryset.filter(is_demo=True).update(is_demo=False)
-        self.message_user(request, f"{count} row(s) are now real data, not demo.")
-
-    mark_as_real.short_description = "Keep as real data (remove the demo mark)"
+        # Row by row with save(), so the audit log records each change (RR-3).
+        rows = list(queryset.filter(is_demo=True))
+        for row in rows:
+            row.is_demo = False
+            row.save(update_fields=["is_demo", "updated_at"])
+            self.log_change(request, row, [{"changed": {"fields": ["Is demo"]}}])
+        self.message_user(request, f"{len(rows)} row(s) are now real data, not demo.")

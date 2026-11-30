@@ -649,7 +649,7 @@ export interface operations {
                 page?: number;
                 /** @description Results per page (1–100). */
                 page_size?: number;
-                /** @description Search English and Swahili product and category names (2–100 characters; empty means no search). Words of 4+ letters tolerate small spelling differences. */
+                /** @description Search English and Swahili product and category names (2–100 characters after trimming spaces; empty means no search). Words of 4+ letters tolerate small spelling differences. */
                 q?: string;
             };
             header?: never;

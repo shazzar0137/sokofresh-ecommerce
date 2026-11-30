@@ -35,7 +35,9 @@ def validate_image_file(file) -> None:
         with Image.open(file) as image:
             width, height = image.size
             image_format = image.format
-    except (OSError, Image.DecompressionBombError, ValueError) as exc:
+            if width * height <= MAX_IMAGE_PIXELS:
+                image.load()  # decode fully: a cut-off file fails here, not on save (RR-1)
+    except (OSError, Image.DecompressionBombError, ValueError, SyntaxError) as exc:
         raise ValidationError(
             "Upload a valid JPEG, PNG or WebP image.", code="invalid_image"
         ) from exc
@@ -73,15 +75,33 @@ _SAVE_OPTIONS = {
 def reencode_image(file) -> ContentFile:
     """A clean copy of the image: same format, upright, no metadata or extra bytes."""
     file.seek(0)
-    with Image.open(file) as image:
+    try:
+        opened = Image.open(file)
+    except (OSError, ValueError, SyntaxError) as exc:
+        raise ValidationError(
+            "Upload a valid JPEG, PNG or WebP image.", code="invalid_image"
+        ) from exc
+    with opened as image:
         image_format = image.format
         if image_format not in ALLOWED_FORMATS:
             raise ValidationError("Upload a JPEG, PNG or WebP image.", code="invalid_image_type")
-        clean = ImageOps.exif_transpose(image)
-        if image_format == "JPEG" and clean.mode not in ("RGB", "L"):
-            clean = clean.convert("RGB")
-        buffer = io.BytesIO()
-        clean.save(buffer, **_SAVE_OPTIONS[image_format])
+        try:
+            clean = ImageOps.exif_transpose(image)
+            if image_format == "JPEG" and clean.mode not in ("RGB", "L"):
+                clean = clean.convert("RGB")
+            icc_profile = image.info.get("icc_profile")
+            # Drop everything Pillow would copy (comments, XMP, EXIF); keep only
+            # the colour profile so phone photos keep their colours (RR-5).
+            clean.info = {}
+            options = dict(_SAVE_OPTIONS[image_format])
+            if icc_profile:
+                options["icc_profile"] = icc_profile
+            buffer = io.BytesIO()
+            clean.save(buffer, **options)
+        except (OSError, ValueError, SyntaxError) as exc:
+            raise ValidationError(
+                "Upload a valid JPEG, PNG or WebP image.", code="invalid_image"
+            ) from exc
     return ContentFile(buffer.getvalue())
 
 

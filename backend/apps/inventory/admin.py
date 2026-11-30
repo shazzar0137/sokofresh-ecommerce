@@ -154,6 +154,11 @@ class StockLevelAdmin(admin.ModelAdmin):
         super().save_model(request, obj, form, change)  # the low-stock number
         obj.refresh_from_db()
 
+    def log_change(self, request, obj, message):
+        if getattr(request, "_stock_error", None) is not None:
+            return None  # nothing was saved, so nothing to record (RR-7)
+        return super().log_change(request, obj, message)
+
     def response_change(self, request, obj):
         error = getattr(request, "_stock_error", None)
         if error is None:

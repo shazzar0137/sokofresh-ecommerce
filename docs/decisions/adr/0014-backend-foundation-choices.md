@@ -40,6 +40,26 @@ Made under the same delegated authority, to fix review findings (`backend/docume
 | 20 | **coverage** (and PyYAML, used by the contract test) as development dependencies | Coverage figures for the review (QA-13) |
 | 21 | **Secret scan in its own workflow** on every push, with a narrow `.gitleaks.toml` allow list | It was skipped for non-backend pushes (QA-7) |
 
+## Additions in Phase 4 (catalogue slice, 2026-11-30) — proposed, owner to confirm (D-056)
+
+Made by the backend under the same delegated authority, all reversible. Reasons and review references: `backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md`.
+
+| # | Decision | Why |
+|---|---|---|
+| 22 | **Pillow 13** (image library) added | Django's `ImageField` needs it; it checks that uploads really are JPEG/PNG/WebP, enforces a pixel limit, and re-encodes files so hidden bytes and GPS metadata are dropped (review SEC-4) |
+| 23 | **django-auditlog 3.4** (approved in ADR-0010) with JSON changes, **no IP address stored**, and our own small middleware that records the staff user only on admin pages | auditlog's middleware loads the session on every API request, which stops public responses from being cacheable; IPs are personal data and spoofable (KI-014) |
+| 24 | **Schemathesis 4.34** (approved in ADR-0010, item 10) as a development tool, run against the committed contract inside the test suite, with a fixed seed | Found a real bug on its first run (invalid `page_size` silently accepted) |
+| 25 | **django-filter not used**: the product list's three query parameters are validated by a small DRF serializer (bad values → 422) | One less dependency for three parameters; same validation and contract documentation |
+| 26 | **Public catalogue endpoints**: no authentication, `Cache-Control: public, max-age=30`, own rate-limit scope `catalogue` (600/min per IP) implemented as an **atomic fixed-window counter in PostgreSQL** | KI-022 mitigation; DRF's cache throttle undercounted parallel requests ~7× (review SEC-1) |
+| 27 | **Stock shown as a status** (`in_stock` / `low` / `out_of_stock`) with the exact number only when low; low-stock thresholds capped at 50; store default 0 = note off until the owner sets it | Design shows "only N left"; exact stock otherwise stays private; no invented business value |
+| 28 | **`is_demo` flag** on products, meal kits and zones, exposed in the API; demo seed command refused in production settings | Demo prices/stock/fees must never pass as real; the frontend can show a "demo data" note |
+| 29 | **`tile_tone`** (the 15 design card colours) stored on products and meal kits | The design gives each product a pastel tile; staff choose it in admin. Alternative (frontend derives the colour) is possible — owner's view requested (review ARC-8) |
+| 30 | **StoreSettings fields beyond the analysis**: store name, tagline, contacts, opening hours, announcement bar, hero texts, low-stock default; **DeliveryZone** `county` (B-8 list) and customer coverage text | Needed by the Phase 4 screens (header, home, zone picker); all empty/off by default |
+| 31 | **Search**: PostgreSQL trigram (`pg_trgm`) on English and Swahili names plus category names; typo tolerance for 4+ letters at similarity 0.45; no full-text vector yet | Product names are short; measured on the design's names; full-text can be added if descriptions become searchable |
+| 32 | **Categories and zones lists are not paginated**; products and kits are | Short, admin-managed lists |
+| 33 | **Kits containing a hidden product are hidden** from the API | A kit must not reveal a product staff have hidden (reviews SEC-2, ARC-9) |
+| 34 | **Pagination links are relative**; malformed `page`/`page_size` → 422 | Django sees its internal host behind the rewrite; clients learn about bad input |
+
 ## Consequences
 - The OpenAPI contract documents a shared `ProblemDetail` schema on every operation (`4XX`, `5XX`).
 - Deployment steps must include `createcachetable` (recorded in the developer guide).

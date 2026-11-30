@@ -141,8 +141,8 @@ def test_response_setting_a_cookie_is_not_publicly_cacheable(client):
     client.cookies["sessionid"] = "abc"
     response = client.get(f"{API}/products")
     assert response.status_code == 200
-    if response.cookies:
-        assert response["Cache-Control"] == "private, no-store"
+    assert response.cookies, "the malformed token should make Django set a new one"
+    assert response["Cache-Control"] == "private, no-store"
 
 
 def test_middleware_rewrites_public_responses_with_cookies(rf):
@@ -324,3 +324,45 @@ def test_meal_kit_count_unaffected_by_kits_with_many_items(client):
     assert client.get(f"{API}/meal-kits").json()["count"] == 1
     assert MealKit.objects.count() == 1 and Product.objects.count() == 3
     assert Source.objects.count() == 0
+
+
+# --- Re-review RR-1 .. RR-7 ---------------------------------------------------------------
+
+
+def _jpeg(**save_kwargs) -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 30), "blue").save(buffer, format="JPEG", **save_kwargs)
+    return buffer.getvalue()
+
+
+def test_truncated_image_is_a_validation_error_not_a_crash():
+    from django.core.exceptions import ValidationError
+
+    from apps.catalogue.images import reencode_image, validate_image_file
+
+    cut = SimpleUploadedFile("cut.jpg", _jpeg()[:300])
+    with pytest.raises(ValidationError):
+        validate_image_file(cut)
+    with pytest.raises(ValidationError):
+        reencode_image(SimpleUploadedFile("cut.jpg", _jpeg()[:300]))
+
+
+def test_jpeg_comments_are_removed():
+    image = ProductImage(
+        product=ProductFactory(),
+        alt_text="x",
+        image=SimpleUploadedFile("c.jpg", _jpeg(comment=b"<script>x</script>")),
+    )
+    image.save()
+    image.image.open()
+    assert b"<script>" not in image.image.read()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_replacing_a_product_photo_deletes_the_old_file():
+    image = ProductImageFactory()
+    storage, old_name = image.image.storage, image.image.name
+    image.image = SimpleUploadedFile("new.jpg", _jpeg())
+    image.save()
+    assert storage.exists(image.image.name)
+    assert not storage.exists(old_name)
