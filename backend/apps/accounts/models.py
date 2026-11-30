@@ -86,7 +86,6 @@ class User(AbstractBaseUser, PermissionsMixin):
         null=True,
         blank=True,
         editable=False,
-        db_index=True,
         help_text="Keyed one-way hash of the number, kept only after the account is deleted.",
     )
     phone_verified = models.BooleanField(
@@ -112,6 +111,14 @@ class User(AbstractBaseUser, PermissionsMixin):
     class Meta:
         verbose_name = "user"
         verbose_name_plural = "users"
+        # Exact-match lookups only, and only deleted accounts have a hash (DB-6).
+        indexes = [
+            models.Index(
+                fields=["phone_hash"],
+                condition=Q(phone_hash__isnull=False),
+                name="accounts_user_phone_hash_idx",
+            ),
+        ]
         constraints = [
             # The Kenyan-number rule applies only when a number is present (D-055).
             models.CheckConstraint(
@@ -129,10 +136,14 @@ class User(AbstractBaseUser, PermissionsMixin):
                 condition=Q(phone_hash__isnull=True) | Q(phone_hash__regex=r"^[0-9a-f]{64}$"),
                 name="accounts_user_phone_hash_format",
             ),
-            # An account without a number cannot sign in.
+            # An account without a number cannot sign in, and has no verified number.
             models.CheckConstraint(
                 condition=Q(phone__isnull=False) | Q(is_active=False),
                 name="accounts_user_cleared_phone_inactive",
+            ),
+            models.CheckConstraint(
+                condition=Q(phone__isnull=False) | Q(phone_verified=False),
+                name="accounts_user_cleared_phone_unverified",
             ),
             # Email is optional; when present it must be unique (case-insensitive).
             models.UniqueConstraint(

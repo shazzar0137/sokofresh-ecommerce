@@ -16,6 +16,10 @@ from .base import *  # noqa: E402, F403
 from .base import REST_FRAMEWORK, SECURE_CSP, env  # noqa: E402
 
 DEBUG = True
+
+# No persistent connections in development: runserver starts a thread per
+# request, and persistent connections then pile up (review SEC-3/PERF-12).
+DATABASES["default"]["CONN_MAX_AGE"] = env.int("DATABASE_CONN_MAX_AGE", default=0)  # noqa: F405
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
 # Next.js dev server proxies /api and /_allauth to Django (same origin, ADR-0011).

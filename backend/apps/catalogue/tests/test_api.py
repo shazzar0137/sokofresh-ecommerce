@@ -1,8 +1,12 @@
 """Public catalogue API: shapes, rules, search, filters, pagination, errors, queries."""
 
+import io
+
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from PIL import Image
 
 from apps.catalogue.tests.factories import (
     CategoryFactory,
@@ -26,11 +30,11 @@ def api(client):
 
 
 def _data_queries(context) -> list[str]:
-    """Queries other than the rate-limit counter (database cache) bookkeeping."""
+    """Queries other than rate-limit bookkeeping (one counter statement)."""
     return [
         q["sql"]
         for q in context.captured_queries
-        if "sokofresh_cache" not in q["sql"] and "SAVEPOINT" not in q["sql"]
+        if not any(x in q["sql"] for x in ("sokofresh_cache", "core_ratelimitcounter", "SAVEPOINT"))
     ]
 
 
@@ -243,7 +247,10 @@ def test_invalid_query_parameters_are_422(api, params):
         ("  sukuma  ", ["sukuma"]),
         ("zzzzqqq", []),
         ("100%", []),  # LIKE wildcards are escaped
-        ("_", []),
+        ("__", []),
+        ("fish", ["tilapia"]),  # category "Meat and fish"
+        ("rice", ["rice"]),  # not "Ripe bananas" (similarity 0.40)
+        ("nyama", ["tilapia", "tomatoes"]),  # category match, plus typo look-alike "Nyanya"
     ],
 )
 def test_search_english_and_swahili(api, query, expected):
@@ -251,6 +258,14 @@ def test_search_english_and_swahili(api, query, expected):
     ProductFactory(slug="tomatoes", name_en="Tomatoes 1kg", name_sw="Nyanya")
     ProductFactory(slug="maize-flour", name_en="Maize flour 2kg", name_sw="Unga wa ugali")
     ProductFactory(slug="wheat-flour", name_en="Wheat flour 2kg", name_sw="Unga wa chapati")
+    ProductFactory(slug="rice", name_en="Pishori rice 2kg", name_sw="Mchele")
+    ProductFactory(slug="bananas", name_en="Ripe bananas", name_sw="Ndizi")
+    ProductFactory(
+        slug="tilapia",
+        name_en="Tilapia 1kg",
+        name_sw="Samaki",
+        category=CategoryFactory(slug="nyama-samaki", name_en="Meat and fish", name_sw="Nyama"),
+    )
     slugs = sorted(p["slug"] for p in _get(api, "/products", q=query)[1]["results"])
     assert slugs == sorted(expected)
 
@@ -270,6 +285,36 @@ def test_empty_search_returns_everything(api):
     ProductFactory()
     ProductFactory()
     assert _get(api, "/products", q="")[1]["count"] == 2
+
+
+def test_category_match_ranks_above_a_typo_look_alike(api):
+    ProductFactory(slug="tomatoes", name_en="Tomatoes 1kg", name_sw="Nyanya")
+    ProductFactory(
+        slug="tilapia",
+        name_en="Tilapia 1kg",
+        name_sw="Samaki",
+        category=CategoryFactory(slug="nyama-samaki", name_en="Meat and fish", name_sw="Nyama"),
+    )
+    assert [p["slug"] for p in _get(api, "/products", q="nyama")[1]["results"]] == [
+        "tilapia",
+        "tomatoes",
+    ]
+
+
+def test_short_words_need_an_exact_substring(api):
+    """Typo tolerance only for 4+ letters; "z" (1 letter) is refused."""
+    ProductFactory(slug="kale", name_en="Kale", name_sw="Sukuma")
+    assert _get(api, "/products", q="kl")[1]["results"] == []
+    assert [p["slug"] for p in _get(api, "/products", q="ka")[1]["results"]] == ["kale"]
+    assert api.get(f"{API}/products", {"q": "z"}).status_code == 422
+
+
+def test_like_wildcards_are_literal(api):
+    ProductFactory(slug="milk", name_en="Milk 1000ml", name_sw="Maziwa")
+    # Under 4 characters only the literal substring counts, so these prove escaping.
+    assert _get(api, "/products", q="0%")[1]["results"] == []
+    assert _get(api, "/products", q="0_0")[1]["results"] == []
+    assert [p["slug"] for p in _get(api, "/products", q="1000")[1]["results"]] == ["milk"]
 
 
 def test_search_ranks_the_best_match_first(api):
@@ -319,7 +364,7 @@ def test_pagination(api):
     assert len(_get(api, "/products", page_size=100)[1]["results"]) == 30
 
 
-@pytest.mark.parametrize("page_size", ["0", "101", "abc", "null", "2.5", ""])
+@pytest.mark.parametrize("page_size", ["0", "101", "abc", "null", "2.5", "", "+5", " 5", "1e2"])
 def test_invalid_page_size_is_a_422(api, page_size):
     ProductFactory()
     response, body = _get(api, "/products", page_size=page_size)
@@ -327,11 +372,28 @@ def test_invalid_page_size_is_a_422(api, page_size):
     assert body["errors"][0]["field"] == "page_size"
 
 
-@pytest.mark.parametrize("page", ["3", "0", "abc", "-1"])
-def test_invalid_page_is_a_404_problem(api, page):
+@pytest.mark.parametrize("page", ["3", "99999999999999999999999"])
+def test_page_past_the_end_is_a_404_problem(api, page):
     ProductFactory()
     response, body = _get(api, "/products", page=page)
     assert response.status_code == 404 and body["code"] == "not_found"
+
+
+@pytest.mark.parametrize("page", ["0", "abc", "-1", "+2", " 2", "2.0", "last", "٢", ""])
+def test_malformed_page_is_a_422(api, page):
+    ProductFactory()
+    response, body = _get(api, "/products", page=page)
+    assert response.status_code == 422
+    assert body["errors"][0]["field"] == "page"
+
+
+def test_pagination_links_are_relative(api):
+    for i in range(3):
+        ProductFactory(slug=f"p{i}")
+    body = _get(api, "/products", page_size=1, page=2, category="")[1]
+    assert body["next"].startswith("/api/v1/products?") and "page=3" in body["next"]
+    assert body["previous"].startswith("/api/v1/products?") and "page=" not in body["previous"]
+    assert "testserver" not in str(body)
 
 
 def test_product_list_uses_a_fixed_number_of_queries(api):
@@ -387,13 +449,52 @@ def test_kit_is_unavailable_when_an_item_is_short_of_stock(api):
     assert [i["is_available"] for i in kit["items"]] == [True, False]
 
 
-def test_kit_is_unavailable_when_an_item_is_inactive(api):
+@pytest.mark.parametrize("hide", ["product", "category"])
+def test_kit_with_a_hidden_product_is_hidden_and_reveals_nothing(api, hide):
+    """Reviews SEC-2/ARC-9/API-3: a kit must not reveal a hidden product."""
     kit_model = _kit_with_items()
     product = kit_model.items.first().product
-    product.is_active = False
+    product.name_en = "SECRET unreleased flour"
     product.save()
+    target = product if hide == "product" else product.category
+    target.is_active = False
+    target.save()
+    response = api.get(f"{API}/meal-kits")
+    assert response.json()["results"] == []
+    assert "SECRET" not in response.content.decode()
+    assert api.get(f"{API}/meal-kits/ugali-na-sukuma").status_code == 404
+
+
+def test_kit_item_with_stock_exactly_equal_to_quantity_is_available(api):
+    _kit_with_items(stock=(1, 2), quantities=(1, 2))
+    assert _get(api, "/meal-kits")[1]["results"][0]["is_available"] is True
+
+
+def test_kit_priced_exactly_at_the_separate_total_has_no_saving(api):
+    _kit_with_items(price=400)
+    kit = _get(api, "/meal-kits")[1]["results"][0]
+    assert kit["separate_total_kes"] == 400 and kit["saving_kes"] is None
+
+
+def test_kit_item_without_a_stock_row_is_unavailable(api):
+    from apps.inventory.models import StockLevel
+
+    kit_model = _kit_with_items()
+    StockLevel.objects.filter(product=kit_model.items.first().product).delete()
     kit = _get(api, "/meal-kits")[1]["results"][0]
     assert kit["is_available"] is False and kit["items"][0]["is_available"] is False
+
+
+def test_meal_kit_image_is_absolute_with_alt_text(api):
+    kit = _kit_with_items()
+    buffer = io.BytesIO()
+    Image.new("RGB", (8, 8), "red").save(buffer, format="PNG")
+    kit.image = SimpleUploadedFile("kit.png", buffer.getvalue())
+    kit.image_alt_text = "Ugali, sukuma and tomatoes"
+    kit.save()
+    image = _get(api, "/meal-kits")[1]["results"][0]["image"]
+    assert image["url"].startswith("http://testserver/media/meal-kits/")
+    assert image["alt_text"] == "Ugali, sukuma and tomatoes"
 
 
 def test_kit_priced_above_separate_total_has_no_saving(api):
@@ -421,7 +522,7 @@ def test_meal_kit_list_uses_a_fixed_number_of_queries(api):
             MealKitItemFactory(meal_kit=kit)
     with CaptureQueriesContext(connection) as many:
         api.get(f"{API}/meal-kits")
-    assert len(_data_queries(many)) == len(_data_queries(few)) == 4
+    assert len(_data_queries(many)) == len(_data_queries(few)) == 3
 
 
 # --- Behaviour shared by every public endpoint ----------------------------------------

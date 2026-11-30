@@ -93,7 +93,7 @@ export interface paths {
         };
         /**
          * Meal kit detail
-         * @description Loads the store's low-stock default once per request for the serializers.
+         * @description An active kit. Kits containing a hidden product are hidden (404).
          */
         get: operations["meal_kits_retrieve"];
         put?: never;
@@ -133,7 +133,7 @@ export interface paths {
         };
         /**
          * Product detail
-         * @description Loads the store's low-stock default once per request for the serializers.
+         * @description An active product in an active category, with its images and farm or supplier profile. Hidden or unknown slugs give 404.
          */
         get: operations["products_retrieve"];
         put?: never;
@@ -169,12 +169,10 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Category: {
-            /** @description Web-address name. Do not change it once live: links would break. */
-            slug: string;
-            /** English name */
-            name_en: string;
-            /** Swahili name */
-            name_sw: string;
+            /** @description URL slug, e.g. `mboga`; use it as the `category` filter. */
+            readonly slug: string;
+            readonly name_en: string;
+            readonly name_sw: string;
         };
         /**
          * @description * `nairobi` - Nairobi
@@ -191,20 +189,20 @@ export interface components {
          */
         DeliveryModeEnum: "fast" | "slots";
         DeliveryZone: {
-            /** @description Web-address name. Do not change it once live. */
-            slug: string;
-            /** @description e.g. "Kilimani". */
-            name: string;
-            county: components["schemas"]["DeliveryCountyEnum"];
+            readonly slug: string;
+            readonly name: string;
+            readonly county: components["schemas"]["DeliveryCountyEnum"];
             readonly coverage_description: string | null;
-            mode?: components["schemas"]["DeliveryModeEnum"];
-            /** Delivery fee (KES) */
-            fee_kes: number;
+            readonly mode: components["schemas"]["DeliveryModeEnum"];
+            /** @description Delivery fee, whole Kenyan shillings. */
+            readonly fee_kes: number;
             /** @description The zone's own threshold, else the store default; null = no free delivery. */
             readonly free_delivery_threshold_kes: number | null;
-            /** @description Fast zones only. */
-            eta_min_minutes?: number | null;
-            eta_max_minutes?: number | null;
+            /** @description Fast zones: shortest estimate in minutes; null for slot zones. */
+            readonly eta_min_minutes: number | null;
+            /** @description Fast zones: longest estimate in minutes; null for slot zones. */
+            readonly eta_max_minutes: number | null;
+            /** @description Sample data from the demo seed command (not real fees). */
             readonly is_demo: boolean;
         };
         Health: {
@@ -224,18 +222,14 @@ export interface components {
             height: number | null;
         };
         MealKit: {
-            /** @description Web-address name. Do not change it once live: links would break. */
-            slug: string;
-            /** English name */
-            name_en: string;
+            /** @description URL slug for /meal-kits/{slug}. */
+            readonly slug: string;
+            readonly name_en: string;
             readonly name_sw: string | null;
             readonly description_en: string | null;
             readonly description_sw: string | null;
-            /**
-             * Kit price (KES)
-             * @description Whole shillings.
-             */
-            price_kes: number;
+            /** @description Kit price, whole Kenyan shillings. */
+            readonly price_kes: number;
             /** @description What the items cost bought separately, at today's prices. */
             readonly separate_total_kes: number;
             /** @description separate_total_kes − price_kes when positive; otherwise null. */
@@ -245,27 +239,21 @@ export interface components {
             readonly image: components["schemas"]["Image"] | null;
             readonly tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
             readonly items: components["schemas"]["MealKitItem"][];
+            /** @description Sample data from the demo seed command (not real prices or stock). */
             readonly is_demo: boolean;
         };
         MealKitItem: {
-            product: components["schemas"]["MealKitProduct"];
-            quantity?: number;
+            readonly product: components["schemas"]["MealKitProduct"];
+            readonly quantity: number;
             /** @description The product is on sale and enough is in stock for one kit. */
             readonly is_available: boolean;
         };
         MealKitProduct: {
-            /** @description Web-address name. Do not change it once live: links would break. */
-            slug: string;
-            /** English name */
-            name_en: string;
+            readonly slug: string;
+            readonly name_en: string;
             readonly name_sw: string | null;
-            /** @description e.g. "1kg", "bunch", "tray of 30". */
-            unit_label: string;
-            /**
-             * Price (KES)
-             * @description Whole shillings.
-             */
-            price_kes: number;
+            readonly unit_label: string;
+            readonly price_kes: number;
         };
         /** @enum {unknown} */
         NullEnum: null;
@@ -273,100 +261,83 @@ export interface components {
             /** @example 123 */
             count: number;
             /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=4
+             * @description Relative link to the next/previous page, or null.
+             * @example /api/v1/products?page=2
              */
-            next?: string | null;
+            next: string | null;
             /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=2
+             * @description Relative link to the next/previous page, or null.
+             * @example /api/v1/products?page=2
              */
-            previous?: string | null;
+            previous: string | null;
             results: components["schemas"]["MealKit"][];
         };
         PaginatedProductSummaryList: {
             /** @example 123 */
             count: number;
             /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=4
+             * @description Relative link to the next/previous page, or null.
+             * @example /api/v1/products?page=2
              */
-            next?: string | null;
+            next: string | null;
             /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?page=2
+             * @description Relative link to the next/previous page, or null.
+             * @example /api/v1/products?page=2
              */
-            previous?: string | null;
+            previous: string | null;
             results: components["schemas"]["ProductSummary"][];
         };
         ProductDetail: {
-            /** @description Web-address name. Do not change it once live: links would break. */
-            slug: string;
-            /** English name */
-            name_en: string;
+            /** @description URL slug for /products/{slug}. */
+            readonly slug: string;
+            readonly name_en: string;
             readonly name_sw: string | null;
-            /** @description e.g. "1kg", "bunch", "tray of 30". */
-            unit_label: string;
+            readonly unit_label: string;
             readonly origin_label: string | null;
-            /**
-             * Price (KES)
-             * @description Whole shillings.
-             */
-            price_kes: number;
-            /**
-             * Was-price (KES)
-             * @description Optional earlier price, shown crossed out. Must be higher than the price.
-             */
-            compare_at_price_kes?: number | null;
+            /** @description Price now, whole Kenyan shillings. */
+            readonly price_kes: number;
+            /** @description Earlier price to show crossed out, or null. */
+            readonly compare_at_price_kes: number | null;
             /** @description Whole-number saving from the was-price, rounded down; null without one. */
             readonly discount_percent: number | null;
-            category: components["schemas"]["Category"];
+            readonly category: components["schemas"]["Category"];
             readonly source: components["schemas"]["SourceDetail"] | null;
             readonly stock: components["schemas"]["Stock"];
             /** @description Main image, or null. */
             readonly image: components["schemas"]["Image"] | null;
             readonly tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
-            /** @description Created by the demo seed command; not real business data. */
+            /** @description Sample data from the demo seed command (not real prices or stock). */
             readonly is_demo: boolean;
             readonly description_en: string | null;
             readonly description_sw: string | null;
             readonly images: components["schemas"]["Image"][];
         };
         ProductSummary: {
-            /** @description Web-address name. Do not change it once live: links would break. */
-            slug: string;
-            /** English name */
-            name_en: string;
+            /** @description URL slug for /products/{slug}. */
+            readonly slug: string;
+            readonly name_en: string;
             readonly name_sw: string | null;
-            /** @description e.g. "1kg", "bunch", "tray of 30". */
-            unit_label: string;
+            readonly unit_label: string;
             readonly origin_label: string | null;
-            /**
-             * Price (KES)
-             * @description Whole shillings.
-             */
-            price_kes: number;
-            /**
-             * Was-price (KES)
-             * @description Optional earlier price, shown crossed out. Must be higher than the price.
-             */
-            compare_at_price_kes?: number | null;
+            /** @description Price now, whole Kenyan shillings. */
+            readonly price_kes: number;
+            /** @description Earlier price to show crossed out, or null. */
+            readonly compare_at_price_kes: number | null;
             /** @description Whole-number saving from the was-price, rounded down; null without one. */
             readonly discount_percent: number | null;
-            category: components["schemas"]["Category"];
+            readonly category: components["schemas"]["Category"];
             readonly source: components["schemas"]["SourceSummary"] | null;
             readonly stock: components["schemas"]["Stock"];
             /** @description Main image, or null. */
             readonly image: components["schemas"]["Image"] | null;
             readonly tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
-            /** @description Created by the demo seed command; not real business data. */
+            /** @description Sample data from the demo seed command (not real prices or stock). */
             readonly is_demo: boolean;
         };
         SourceDetail: {
-            /** @description Web-address name. Do not change it once live: links would break. */
-            slug: string;
-            name: string;
-            kind?: components["schemas"]["SourceKindEnum"];
+            readonly slug: string;
+            readonly name: string;
+            readonly kind: components["schemas"]["SourceKindEnum"];
             readonly location: string | null;
             readonly county: string | null;
             readonly story: string | null;
@@ -378,10 +349,9 @@ export interface components {
          */
         SourceKindEnum: "farm" | "supplier";
         SourceSummary: {
-            /** @description Web-address name. Do not change it once live: links would break. */
-            slug: string;
-            name: string;
-            kind?: components["schemas"]["SourceKindEnum"];
+            readonly slug: string;
+            readonly name: string;
+            readonly kind: components["schemas"]["SourceKindEnum"];
         };
         Stock: {
             status: components["schemas"]["StockStatusEnum"];
@@ -396,7 +366,7 @@ export interface components {
          */
         StockStatusEnum: "in_stock" | "low" | "out_of_stock";
         StoreSettings: {
-            store_name?: string;
+            readonly store_name: string;
             readonly tagline: string | null;
             readonly support_phone: string | null;
             readonly whatsapp_phone: string | null;
@@ -406,15 +376,9 @@ export interface components {
             readonly announcement: string | null;
             readonly hero_heading: string | null;
             readonly hero_subheading: string | null;
-            /**
-             * Free delivery from (KES)
-             * @description Orders at or above this subtotal get free delivery. Empty: no free delivery.
-             */
-            free_delivery_threshold_kes?: number | null;
-            /** @description Customers may pay at checkout. */
-            allow_pay_now?: boolean;
-            /** @description Customers may pay when the order arrives. */
-            allow_pay_on_delivery?: boolean;
+            readonly free_delivery_threshold_kes: number | null;
+            readonly allow_pay_now: boolean;
+            readonly allow_pay_on_delivery: boolean;
         };
         /**
          * @description * `green` - Green
@@ -685,7 +649,7 @@ export interface operations {
                 page?: number;
                 /** @description Results per page (1–100). */
                 page_size?: number;
-                /** @description Search English and Swahili names; small spelling differences are tolerated. */
+                /** @description Search English and Swahili product and category names (2–100 characters; empty means no search). Words of 4+ letters tolerate small spelling differences. */
                 q?: string;
             };
             header?: never;

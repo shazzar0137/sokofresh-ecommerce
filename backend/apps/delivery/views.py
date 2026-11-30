@@ -30,7 +30,7 @@ class DeliveryZoneListView(PublicReadMixin, generics.ListAPIView):
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
-        context["store_free_delivery_threshold_kes"] = StoreSettings.objects.values_list(
-            "free_delivery_threshold_kes", flat=True
-        ).first()
+        context["store_free_delivery_threshold_kes"] = (
+            StoreSettings.current().free_delivery_threshold_kes
+        )
         return context

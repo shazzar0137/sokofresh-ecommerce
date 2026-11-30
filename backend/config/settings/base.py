@@ -65,6 +65,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First, so it sees the final response (cookies added by later middleware).
+    "apps.core.middleware.NoPublicCacheWithCookiesMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -235,7 +237,7 @@ SPECTACULAR_SETTINGS = {
         "Sign-in endpoints are provided by django-allauth headless under /_allauth/ "
         "and are documented by allauth, not in this file."
     ),
-    "VERSION": "0.1.0",
+    "VERSION": "0.2.0",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
@@ -245,7 +247,6 @@ SPECTACULAR_SETTINGS = {
         "DeliveryModeEnum": "apps.delivery.models.DeliveryZone.Mode",
         "DeliveryCountyEnum": "apps.delivery.models.DeliveryZone.County",
         "TileToneEnum": "apps.catalogue.models.TileTone",
-        "ProductOrderingEnum": ["featured", "price", "-price", "name"],
     },
     "POSTPROCESSING_HOOKS": [
         "drf_spectacular.hooks.postprocess_schema_enums",

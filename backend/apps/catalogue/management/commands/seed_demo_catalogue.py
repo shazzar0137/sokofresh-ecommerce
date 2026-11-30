@@ -34,7 +34,8 @@ class Command(BaseCommand):
         parser.add_argument(
             "--remove",
             action="store_true",
-            help="Remove demo kits and zones and hide demo products (real data is untouched).",
+            help="Hide demo products, kits and zones and undo demo store settings "
+            "(real data is untouched).",
         )
 
     def handle(self, *args, **options):
@@ -199,15 +200,36 @@ class Command(BaseCommand):
     # --- removal -------------------------------------------------------------------
 
     def _remove(self) -> None:
-        kits = MealKit.objects.filter(is_demo=True)
-        kit_count = kits.count()
-        MealKitItem.objects.filter(meal_kit__in=kits).delete()
-        kits.delete()
-        zones = DeliveryZone.objects.filter(is_demo=True).delete()[0]
-        # Products keep their stock history (append-only), so they are hidden, not deleted.
-        hidden = Product.objects.filter(is_demo=True, is_active=True).update(is_active=False)
+        # Hidden, not deleted: products keep their append-only stock history, and
+        # orders will point at kits and zones from Phase 6 (review ARC-7).
+        hidden = {
+            "products": Product.objects.filter(is_demo=True, is_active=True).update(
+                is_active=False
+            ),
+            "kits": MealKit.objects.filter(is_demo=True, is_active=True).update(is_active=False),
+            "zones": DeliveryZone.objects.filter(is_demo=True, is_active=True).update(
+                is_active=False
+            ),
+        }
+        # Store settings: undo only values that are still exactly the demo values.
+        row = StoreSettings.load()
+        demo = demo_data.STORE_SETTINGS
+        changed = []
+        if row.free_delivery_threshold_kes == demo["free_delivery_threshold_kes"]:
+            row.free_delivery_threshold_kes = None
+            changed.append("free_delivery_threshold_kes")
+        if row.low_stock_threshold == demo["low_stock_threshold"]:
+            row.low_stock_threshold = 0
+            changed.append("low_stock_threshold")
+        if row.announcement_text == demo["announcement_text"]:
+            row.announcement_text = ""
+            row.announcement_is_active = False
+            changed += ["announcement_text", "announcement_is_active"]
+        if changed:
+            row.save(update_fields=[*changed, "updated_at"])
         self.stdout.write(
             self.style.SUCCESS(
-                f"Removed {kit_count} demo kits and {zones} demo zones; hid {hidden} demo products."
+                "Hid {products} demo products, {kits} kits and {zones} zones.".format(**hidden)
+                + f" Store settings reset: {', '.join(changed) or 'none'}."
             )
         )

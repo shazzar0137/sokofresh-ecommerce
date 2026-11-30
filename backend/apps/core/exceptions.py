@@ -27,6 +27,7 @@ from typing import Any
 
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import InterfaceError, OperationalError
 from django.http import Http404
 from rest_framework import exceptions, status
 from rest_framework.fields import get_error_detail
@@ -151,6 +152,18 @@ def problem_details_exception_handler(exc: Exception, context: dict[str, Any]) -
         exc = exceptions.ValidationError(get_error_detail(exc))
 
     response = drf_exception_handler(exc, context)
+
+    if response is None and isinstance(exc, (OperationalError, InterfaceError)):
+        # Database unreachable or out of connections: temporary, so 503 with a
+        # retry hint rather than a 500 (review API-11).
+        logger.exception("Database unavailable during an API request")
+        unavailable = problem_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "service_unavailable",
+            "The service is temporarily unavailable. Please try again shortly.",
+        )
+        unavailable["Retry-After"] = "5"
+        return unavailable
 
     if response is None:
         # Unexpected error: log the details on the server, reveal nothing to the client.

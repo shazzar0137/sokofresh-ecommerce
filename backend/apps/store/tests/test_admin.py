@@ -303,3 +303,227 @@ def test_api_requests_do_not_load_the_session(client, staff, data):
     """The audit middleware is limited to admin, so API responses stay cacheable."""
     response = staff.get("/api/v1/products")
     assert "Cookie" not in response.get("Vary", "")
+
+
+# --- Review follow-up (QA-1 .. QA-17) ------------------------------------------------
+
+
+@pytest.fixture
+def root(admin_login, superuser):
+    return admin_login(superuser)
+
+
+@pytest.fixture(params=["boss", "root"])
+def privileged(request):
+    """Admin role and superuser: rules that must stop everyone are tested with both."""
+    return request.getfixturevalue(request.param)
+
+
+def test_rider_with_staff_flag_but_no_permissions_is_refused(admin_login, data):
+    from django.contrib.auth.models import Group
+
+    from apps.accounts.models import User
+
+    rider = User.objects.create_user(
+        "0711000009", password="a-long-staff-password-1", is_staff=True
+    )
+    rider.groups.add(Group.objects.get_or_create(name="Rider")[0])
+    client = admin_login(rider)
+    for page in ("catalogue/product/", "inventory/stocklevel/", "store/storesettings/"):
+        assert client.get(f"{ADMIN}{page}").status_code == 403, page
+
+
+def test_customer_cannot_sign_in_to_admin(client, data):
+    from apps.accounts.models import User
+
+    User.objects.create_user("0711000010", password="a-long-staff-password-1")
+    response = client.post(
+        f"{ADMIN}login/", {"username": "+254711000010", "password": "a-long-staff-password-1"}
+    )
+    assert response.status_code == 200  # the form again, with an error
+    assert client.get(f"{ADMIN}catalogue/product/").status_code == 302
+
+
+def test_staff_without_a_group_is_refused(admin_login, data):
+    from apps.accounts.models import User
+
+    user = User.objects.create_user("0711000011", password="a-long-staff-password-1", is_staff=True)
+    client = admin_login(user)
+    assert client.get(f"{ADMIN}catalogue/product/").status_code == 403
+
+
+def test_history_is_read_only_for_everyone(privileged, data):
+    movement = services.adjust_stock(data, 4, note="delivery")
+    assert privileged.get(f"{ADMIN}inventory/stockmovement/add/").status_code == 403
+    url = f"{ADMIN}inventory/stockmovement/{movement.pk}/"
+    assert privileged.post(f"{url}change/", {"note": "x"}).status_code == 403
+    assert privileged.post(f"{url}delete/", {"post": "yes"}).status_code == 403
+    assert StockMovement.objects.get(pk=movement.pk).note == "delivery"
+
+
+def test_products_stock_rows_and_settings_cannot_be_deleted_by_anyone(privileged, data):
+    row = StoreSettings.load()
+    for url in (
+        f"catalogue/product/{data.pk}/delete/",
+        f"inventory/stocklevel/{data.stock_level.pk}/delete/",
+        "inventory/stocklevel/add/",
+        f"store/storesettings/{row.pk}/delete/",
+        "store/storesettings/add/",
+    ):
+        assert privileged.post(f"{ADMIN}{url}", {"post": "yes"}).status_code == 403, url
+    assert Product.objects.filter(pk=data.pk).exists()
+
+
+def test_post_migrate_gives_roles_their_permissions(db):
+    """Without calling sync_role_permissions: migrate itself must have run it (QA-3)."""
+    from django.contrib.auth.models import Group
+
+    staff = set(Group.objects.get(name="Staff").permissions.values_list("codename", flat=True))
+    assert {"change_product", "change_stocklevel", "view_logentry"} <= staff
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "catalogue/category/{category}/delete/",
+        "catalogue/source/{source}/delete/",
+        "catalogue/mealkit/{kit}/delete/",
+        "delivery/deliveryzone/{zone}/delete/",
+    ],
+)
+def test_staff_cannot_delete(staff, data, url):
+    from apps.catalogue.models import MealKit
+    from apps.delivery.models import DeliveryZone
+
+    ids = {
+        "category": data.category.pk,
+        "source": data.source.pk,
+        "kit": MealKit.objects.first().pk,
+        "zone": DeliveryZone.objects.first().pk,
+    }
+    assert staff.post(f"{ADMIN}{url.format(**ids)}", {"post": "yes"}).status_code == 403
+
+
+def test_staff_cannot_change_a_zone(staff, data):
+    from apps.delivery.models import DeliveryZone
+
+    zone = DeliveryZone.objects.first()
+    response = staff.post(f"{ADMIN}delivery/deliveryzone/{zone.pk}/change/", {"fee_kes": "1"})
+    assert response.status_code == 403
+    zone.refresh_from_db()
+    assert zone.fee_kes == 150
+
+
+def test_category_with_products_cannot_be_deleted_but_an_empty_one_can(boss, data):
+    assert boss.get(f"{ADMIN}catalogue/category/{data.category.pk}/delete/").status_code == 403
+    empty = CategoryFactory()
+    response = boss.post(f"{ADMIN}catalogue/category/{empty.pk}/delete/", {"post": "yes"})
+    assert response.status_code == 302
+    from apps.catalogue.models import Category
+
+    assert not Category.objects.filter(pk=empty.pk).exists()
+
+
+def test_add_or_remove_needs_a_reason(staff, data):
+    url = f"{ADMIN}inventory/stocklevel/{data.stock_level.pk}/change/"
+    response = staff.post(url, {"change_by": "5", "low_stock_threshold": ""})
+    assert response.status_code == 200
+    assert "note" in response.context["adminform"].form.errors
+
+
+def test_stock_race_in_admin_saves_nothing_and_says_so(staff, data, monkeypatch):
+    """QA-4: stock changed by someone else between the form check and the save."""
+    services.set_stock(data, 3)
+
+    def raced(*args, **kwargs):
+        raise services.StockError("Only 0 in stock; cannot remove 2.", "negative_stock")
+
+    monkeypatch.setattr(services, "adjust_stock", raced)
+    url = f"{ADMIN}inventory/stocklevel/{data.stock_level.pk}/change/"
+    response = staff.post(
+        url, {"change_by": "-2", "note": "sold", "low_stock_threshold": "7"}, follow=True
+    )
+    texts = [str(m) for m in response.context["messages"]]
+    assert any("Nothing was saved" in t for t in texts)
+    assert not any("successfully" in t for t in texts)
+    data.stock_level.refresh_from_db()
+    assert data.stock_level.low_stock_threshold is None
+    assert data.stock_level.quantity_available == 3
+
+
+def test_typing_over_the_quantity_is_ignored_and_redirects(staff, data):
+    url = f"{ADMIN}inventory/stocklevel/{data.stock_level.pk}/change/"
+    response = staff.post(url, {"quantity_available": "999", "low_stock_threshold": ""})
+    assert response.status_code == 302
+    data.stock_level.refresh_from_db()
+    assert data.stock_level.quantity_available == 0
+
+
+def test_zone_and_settings_pages_load(boss, data):
+    from apps.delivery.models import DeliveryZone
+
+    zone = DeliveryZone.objects.first()
+    for url in (
+        "delivery/deliveryzone/",
+        f"delivery/deliveryzone/{zone.pk}/change/",
+        f"store/storesettings/{StoreSettings.load().pk}/change/",
+    ):
+        response = boss.get(f"{ADMIN}{url}")
+        assert response.status_code == 200, url
+
+
+@pytest.mark.parametrize(
+    ("price", "was", "field"),
+    [
+        ("100", "100", "compare_at_price_kes"),
+        ("100", "90", "compare_at_price_kes"),
+        ("0", "", "price_kes"),
+        ("-1", "", "price_kes"),
+    ],
+)
+def test_list_edit_refuses_bad_prices(staff, data, price, was, field):
+    response = staff.post(
+        f"{ADMIN}catalogue/product/",
+        {
+            "form-TOTAL_FORMS": "1",
+            "form-INITIAL_FORMS": "1",
+            "form-0-id": str(data.pk),
+            "form-0-price_kes": price,
+            "form-0-compare_at_price_kes": was,
+            "form-0-is_active": "on",
+            "_save": "Save",
+        },
+    )
+    assert response.status_code == 200
+    assert field in response.context["cl"].formset.forms[0].errors
+    data.refresh_from_db()
+    assert data.price_kes == 100
+
+
+def test_mark_as_real_removes_the_demo_flag(boss):
+    product = ProductFactory()
+    Product.objects.filter(pk=product.pk).update(is_demo=True)
+    response = boss.post(
+        f"{ADMIN}catalogue/product/",
+        {"action": "mark_as_real", "_selected_action": [product.pk]},
+    )
+    assert response.status_code == 302
+    product.refresh_from_db()
+    assert product.is_demo is False
+
+
+def test_audit_log_shows_staff_only_models_they_may_view(staff, staff_user, data):
+    """SEC-7: history of a model Staff cannot view is hidden from them."""
+    from auditlog.models import LogEntry
+    from django.contrib.auth.models import Group, Permission
+
+    response = staff.get(f"{ADMIN}auditlog/logentry/")
+    visible = {e.content_type.model for e in response.context["cl"].result_list}
+    assert "product" in visible
+    staff_group = Group.objects.get(name="Staff")
+    staff_group.permissions.remove(Permission.objects.get(codename="view_product"))
+    staff_user = type(staff_user).objects.get(pk=staff_user.pk)  # drop the permission cache
+    response = staff.get(f"{ADMIN}auditlog/logentry/")
+    visible = {e.content_type.model for e in response.context["cl"].result_list}
+    assert "product" not in visible
+    assert LogEntry.objects.filter(content_type__model="product").exists()

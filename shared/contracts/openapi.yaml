@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SokoFresh API
-  version: 0.1.0
+  version: 0.2.0
   description: REST API for the SokoFresh storefront and rider screens. Generated
     from the Django code by drf-spectacular; do not edit the generated file by hand.
     Sign-in endpoints are provided by django-allauth headless under /_allauth/ and
@@ -144,7 +144,7 @@ paths:
   /api/v1/meal-kits/{slug}:
     get:
       operationId: meal_kits_retrieve
-      description: Loads the store's low-stock default once per request for the serializers.
+      description: An active kit. Kits containing a hidden product are hidden (404).
       summary: Meal kit detail
       parameters:
       - in: path
@@ -234,11 +234,12 @@ paths:
           oneOf:
           - type: string
             maxLength: 100
-            pattern: ^[^\u0000]*$
+            minLength: 2
           - type: string
             maxLength: 0
-        description: Search English and Swahili names; small spelling differences
-          are tolerated.
+        description: Search English and Swahili product and category names (2–100
+          characters; empty means no search). Words of 4+ letters tolerate small spelling
+          differences.
       tags:
       - catalogue
       security:
@@ -265,7 +266,8 @@ paths:
   /api/v1/products/{slug}:
     get:
       operationId: products_retrieve
-      description: Loads the store's low-stock default once per request for the serializers.
+      description: An active product in an active category, with its images and farm
+        or supplier profile. Hidden or unknown slugs give 404.
       summary: Product detail
       parameters:
       - in: path
@@ -333,18 +335,15 @@ components:
       properties:
         slug:
           type: string
-          description: 'Web-address name. Do not change it once live: links would
-            break.'
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          maxLength: 80
+          readOnly: true
+          description: URL slug, e.g. `mboga`; use it as the `category` filter.
+          pattern: ^[-a-zA-Z0-9_]+$
         name_en:
           type: string
-          title: English name
-          maxLength: 80
+          readOnly: true
         name_sw:
           type: string
-          title: Swahili name
-          maxLength: 80
+          readOnly: true
       required:
       - name_en
       - name_sw
@@ -374,26 +373,27 @@ components:
       properties:
         slug:
           type: string
-          description: Web-address name. Do not change it once live.
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          maxLength: 80
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
         name:
           type: string
-          description: e.g. "Kilimani".
-          maxLength: 80
+          readOnly: true
         county:
-          $ref: '#/components/schemas/DeliveryCountyEnum'
+          allOf:
+          - $ref: '#/components/schemas/DeliveryCountyEnum'
+          readOnly: true
         coverage_description:
           type: string
           nullable: true
           readOnly: true
         mode:
-          $ref: '#/components/schemas/DeliveryModeEnum'
+          allOf:
+          - $ref: '#/components/schemas/DeliveryModeEnum'
+          readOnly: true
         fee_kes:
           type: integer
-          maximum: 2147483647
-          minimum: 0
-          title: Delivery fee (KES)
+          readOnly: true
+          description: Delivery fee, whole Kenyan shillings.
         free_delivery_threshold_kes:
           type: integer
           nullable: true
@@ -402,24 +402,27 @@ components:
             free delivery.
         eta_min_minutes:
           type: integer
-          maximum: 32767
-          minimum: 1
+          readOnly: true
           nullable: true
-          description: Fast zones only.
+          description: 'Fast zones: shortest estimate in minutes; null for slot zones.'
         eta_max_minutes:
           type: integer
-          maximum: 32767
-          minimum: 1
+          readOnly: true
           nullable: true
+          description: 'Fast zones: longest estimate in minutes; null for slot zones.'
         is_demo:
           type: boolean
           readOnly: true
+          description: Sample data from the demo seed command (not real fees).
       required:
       - county
       - coverage_description
+      - eta_max_minutes
+      - eta_min_minutes
       - fee_kes
       - free_delivery_threshold_kes
       - is_demo
+      - mode
       - name
       - slug
     Health:
@@ -461,14 +464,12 @@ components:
       properties:
         slug:
           type: string
-          description: 'Web-address name. Do not change it once live: links would
-            break.'
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          maxLength: 80
+          readOnly: true
+          description: URL slug for /meal-kits/{slug}.
+          pattern: ^[-a-zA-Z0-9_]+$
         name_en:
           type: string
-          title: English name
-          maxLength: 120
+          readOnly: true
         name_sw:
           type: string
           nullable: true
@@ -483,10 +484,8 @@ components:
           readOnly: true
         price_kes:
           type: integer
-          maximum: 2147483647
-          minimum: 1
-          title: Kit price (KES)
-          description: Whole shillings.
+          readOnly: true
+          description: Kit price, whole Kenyan shillings.
         separate_total_kes:
           type: integer
           readOnly: true
@@ -519,6 +518,8 @@ components:
         is_demo:
           type: boolean
           readOnly: true
+          description: Sample data from the demo seed command (not real prices or
+            stock).
       required:
       - description_en
       - description_sw
@@ -537,11 +538,12 @@ components:
       type: object
       properties:
         product:
-          $ref: '#/components/schemas/MealKitProduct'
+          allOf:
+          - $ref: '#/components/schemas/MealKitProduct'
+          readOnly: true
         quantity:
           type: integer
-          maximum: 32767
-          minimum: 1
+          readOnly: true
         is_available:
           type: boolean
           readOnly: true
@@ -549,33 +551,27 @@ components:
       required:
       - is_available
       - product
+      - quantity
     MealKitProduct:
       type: object
       properties:
         slug:
           type: string
-          description: 'Web-address name. Do not change it once live: links would
-            break.'
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          maxLength: 80
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
         name_en:
           type: string
-          title: English name
-          maxLength: 120
+          readOnly: true
         name_sw:
           type: string
           nullable: true
           readOnly: true
         unit_label:
           type: string
-          description: e.g. "1kg", "bunch", "tray of 30".
-          maxLength: 40
+          readOnly: true
         price_kes:
           type: integer
-          maximum: 2147483647
-          minimum: 1
-          title: Price (KES)
-          description: Whole shillings.
+          readOnly: true
       required:
       - name_en
       - name_sw
@@ -589,6 +585,8 @@ components:
       type: object
       required:
       - count
+      - next
+      - previous
       - results
       properties:
         count:
@@ -597,13 +595,13 @@ components:
         next:
           type: string
           nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=4
+          description: Relative link to the next/previous page, or null.
+          example: /api/v1/products?page=2
         previous:
           type: string
           nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=2
+          description: Relative link to the next/previous page, or null.
+          example: /api/v1/products?page=2
         results:
           type: array
           items:
@@ -612,6 +610,8 @@ components:
       type: object
       required:
       - count
+      - next
+      - previous
       - results
       properties:
         count:
@@ -620,13 +620,13 @@ components:
         next:
           type: string
           nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=4
+          description: Relative link to the next/previous page, or null.
+          example: /api/v1/products?page=2
         previous:
           type: string
           nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?page=2
+          description: Relative link to the next/previous page, or null.
+          example: /api/v1/products?page=2
         results:
           type: array
           items:
@@ -636,40 +636,32 @@ components:
       properties:
         slug:
           type: string
-          description: 'Web-address name. Do not change it once live: links would
-            break.'
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          maxLength: 80
+          readOnly: true
+          description: URL slug for /products/{slug}.
+          pattern: ^[-a-zA-Z0-9_]+$
         name_en:
           type: string
-          title: English name
-          maxLength: 120
+          readOnly: true
         name_sw:
           type: string
           nullable: true
           readOnly: true
         unit_label:
           type: string
-          description: e.g. "1kg", "bunch", "tray of 30".
-          maxLength: 40
+          readOnly: true
         origin_label:
           type: string
           nullable: true
           readOnly: true
         price_kes:
           type: integer
-          maximum: 2147483647
-          minimum: 1
-          title: Price (KES)
-          description: Whole shillings.
+          readOnly: true
+          description: Price now, whole Kenyan shillings.
         compare_at_price_kes:
           type: integer
-          maximum: 2147483647
-          minimum: 0
+          readOnly: true
           nullable: true
-          title: Was-price (KES)
-          description: Optional earlier price, shown crossed out. Must be higher than
-            the price.
+          description: Earlier price to show crossed out, or null.
         discount_percent:
           type: integer
           nullable: true
@@ -677,7 +669,9 @@ components:
           description: Whole-number saving from the was-price, rounded down; null
             without one.
         category:
-          $ref: '#/components/schemas/Category'
+          allOf:
+          - $ref: '#/components/schemas/Category'
+          readOnly: true
         source:
           allOf:
           - $ref: '#/components/schemas/SourceDetail'
@@ -702,7 +696,8 @@ components:
         is_demo:
           type: boolean
           readOnly: true
-          description: Created by the demo seed command; not real business data.
+          description: Sample data from the demo seed command (not real prices or
+            stock).
         description_en:
           type: string
           nullable: true
@@ -718,6 +713,7 @@ components:
           readOnly: true
       required:
       - category
+      - compare_at_price_kes
       - description_en
       - description_sw
       - discount_percent
@@ -738,40 +734,32 @@ components:
       properties:
         slug:
           type: string
-          description: 'Web-address name. Do not change it once live: links would
-            break.'
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          maxLength: 80
+          readOnly: true
+          description: URL slug for /products/{slug}.
+          pattern: ^[-a-zA-Z0-9_]+$
         name_en:
           type: string
-          title: English name
-          maxLength: 120
+          readOnly: true
         name_sw:
           type: string
           nullable: true
           readOnly: true
         unit_label:
           type: string
-          description: e.g. "1kg", "bunch", "tray of 30".
-          maxLength: 40
+          readOnly: true
         origin_label:
           type: string
           nullable: true
           readOnly: true
         price_kes:
           type: integer
-          maximum: 2147483647
-          minimum: 1
-          title: Price (KES)
-          description: Whole shillings.
+          readOnly: true
+          description: Price now, whole Kenyan shillings.
         compare_at_price_kes:
           type: integer
-          maximum: 2147483647
-          minimum: 0
+          readOnly: true
           nullable: true
-          title: Was-price (KES)
-          description: Optional earlier price, shown crossed out. Must be higher than
-            the price.
+          description: Earlier price to show crossed out, or null.
         discount_percent:
           type: integer
           nullable: true
@@ -779,7 +767,9 @@ components:
           description: Whole-number saving from the was-price, rounded down; null
             without one.
         category:
-          $ref: '#/components/schemas/Category'
+          allOf:
+          - $ref: '#/components/schemas/Category'
+          readOnly: true
         source:
           allOf:
           - $ref: '#/components/schemas/SourceSummary'
@@ -804,9 +794,11 @@ components:
         is_demo:
           type: boolean
           readOnly: true
-          description: Created by the demo seed command; not real business data.
+          description: Sample data from the demo seed command (not real prices or
+            stock).
       required:
       - category
+      - compare_at_price_kes
       - discount_percent
       - image
       - is_demo
@@ -824,15 +816,15 @@ components:
       properties:
         slug:
           type: string
-          description: 'Web-address name. Do not change it once live: links would
-            break.'
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          maxLength: 80
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
         name:
           type: string
-          maxLength: 120
+          readOnly: true
         kind:
-          $ref: '#/components/schemas/SourceKindEnum'
+          allOf:
+          - $ref: '#/components/schemas/SourceKindEnum'
+          readOnly: true
         location:
           type: string
           nullable: true
@@ -847,6 +839,7 @@ components:
           readOnly: true
       required:
       - county
+      - kind
       - location
       - name
       - slug
@@ -864,16 +857,17 @@ components:
       properties:
         slug:
           type: string
-          description: 'Web-address name. Do not change it once live: links would
-            break.'
-          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
-          maxLength: 80
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
         name:
           type: string
-          maxLength: 120
+          readOnly: true
         kind:
-          $ref: '#/components/schemas/SourceKindEnum'
+          allOf:
+          - $ref: '#/components/schemas/SourceKindEnum'
+          readOnly: true
       required:
+      - kind
       - name
       - slug
     Stock:
@@ -904,7 +898,7 @@ components:
       properties:
         store_name:
           type: string
-          maxLength: 80
+          readOnly: true
         tagline:
           type: string
           nullable: true
@@ -940,23 +934,23 @@ components:
           readOnly: true
         free_delivery_threshold_kes:
           type: integer
-          maximum: 2147483647
-          minimum: 0
+          readOnly: true
           nullable: true
-          title: Free delivery from (KES)
-          description: 'Orders at or above this subtotal get free delivery. Empty:
-            no free delivery.'
         allow_pay_now:
           type: boolean
-          description: Customers may pay at checkout.
+          readOnly: true
         allow_pay_on_delivery:
           type: boolean
-          description: Customers may pay when the order arrives.
+          readOnly: true
       required:
+      - allow_pay_now
+      - allow_pay_on_delivery
       - announcement
+      - free_delivery_threshold_kes
       - hero_heading
       - hero_subheading
       - opening_hours
+      - store_name
       - support_email
       - support_phone
       - tagline

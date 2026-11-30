@@ -2,13 +2,13 @@
 
 from django.contrib import admin
 
-from apps.catalogue.admin import SlugLockedOnChangeMixin
+from apps.core.admin_mixins import MarkAsRealMixin, SlugLockedOnChangeMixin
 
 from .models import DeliveryZone
 
 
 @admin.register(DeliveryZone)
-class DeliveryZoneAdmin(SlugLockedOnChangeMixin, admin.ModelAdmin):
+class DeliveryZoneAdmin(MarkAsRealMixin, SlugLockedOnChangeMixin, admin.ModelAdmin):
     list_display = (
         "name",
         "county",

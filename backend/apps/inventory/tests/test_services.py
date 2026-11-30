@@ -174,30 +174,40 @@ def test_stock_view_without_a_level_is_out_of_stock():
     assert (view.quantity_available, view.in_stock, view.is_low) == (0, False, False)
 
 
+def _run_in_threads(target, count: int) -> list[str]:
+    """Run ``target`` in ``count`` threads that start together; fail on any thread error."""
+    barrier = threading.Barrier(count)
+    results: list[str] = []
+    errors: list[BaseException] = []
+
+    def wrapped():
+        try:
+            barrier.wait(timeout=10)
+            results.append(target())
+        except services.StockError as exc:
+            results.append(exc.code)
+        except BaseException as exc:  # noqa: BLE001 - re-raised below (review ARC-14/QA-8)
+            errors.append(exc)
+        finally:
+            connections.close_all()
+
+    threads = [threading.Thread(target=wrapped) for _ in range(count)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert not [t for t in threads if t.is_alive()], "a thread did not finish"
+    if errors:
+        raise errors[0]
+    return results
+
+
 @pytest.mark.django_db(transaction=True)
 def test_concurrent_removals_cannot_oversell_or_lose_updates():
     """Two staff remove the last item at the same moment: exactly one succeeds."""
     product = ProductFactory()
     services.set_stock(product, 1)
-    barrier = threading.Barrier(2)
-    results: list[str] = []
-
-    def remove_one():
-        try:
-            barrier.wait(timeout=5)
-            services.adjust_stock(product, -1)
-            results.append("ok")
-        except services.StockError as exc:
-            results.append(exc.code)
-        finally:
-            connections.close_all()
-
-    threads = [threading.Thread(target=remove_one) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=10)
-
+    results = _run_in_threads(lambda: services.adjust_stock(product, -1) and "ok", 2)
     assert sorted(results) == ["negative_stock", "ok"]
     product.stock_level.refresh_from_db()
     assert product.stock_level.quantity_available == 0
@@ -207,21 +217,7 @@ def test_concurrent_removals_cannot_oversell_or_lose_updates():
 @pytest.mark.django_db(transaction=True)
 def test_concurrent_additions_are_all_kept():
     product = ProductFactory()
-    barrier = threading.Barrier(5)
-
-    def add_two():
-        try:
-            barrier.wait(timeout=5)
-            services.adjust_stock(product, 2)
-        finally:
-            connections.close_all()
-
-    threads = [threading.Thread(target=add_two) for _ in range(5)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(timeout=10)
-
+    _run_in_threads(lambda: services.adjust_stock(product, 2) and "ok", 5)
     product.stock_level.refresh_from_db()
     assert product.stock_level.quantity_available == 10
     assert list(
@@ -229,6 +225,56 @@ def test_concurrent_additions_are_all_kept():
         .order_by("quantity_after")
         .values_list("quantity_after", flat=True)
     ) == [2, 4, 6, 8, 10]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_set_stock_racing_adjust_stock_keeps_a_consistent_history():
+    product = ProductFactory()
+    services.set_stock(product, 10)
+    calls = iter(
+        [lambda: services.set_stock(product, 4), lambda: services.adjust_stock(product, -3)]
+    )
+    lock = threading.Lock()
+
+    def one():
+        with lock:
+            call = next(calls)
+        return call() and "ok"
+
+    _run_in_threads(one, 2)
+    product.stock_level.refresh_from_db()
+    last = StockMovement.objects.filter(product=product).order_by("-id").first()
+    # Whatever the order, the stored quantity equals the last movement's result.
+    assert product.stock_level.quantity_available == last.quantity_after
+    assert product.stock_level.quantity_available in (1, 4)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_first_changes_create_one_stock_row():
+    """ensure_stock_level's IntegrityError fallback: two threads, no row yet."""
+    product = ProductFactory()
+    StockLevel.objects.filter(product=product).delete()
+    _run_in_threads(lambda: services.adjust_stock(product, 1) and "ok", 4)
+    assert StockLevel.objects.filter(product=product).count() == 1
+    assert StockLevel.objects.get(product=product).quantity_available == 4
+
+
+def test_ensure_stock_level_falls_back_when_another_request_created_the_row(monkeypatch):
+    """The row appears between our "does it exist?" check and our insert."""
+    product = ProductFactory()  # its StockLevel row already exists
+    real_get = StockLevel.objects.get
+    calls = {"n": 0}
+
+    def stale_first_get(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise StockLevel.DoesNotExist  # we looked before the other request committed
+        return real_get(*args, **kwargs)
+
+    monkeypatch.setattr(StockLevel.objects, "get", stale_first_get)
+    level = services.ensure_stock_level(product)  # insert hits the unique key, then re-reads
+    assert level.product_id == product.pk
+    assert StockLevel.objects.filter(product=product).count() == 1
 
 
 def test_saving_a_stale_stock_row_does_not_overwrite_the_quantity():

@@ -86,15 +86,33 @@ def test_store_settings_only_with_the_flag_and_only_when_empty():
     assert "Demo data" in row.announcement_text and row.announcement_is_active
 
 
-def test_remove_hides_demo_products_and_deletes_demo_kits_and_zones():
+def test_remove_hides_demo_rows_and_undoes_only_demo_settings():
     real = ProductFactory(slug="real-thing")
-    _seed()
+    real_zone = DeliveryZoneFactory(slug="real-zone")
+    _seed("--with-store-settings")
+    row = StoreSettings.load()
+    row.low_stock_threshold = 4  # staff changed it afterwards: keep
+    row.save()
     _seed("--remove")
-    assert not MealKit.objects.filter(is_demo=True).exists()
-    assert not DeliveryZone.objects.filter(is_demo=True).exists()
-    assert not Product.objects.filter(is_demo=True, is_active=True).exists()
+    for model in (Product, MealKit, DeliveryZone):
+        assert not model.objects.filter(is_demo=True, is_active=True).exists()
+        assert model.objects.filter(is_demo=True).exists()  # hidden, not deleted
     real.refresh_from_db()
-    assert real.is_active
+    real_zone.refresh_from_db()
+    assert real.is_active and real_zone.is_active
+    row.refresh_from_db()
+    assert row.free_delivery_threshold_kes is None
+    assert row.low_stock_threshold == 4
+    assert row.announcement_text == "" and not row.announcement_is_active
+
+
+def test_a_real_kit_with_the_same_slug_is_never_changed():
+    from apps.catalogue.tests.factories import MealKitFactory
+
+    real = MealKitFactory(slug="pilau-night", price_kes=999)
+    _seed()
+    real.refresh_from_db()
+    assert (real.price_kes, real.is_demo, real.items.count()) == (999, False, 0)
 
 
 def test_refused_when_not_allowed(settings):

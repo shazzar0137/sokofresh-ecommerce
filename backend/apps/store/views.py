@@ -22,4 +22,4 @@ class StoreSettingsView(PublicReadMixin, GenericAPIView):
         tags=["store"],
     )
     def get(self, request: Request) -> Response:
-        return Response(self.get_serializer(StoreSettings.load()).data)
+        return Response(self.get_serializer(StoreSettings.current()).data)

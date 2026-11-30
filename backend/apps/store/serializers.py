@@ -2,6 +2,8 @@
 
 from rest_framework import serializers
 
+from apps.core.serializers import PublicModelSerializer
+
 from .models import StoreSettings
 
 
@@ -9,7 +11,7 @@ def _none_if_blank(value: str) -> str | None:
     return value or None
 
 
-class StoreSettingsSerializer(serializers.ModelSerializer):
+class StoreSettingsSerializer(PublicModelSerializer):
     tagline = serializers.SerializerMethodField()
     support_phone = serializers.SerializerMethodField()
     whatsapp_phone = serializers.SerializerMethodField()

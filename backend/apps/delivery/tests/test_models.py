@@ -16,9 +16,10 @@ pytestmark = pytest.mark.django_db
         {"county": "mombasa"},
         {"mode": "drone"},
         {"free_delivery_threshold_kes": 0},
-        {"eta_min_minutes": 30},  # max missing
-        {"eta_min_minutes": 60, "eta_max_minutes": 30},
-        {"eta_min_minutes": 0, "eta_max_minutes": 30},
+        {"mode": "fast", "eta_min_minutes": 30},  # max missing
+        {"eta_min_minutes": 30, "eta_max_minutes": 60},  # slot zones have no ETA
+        {"mode": "fast", "eta_min_minutes": 60, "eta_max_minutes": 30},
+        {"mode": "fast", "eta_min_minutes": 0, "eta_max_minutes": 30},
         {"slug": "Not A Slug"},
         {"name": ""},
     ],
@@ -39,7 +40,14 @@ def test_valid_fast_zone_with_eta():
     [{"eta_min_minutes": 30}, {"eta_min_minutes": 60, "eta_max_minutes": 30}],
 )
 def test_eta_validation_messages(eta):
-    zone = DeliveryZoneFactory.build(**eta)
+    zone = DeliveryZoneFactory.build(mode="fast", **eta)
     with pytest.raises(ValidationError) as exc:
         zone.full_clean()
     assert "eta_max_minutes" in exc.value.message_dict
+
+
+def test_slot_zone_with_an_estimate_is_a_form_error():
+    zone = DeliveryZoneFactory.build(mode="slots", eta_min_minutes=30, eta_max_minutes=60)
+    with pytest.raises(ValidationError) as exc:
+        zone.full_clean()
+    assert "eta_min_minutes" in exc.value.message_dict

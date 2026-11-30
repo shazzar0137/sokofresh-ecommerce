@@ -42,6 +42,7 @@ class StoreSettings(models.Model):
     )
     low_stock_threshold = models.PositiveSmallIntegerField(
         default=0,
+        validators=[MaxValueValidator(50)],
         help_text='Show "only N left" at or below this stock. 0 turns the note off. '
         "Products can override it.",
     )
@@ -104,6 +105,14 @@ class StoreSettings(models.Model):
                 | Q(free_delivery_threshold_kes__gt=0),
                 name="store_settings_free_delivery_gt_0",
             ),
+            # Capped: "only N left" shows exact stock (review SEC-9).
+            models.CheckConstraint(
+                condition=Q(low_stock_threshold__lte=50), name="store_settings_low_stock_max"
+            ),
+            models.CheckConstraint(
+                condition=Q(announcement_is_active=False) | ~Q(announcement_text__regex=r"^\s*$"),
+                name="store_settings_announcement_has_text",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -125,6 +134,11 @@ class StoreSettings(models.Model):
 
     @classmethod
     def load(cls) -> "StoreSettings":
-        """The settings row, created with the defaults if it does not exist yet."""
+        """The settings row for staff tools, created if missing (migration 0002 creates it)."""
         obj, _ = cls.objects.get_or_create(singleton=True)
         return obj
+
+    @classmethod
+    def current(cls) -> "StoreSettings":
+        """Read-only: the saved settings, or unsaved defaults. Never writes (public API)."""
+        return cls.objects.filter(singleton=True).first() or cls()

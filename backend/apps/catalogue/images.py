@@ -1,16 +1,21 @@
 """Rules for uploaded product and meal-kit images.
 
 Staff upload images in Django admin. Each file is checked before it is stored:
-allowed type (by content, not only by name), size and pixel count. Stored file
-names are random, so an uploaded name is never used in a path or a URL.
+allowed type (by content, not only by name), size and pixel count. Then it is
+**re-encoded** by Pillow: only the picture is kept, so extra bytes hidden after
+the image (e.g. HTML or script, review SEC-4) and metadata such as phone GPS
+location (EXIF) are never published. Stored file names are random, so an
+uploaded name is never used in a path or a URL.
 """
 
+import io
 import uuid
 from pathlib import PurePosixPath
 
 from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
 from django.core.validators import FileExtensionValidator
-from PIL import Image
+from PIL import Image, ImageOps
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_IMAGE_PIXELS = 25_000_000  # e.g. 5000 x 5000; larger is refused (decompression bombs)
@@ -56,3 +61,34 @@ def product_image_path(instance, filename: str) -> str:
 
 def meal_kit_image_path(instance, filename: str) -> str:
     return _random_name("meal-kits", filename)
+
+
+_SAVE_OPTIONS = {
+    "JPEG": {"format": "JPEG", "quality": 85, "optimize": True},
+    "PNG": {"format": "PNG", "optimize": True},
+    "WEBP": {"format": "WEBP", "quality": 85},
+}
+
+
+def reencode_image(file) -> ContentFile:
+    """A clean copy of the image: same format, upright, no metadata or extra bytes."""
+    file.seek(0)
+    with Image.open(file) as image:
+        image_format = image.format
+        if image_format not in ALLOWED_FORMATS:
+            raise ValidationError("Upload a JPEG, PNG or WebP image.", code="invalid_image_type")
+        clean = ImageOps.exif_transpose(image)
+        if image_format == "JPEG" and clean.mode not in ("RGB", "L"):
+            clean = clean.convert("RGB")
+        buffer = io.BytesIO()
+        clean.save(buffer, **_SAVE_OPTIONS[image_format])
+    return ContentFile(buffer.getvalue())
+
+
+def store_clean_copy(field_file) -> None:
+    """Re-encode a newly uploaded file before the model row is saved."""
+    if field_file and not getattr(field_file, "_committed", True):
+        clean = reencode_image(field_file)
+        field_file.save(field_file.name, clean, save=False)
+        # Width/height fields (if any) describe the stored copy.
+        field_file.field.update_dimension_fields(field_file.instance, force=True)

@@ -25,3 +25,23 @@ class AdminAuditActorMiddleware:
             context_data={"actor": actor, "remote_addr": None, "remote_port": None}
         ):
             return self.get_response(request)
+
+
+class NoPublicCacheWithCookiesMiddleware:
+    """A response that sets a cookie must never be stored by a shared cache.
+
+    Public catalogue responses say ``Cache-Control: public``. If Django's CSRF
+    or session middleware adds a cookie on the way out (e.g. a malformed
+    ``csrftoken`` was sent), a CDN could hand that cookie to other visitors
+    (review API-2). Placed first in MIDDLEWARE so it sees the final response.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        cache_control = response.get("Cache-Control", "")
+        if "public" in cache_control and (response.cookies or "Cookie" in response.get("Vary", "")):
+            response["Cache-Control"] = "private, no-store"
+        return response

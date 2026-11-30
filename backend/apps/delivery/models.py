@@ -9,7 +9,7 @@ from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import F, Q
 
-from apps.catalogue.models import SLUG_REGEX, slug_validator
+from apps.core.models import SLUG_REGEX, slug_validator
 
 
 class DeliveryZone(models.Model):
@@ -86,15 +86,28 @@ class DeliveryZone(models.Model):
                 ),
                 name="delivery_zone_eta_range_valid",
             ),
+            # Slot zones show slots, not an arrival estimate (review DB-4 / ARC-12).
+            models.CheckConstraint(
+                condition=Q(mode="fast") | Q(eta_min_minutes__isnull=True),
+                name="delivery_zone_eta_only_fast",
+            ),
         ]
 
     def __str__(self) -> str:
         return self.name
 
+    def effective_free_delivery_threshold(self, store_default: int | None) -> int | None:
+        """Backend analysis §2.3 rule 3: the zone's own threshold, else the store's."""
+        if self.free_delivery_threshold_kes is not None:
+            return self.free_delivery_threshold_kes
+        return store_default
+
     def clean(self) -> None:
         from django.core.exceptions import ValidationError
 
         super().clean()
+        if self.mode == self.Mode.SLOTS and self.eta_min_minutes is not None:
+            raise ValidationError({"eta_min_minutes": "Leave the estimate empty for slot zones."})
         if (self.eta_min_minutes is None) != (self.eta_max_minutes is None):
             raise ValidationError({"eta_max_minutes": "Enter both ETA values, or neither."})
         if (

@@ -56,7 +56,35 @@ def catalogue_data(db, monkeypatch, _keep_test_connection):
     services.set_stock(product, 4)
     MealKitItemFactory(meal_kit__slug="ugali-na-sukuma", product=product, quantity=2)
     DeliveryZoneFactory(slug="kilimani", mode="fast", eta_min_minutes=30, eta_max_minutes=60)
+    # Other shapes: no source, no image, low and out of stock, unavailable kit.
+    bare = ProductFactory(slug="bare", category=category, name_sw="", origin_label="")
+    services.set_stock(ProductFactory(slug="low", category=category), 1)
+    MealKitItemFactory(meal_kit__slug="short-kit", product=bare, quantity=3)
+    DeliveryZoneFactory(slug="ruaka", county="kiambu")
     return product
+
+
+VARIANTS = [
+    ("/api/v1/products/{slug}", "sukuma-wiki"),
+    ("/api/v1/products/{slug}", "bare"),
+    ("/api/v1/products/{slug}", "low"),
+    ("/api/v1/meal-kits/{slug}", "ugali-na-sukuma"),
+    ("/api/v1/meal-kits/{slug}", "short-kit"),
+]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("path", "slug"), VARIANTS)
+def test_detail_shapes_match_the_contract(catalogue_data, path, slug):
+    """Review API-13: generated cases mostly hit 404, so check each shape directly."""
+    from werkzeug.test import Client as WsgiClient
+
+    from apps.store.models import StoreSettings
+
+    StoreSettings.objects.update(low_stock_threshold=5)
+    response = WsgiClient(schema.app).get(path.format(slug=slug), headers={"Host": "localhost"})
+    assert response.status_code == 200
+    schema[path]["GET"].validate_response(response)
 
 
 @pytest.mark.django_db

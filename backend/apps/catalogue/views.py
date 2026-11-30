@@ -21,13 +21,12 @@ _SLUG_PATH = OpenApiParameter("slug", str, OpenApiParameter.PATH, description="U
 
 
 class StoreThresholdContextMixin:
-    """Loads the store's low-stock default once per request for the serializers."""
+    # Not a docstring: drf-spectacular would publish it as the endpoint description.
+    # Loads the store's low-stock default once per request for the serializers.
 
     def get_serializer_context(self):
         context = super().get_serializer_context()
-        context["store_low_stock_threshold"] = (
-            StoreSettings.objects.values_list("low_stock_threshold", flat=True).first() or 0
-        )
+        context["store_low_stock_threshold"] = StoreSettings.current().low_stock_threshold
         return context
 
 
@@ -64,6 +63,12 @@ class ProductListView(PublicReadMixin, StoreThresholdContextMixin, generics.List
     def get(self, request: Request, *args, **kwargs) -> Response:
         return super().get(request, *args, **kwargs)
 
+    def list(self, request: Request, *args, **kwargs) -> Response:
+        if request.query_params.get("q", "").strip():
+            with selectors.search_settings():
+                return super().list(request, *args, **kwargs)
+        return super().list(request, *args, **kwargs)
+
     def get_queryset(self):
         params = ProductQuerySerializer(data=self.request.query_params)
         params.is_valid(raise_exception=True)
@@ -82,6 +87,8 @@ class ProductDetailView(PublicReadMixin, StoreThresholdContextMixin, generics.Re
     @extend_schema(
         operation_id="products_retrieve",
         summary="Product detail",
+        description="An active product in an active category, with its images and farm or "
+        "supplier profile. Hidden or unknown slugs give 404.",
         parameters=[_SLUG_PATH],
         tags=["catalogue"],
     )
@@ -92,7 +99,7 @@ class ProductDetailView(PublicReadMixin, StoreThresholdContextMixin, generics.Re
         return selectors.product_detail()
 
 
-class MealKitListView(PublicReadMixin, StoreThresholdContextMixin, generics.ListAPIView):
+class MealKitListView(PublicReadMixin, generics.ListAPIView):
     serializer_class = MealKitSerializer
 
     @extend_schema(
@@ -108,13 +115,14 @@ class MealKitListView(PublicReadMixin, StoreThresholdContextMixin, generics.List
         return selectors.meal_kits()
 
 
-class MealKitDetailView(PublicReadMixin, StoreThresholdContextMixin, generics.RetrieveAPIView):
+class MealKitDetailView(PublicReadMixin, generics.RetrieveAPIView):
     serializer_class = MealKitSerializer
     lookup_field = "slug"
 
     @extend_schema(
         operation_id="meal_kits_retrieve",
         summary="Meal kit detail",
+        description="An active kit. Kits containing a hidden product are hidden (404).",
         parameters=[_SLUG_PATH],
         tags=["catalogue"],
     )

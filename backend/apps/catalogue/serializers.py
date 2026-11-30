@@ -11,8 +11,10 @@ from typing import Any
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from apps.core.serializers import PublicModelSerializer
 from apps.inventory.services import stock_view
 
+from . import services
 from .models import (
     Category,
     MealKit,
@@ -52,14 +54,17 @@ class ProductQuerySerializer(serializers.Serializer):
             "empty means all categories."
         ),
     )
-    q = serializers.RegexField(
-        # Any text except the NUL character (PostgreSQL cannot search for it).
-        r"^[^\x00]*$",
+    # DRF's CharField already refuses the NUL character.
+    q = serializers.CharField(
+        min_length=2,
         max_length=100,
         required=False,
         allow_blank=True,
         trim_whitespace=True,
-        help_text="Search English and Swahili names; small spelling differences are tolerated.",
+        help_text=(
+            "Search English and Swahili product and category names (2–100 characters; "
+            "empty means no search). Words of 4+ letters tolerate small spelling differences."
+        ),
     )
     ordering = serializers.ChoiceField(
         choices=["featured", "price", "-price", "name"],
@@ -76,10 +81,11 @@ class ProductQuerySerializer(serializers.Serializer):
 # --- Shared pieces -----------------------------------------------------------------
 
 
-class CategorySerializer(serializers.ModelSerializer):
+class CategorySerializer(PublicModelSerializer):
     class Meta:
         model = Category
         fields = ("slug", "name_en", "name_sw")
+        public_help_texts = {"slug": "URL slug, e.g. `mboga`; use it as the `category` filter."}
 
 
 class ImageSerializer(serializers.Serializer):
@@ -115,13 +121,13 @@ def _stock_data(product: Product, store_threshold: int) -> dict[str, Any]:
     return {"status": "in_stock", "quantity_left": None}
 
 
-class SourceSummarySerializer(serializers.ModelSerializer):
+class SourceSummarySerializer(PublicModelSerializer):
     class Meta:
         model = Source
         fields = ("slug", "name", "kind")
 
 
-class SourceDetailSerializer(serializers.ModelSerializer):
+class SourceDetailSerializer(PublicModelSerializer):
     location = serializers.SerializerMethodField()
     county = serializers.SerializerMethodField()
     story = serializers.SerializerMethodField()
@@ -149,7 +155,7 @@ class _StoreThresholdMixin:
 # --- Products ----------------------------------------------------------------------
 
 
-class ProductSummarySerializer(_StoreThresholdMixin, serializers.ModelSerializer):
+class ProductSummarySerializer(_StoreThresholdMixin, PublicModelSerializer):
     category = CategorySerializer()
     source = serializers.SerializerMethodField()
     discount_percent = serializers.SerializerMethodField(
@@ -179,6 +185,12 @@ class ProductSummarySerializer(_StoreThresholdMixin, serializers.ModelSerializer
             "tile_tone",
             "is_demo",
         )
+        public_help_texts = {
+            "slug": "URL slug for /products/{slug}.",
+            "price_kes": "Price now, whole Kenyan shillings.",
+            "compare_at_price_kes": "Earlier price to show crossed out, or null.",
+            "is_demo": "Sample data from the demo seed command (not real prices or stock).",
+        }
 
     @extend_schema_field(SourceSummarySerializer(allow_null=True))
     def get_source(self, obj: Product) -> dict | None:
@@ -244,15 +256,7 @@ class ProductDetailSerializer(ProductSummarySerializer):
 # --- Meal kits ---------------------------------------------------------------------
 
 
-def _item_available(item: MealKitItem, store_threshold: int) -> bool:
-    product = item.product
-    if not (product.is_active and product.category.is_active):
-        return False
-    view = stock_view(getattr(product, "stock_level", None), store_threshold)
-    return view.quantity_available >= item.quantity
-
-
-class MealKitProductSerializer(serializers.ModelSerializer):
+class MealKitProductSerializer(PublicModelSerializer):
     name_sw = serializers.SerializerMethodField()
 
     class Meta:
@@ -263,7 +267,7 @@ class MealKitProductSerializer(serializers.ModelSerializer):
         return _blank_to_none(obj.name_sw)
 
 
-class MealKitItemSerializer(_StoreThresholdMixin, serializers.ModelSerializer):
+class MealKitItemSerializer(PublicModelSerializer):
     product = MealKitProductSerializer()
     is_available = serializers.SerializerMethodField(
         help_text="The product is on sale and enough is in stock for one kit."
@@ -274,10 +278,10 @@ class MealKitItemSerializer(_StoreThresholdMixin, serializers.ModelSerializer):
         fields = ("product", "quantity", "is_available")
 
     def get_is_available(self, obj: MealKitItem) -> bool:
-        return _item_available(obj, self.store_threshold)
+        return services.kit_item_available(obj)
 
 
-class MealKitSerializer(_StoreThresholdMixin, serializers.ModelSerializer):
+class MealKitSerializer(PublicModelSerializer):
     name_sw = serializers.SerializerMethodField()
     description_en = serializers.SerializerMethodField()
     description_sw = serializers.SerializerMethodField()
@@ -311,6 +315,11 @@ class MealKitSerializer(_StoreThresholdMixin, serializers.ModelSerializer):
             "items",
             "is_demo",
         )
+        public_help_texts = {
+            "slug": "URL slug for /meal-kits/{slug}.",
+            "price_kes": "Kit price, whole Kenyan shillings.",
+            "is_demo": "Sample data from the demo seed command (not real prices or stock).",
+        }
 
     def _items(self, obj: MealKit) -> list[MealKitItem]:
         return list(obj.items.all())
@@ -325,15 +334,13 @@ class MealKitSerializer(_StoreThresholdMixin, serializers.ModelSerializer):
         return _blank_to_none(obj.description_sw)
 
     def get_separate_total_kes(self, obj: MealKit) -> int:
-        return sum(item.product.price_kes * item.quantity for item in self._items(obj))
+        return services.kit_pricing(obj, self._items(obj)).separate_total_kes
 
     def get_saving_kes(self, obj: MealKit) -> int | None:
-        saving = self.get_separate_total_kes(obj) - obj.price_kes
-        return saving if saving > 0 else None
+        return services.kit_pricing(obj, self._items(obj)).saving_kes
 
     def get_is_available(self, obj: MealKit) -> bool:
-        items = self._items(obj)
-        return bool(items) and all(_item_available(i, self.store_threshold) for i in items)
+        return services.kit_available(obj, self._items(obj))
 
     @extend_schema_field(ImageSerializer(allow_null=True))
     def get_image(self, obj: MealKit) -> dict | None:

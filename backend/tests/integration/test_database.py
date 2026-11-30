@@ -66,6 +66,11 @@ def test_purge_expired_cache_command():
     from django.core.cache import cache
     from django.utils import timezone
 
+    from apps.core.models import RateLimitCounter
+
+    now = timezone.now()
+    RateLimitCounter.objects.create(key="old", window_start=now - datetime.timedelta(days=2))
+    RateLimitCounter.objects.create(key="new", window_start=now)
     cache.set("live", 1, 600)
     with connection.cursor() as cursor:
         cursor.execute(
@@ -76,8 +81,10 @@ def test_purge_expired_cache_command():
     call_command("purge_expired_cache", stdout=out)
     assert out.getvalue().splitlines() == [
         "default: 1 expired rows deleted",
-        "Done: 1 expired rows deleted",
+        "rate limits: 1 old counters deleted",
+        "Done: 2 expired rows deleted",
     ]
+    assert list(RateLimitCounter.objects.values_list("key", flat=True)) == ["new"]
     with connection.cursor() as cursor:
         cursor.execute("SELECT cache_key FROM sokofresh_cache WHERE cache_key = ':1:old'")
         assert cursor.fetchall() == []

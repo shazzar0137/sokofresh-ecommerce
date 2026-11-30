@@ -6,22 +6,20 @@ never database ids. Database CHECK constraints are the safety net for rules
 that the admin forms also check.
 """
 
-from django.contrib.postgres.indexes import GinIndex
-from django.core.validators import MinValueValidator, RegexValidator
+from django.contrib.postgres.indexes import GinIndex, OpClass
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import F, Q
+from django.db.models.functions import Upper
+
+from apps.core.models import SLUG_REGEX, TimeStampedModel, slug_validator  # noqa: F401
 
 from .images import (
     meal_kit_image_path,
     product_image_path,
+    store_clean_copy,
     validate_image_extension,
     validate_image_file,
-)
-
-# Lowercase letters, digits and single hyphens: "maziwa-mayai".
-SLUG_REGEX = r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
-slug_validator = RegexValidator(
-    SLUG_REGEX, "Use lowercase letters, numbers and single hyphens, e.g. maziwa-mayai."
 )
 
 
@@ -35,18 +33,15 @@ def _slug_field(**kwargs) -> models.SlugField:
     )
 
 
+def _not_blank(field: str) -> Q:
+    """Not empty and not only spaces (CHECK-friendly)."""
+    return ~Q(**{f"{field}__regex": r"^\s*$"})
+
+
 def _slug_check(model: str) -> models.CheckConstraint:
     return models.CheckConstraint(
         condition=Q(slug__regex=SLUG_REGEX), name=f"catalogue_{model}_slug_format"
     )
-
-
-class TimeStampedModel(models.Model):
-    created_at = models.DateTimeField(auto_now_add=True)
-    updated_at = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        abstract = True
 
 
 class Category(TimeStampedModel):
@@ -64,7 +59,8 @@ class Category(TimeStampedModel):
         constraints = [
             _slug_check("category"),
             models.CheckConstraint(
-                condition=~Q(name_en="") & ~Q(name_sw=""), name="catalogue_category_names_set"
+                condition=_not_blank("name_en") & _not_blank("name_sw"),
+                name="catalogue_category_names_set",
             ),
         ]
 
@@ -97,7 +93,10 @@ class Source(TimeStampedModel):
         ordering = ("name",)
         constraints = [
             _slug_check("source"),
-            models.CheckConstraint(condition=~Q(name=""), name="catalogue_source_name_set"),
+            models.CheckConstraint(condition=_not_blank("name"), name="catalogue_source_name_set"),
+            models.CheckConstraint(
+                condition=Q(kind__in=["farm", "supplier"]), name="catalogue_source_kind_valid"
+            ),
         ]
 
     def __str__(self) -> str:
@@ -132,7 +131,10 @@ class Product(TimeStampedModel):
     name_sw = models.CharField("Swahili name", max_length=120, blank=True)
     description_en = models.TextField("English description", blank=True)
     description_sw = models.TextField("Swahili description", blank=True)
-    category = models.ForeignKey(Category, on_delete=models.PROTECT, related_name="products")
+    # No separate index: product_shop_idx starts with category_id (DB-6).
+    category = models.ForeignKey(
+        Category, on_delete=models.PROTECT, related_name="products", db_index=False
+    )
     source = models.ForeignKey(
         Source,
         on_delete=models.SET_NULL,
@@ -169,9 +171,17 @@ class Product(TimeStampedModel):
         ordering = ("sort_order", "name_en")
         indexes = [
             models.Index(fields=["category", "is_active", "sort_order"], name="product_shop_idx"),
-            # Typo-tolerant search on both names (FR-05, ADR-0003 pg_trgm).
+            # Typo-tolerant search on both names (FR-05, ADR-0003 pg_trgm): the plain
+            # indexes serve the word-similarity operator (<%), the UPPER() ones serve
+            # icontains (UPPER(name) LIKE UPPER('%q%')). See selectors.py.
             GinIndex(fields=["name_en"], opclasses=["gin_trgm_ops"], name="product_name_en_trgm"),
             GinIndex(fields=["name_sw"], opclasses=["gin_trgm_ops"], name="product_name_sw_trgm"),
+            GinIndex(
+                OpClass(Upper("name_en"), name="gin_trgm_ops"), name="product_name_en_upper_trgm"
+            ),
+            GinIndex(
+                OpClass(Upper("name_sw"), name="gin_trgm_ops"), name="product_name_sw_upper_trgm"
+            ),
         ]
         constraints = [
             _slug_check("product"),
@@ -184,7 +194,12 @@ class Product(TimeStampedModel):
                 name="catalogue_product_was_price_above_price",
             ),
             models.CheckConstraint(
-                condition=~Q(name_en="") & ~Q(unit_label=""), name="catalogue_product_names_set"
+                condition=_not_blank("name_en") & _not_blank("unit_label"),
+                name="catalogue_product_names_set",
+            ),
+            models.CheckConstraint(
+                condition=Q(tile_tone__in=["", *TileTone.values]),
+                name="catalogue_product_tile_tone_valid",
             ),
         ]
 
@@ -247,6 +262,10 @@ class ProductImage(TimeStampedModel):
     def __str__(self) -> str:
         return self.alt_text
 
+    def save(self, *args, **kwargs) -> None:
+        store_clean_copy(self.image)
+        super().save(*args, **kwargs)
+
 
 class MealKit(TimeStampedModel):
     """A bundle of products at one kit price (FR-10, FR-11)."""
@@ -278,10 +297,16 @@ class MealKit(TimeStampedModel):
             models.CheckConstraint(
                 condition=Q(price_kes__gt=0), name="catalogue_mealkit_price_gt_0"
             ),
-            models.CheckConstraint(condition=~Q(name_en=""), name="catalogue_mealkit_name_set"),
+            models.CheckConstraint(
+                condition=_not_blank("name_en"), name="catalogue_mealkit_name_set"
+            ),
+            models.CheckConstraint(
+                condition=Q(tile_tone__in=["", *TileTone.values]),
+                name="catalogue_mealkit_tile_tone_valid",
+            ),
             # An image needs alt text (WCAG).
             models.CheckConstraint(
-                condition=Q(image="") | ~Q(image_alt_text=""),
+                condition=Q(image="") | _not_blank("image_alt_text"),
                 name="catalogue_mealkit_image_has_alt",
             ),
         ]
@@ -295,6 +320,10 @@ class MealKit(TimeStampedModel):
         super().clean()
         if self.image and not self.image_alt_text.strip():
             raise ValidationError({"image_alt_text": "Describe the image for screen readers."})
+
+    def save(self, *args, **kwargs) -> None:
+        store_clean_copy(self.image)
+        super().save(*args, **kwargs)
 
 
 class MealKitItem(models.Model):

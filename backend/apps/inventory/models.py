@@ -8,8 +8,13 @@ migration 0002). Checkout reservations arrive in Phase 6.
 """
 
 from django.conf import settings
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.db.models import Q
+
+# "Only N left" shows the exact number, so the threshold is capped: a typo such
+# as 5000 would otherwise publish exact stock all the time (review SEC-9).
+MAX_LOW_STOCK_THRESHOLD = 50
 
 
 class StockLevel(models.Model):
@@ -22,6 +27,7 @@ class StockLevel(models.Model):
     low_stock_threshold = models.PositiveSmallIntegerField(
         null=True,
         blank=True,
+        validators=[MaxValueValidator(MAX_LOW_STOCK_THRESHOLD)],
         help_text=(
             'Show "only N left" at or below this number. Empty: use the store default '
             "(Store settings)."
@@ -33,6 +39,11 @@ class StockLevel(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=Q(quantity_available__gte=0), name="inventory_stocklevel_not_negative"
+            ),
+            models.CheckConstraint(
+                condition=Q(low_stock_threshold__isnull=True)
+                | Q(low_stock_threshold__lte=MAX_LOW_STOCK_THRESHOLD),
+                name="inventory_stocklevel_threshold_max",
             ),
         ]
 
@@ -60,8 +71,12 @@ class StockMovement(models.Model):
         ORDER_CANCELLED = "order_cancelled", "Order cancelled"
         RETURNED = "returned", "Returned"
 
+    # No separate index: stockmovement_product_idx starts with product_id (DB-6).
     product = models.ForeignKey(
-        "catalogue.Product", on_delete=models.PROTECT, related_name="stock_movements"
+        "catalogue.Product",
+        on_delete=models.PROTECT,
+        related_name="stock_movements",
+        db_index=False,
     )
     change = models.IntegerField(help_text="Positive adds stock, negative removes it.")
     quantity_after = models.PositiveIntegerField()
@@ -81,6 +96,8 @@ class StockMovement(models.Model):
         ordering = ("-created_at", "-id")
         indexes = [
             models.Index(fields=["product", "-created_at"], name="stockmovement_product_idx"),
+            # Newest-first history list in admin (PERF-4).
+            models.Index(fields=["-created_at", "-id"], name="stockmovement_recent_idx"),
         ]
         constraints = [
             models.CheckConstraint(condition=~Q(change=0), name="inventory_movement_change_not_0"),

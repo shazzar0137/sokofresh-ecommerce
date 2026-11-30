@@ -10,6 +10,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.db.models import Subquery, Value
 from django.db.models.functions import Coalesce
+from django.http import HttpResponseRedirect
 from django.utils import timezone
 from django.utils.html import format_html_join
 
@@ -136,8 +137,9 @@ class StockLevelAdmin(admin.ModelAdmin):
         )
 
     def save_model(self, request, obj: StockLevel, form, change: bool) -> None:
-        # Threshold is a plain field; quantity changes go through the service.
-        super().save_model(request, obj, form, change)
+        # Quantity changes go through the service (row lock + history). If the
+        # stock changed since the form was opened (someone else sold or removed
+        # items), nothing is saved and staff see why (reviews QA-4, SEC-12).
         data = form.cleaned_data
         note = (data.get("note") or "").strip()
         try:
@@ -146,9 +148,20 @@ class StockLevelAdmin(admin.ModelAdmin):
             elif data.get("change_by"):
                 services.adjust_stock(obj.product, data["change_by"], actor=request.user, note=note)
         except services.StockError as exc:
-            # e.g. removing more than is left because someone else changed it first.
-            self.message_user(request, f"Stock not changed: {exc}", level=messages.ERROR)
+            request._stock_error = str(exc)
+            obj.refresh_from_db()
+            return
+        super().save_model(request, obj, form, change)  # the low-stock number
         obj.refresh_from_db()
+
+    def response_change(self, request, obj):
+        error = getattr(request, "_stock_error", None)
+        if error is None:
+            return super().response_change(request, obj)
+        self.message_user(
+            request, f"Nothing was saved. {error} Check the number and try again.", messages.ERROR
+        )
+        return HttpResponseRedirect(request.path)
 
 
 @admin.register(StockMovement)

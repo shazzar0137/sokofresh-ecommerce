@@ -47,14 +47,17 @@ def ensure_stock_level(product: Product) -> StockLevel:
 
 
 def _lock(product: Product) -> StockLevel:
-    ensure_stock_level(product)
-    return StockLevel.objects.select_for_update().get(product=product)
+    """The product's StockLevel row, locked until the transaction ends."""
+    try:
+        return StockLevel.objects.select_for_update().get(product=product)
+    except StockLevel.DoesNotExist:
+        ensure_stock_level(product)
+        return StockLevel.objects.select_for_update().get(product=product)
 
 
 def _apply(
-    product: Product, new_quantity: int, reason: str, actor, note: str
+    product: Product, level: StockLevel, new_quantity: int, reason: str, actor, note: str
 ) -> StockMovement | None:
-    level = _lock(product)
     change = new_quantity - level.quantity_available
     if change == 0:
         return None
@@ -81,7 +84,9 @@ def set_stock(
     if quantity > MAX_STOCK:
         raise StockError("That stock number is too large.", "quantity_too_large")
     with transaction.atomic():
-        return _apply(product, quantity, StockMovement.Reason.DAILY_SET, actor, note)
+        return _apply(
+            product, _lock(product), quantity, StockMovement.Reason.DAILY_SET, actor, note
+        )
 
 
 def adjust_stock(product: Product, change: int, *, actor=None, note: str = "") -> StockMovement:
@@ -100,10 +105,17 @@ def adjust_stock(product: Product, change: int, *, actor=None, note: str = "") -
             )
         if new_quantity > MAX_STOCK:
             raise StockError("That stock number is too large.", "quantity_too_large")
-        movement = _apply(product, new_quantity, StockMovement.Reason.ADJUSTMENT, actor, note)
+        movement = _apply(
+            product, level, new_quantity, StockMovement.Reason.ADJUSTMENT, actor, note
+        )
     if movement is None:  # pragma: no cover - change != 0 always moves stock
         raise StockError("The change cannot be zero.", "zero_change")
     return movement
+
+
+def is_available(level: StockLevel | None, quantity: int) -> bool:
+    """Enough stock now for ``quantity`` units (information only; checkout re-checks)."""
+    return level is not None and level.quantity_available >= quantity
 
 
 def stock_view(level: StockLevel | None, store_threshold: int) -> StockView:

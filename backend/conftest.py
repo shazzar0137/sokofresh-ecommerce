@@ -93,7 +93,10 @@ def staff_user(db):
     user = User.objects.create_user(
         "0711000001", password="a-long-staff-password-1", is_staff=True, full_name="Staff One"
     )
-    user.groups.add(Group.objects.get(name="Staff"))
+    # get_or_create: a transactional test's flush removes the migration's groups (QA-7).
+    group, _ = Group.objects.get_or_create(name="Staff")
+    sync_role_permissions()
+    user.groups.add(group)
     return user
 
 
@@ -109,5 +112,15 @@ def admin_role_user(db):
     user = User.objects.create_user(
         "0711000002", password="a-long-staff-password-1", is_staff=True, full_name="Admin One"
     )
-    user.groups.add(Group.objects.get(name="Admin"))
+    group, _ = Group.objects.get_or_create(name="Admin")
+    sync_role_permissions()
+    user.groups.add(group)
     return user
+
+
+@pytest.fixture
+def superuser(db):
+    """A superuser with an admin password (for rules that must stop everyone)."""
+    from apps.accounts.models import User
+
+    return User.objects.create_superuser("0711000003", password="a-long-staff-password-1")

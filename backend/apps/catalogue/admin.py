@@ -10,18 +10,10 @@ from django.db.models import Count
 from django.urls import reverse
 from django.utils.html import format_html
 
+from apps.core.admin_mixins import MarkAsRealMixin, SlugLockedOnChangeMixin
+
+from . import services
 from .models import Category, MealKit, MealKitItem, Product, ProductImage, Source
-
-
-class SlugLockedOnChangeMixin:
-    """The slug is typed (or filled from the name) once, then read-only (D-018)."""
-
-    def get_readonly_fields(self, request, obj=None):
-        fields = tuple(super().get_readonly_fields(request, obj))
-        return (*fields, "slug") if obj is not None else fields
-
-    def get_prepopulated_fields(self, request, obj=None):
-        return {} if obj is not None else dict(self.prepopulated_fields)
 
 
 @admin.register(Category)
@@ -87,7 +79,7 @@ class ProductImageInline(admin.TabularInline):
 
 
 @admin.register(Product)
-class ProductAdmin(SlugLockedOnChangeMixin, admin.ModelAdmin):
+class ProductAdmin(MarkAsRealMixin, SlugLockedOnChangeMixin, admin.ModelAdmin):
     list_display = (
         "name_en",
         "name_sw",
@@ -110,7 +102,8 @@ class ProductAdmin(SlugLockedOnChangeMixin, admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name_en",)}
     readonly_fields = ("discount", "stock", "is_demo", "created_at", "updated_at")
     inlines = (ProductImageInline,)
-    list_per_page = 50
+    # 25, not more: saving the editable list validates every row (PERF-5).
+    list_per_page = 25
     fieldsets = (
         (None, {"fields": ("name_en", "name_sw", "slug", "category", "is_active")}),
         ("Price (whole shillings)", {"fields": ("price_kes", "compare_at_price_kes", "discount")}),
@@ -144,12 +137,16 @@ class ProductAdmin(SlugLockedOnChangeMixin, admin.ModelAdmin):
 class MealKitItemInline(admin.TabularInline):
     model = MealKitItem
     extra = 1
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("product")
+
     autocomplete_fields = ("product",)
     fields = ("product", "quantity", "sort_order")
 
 
 @admin.register(MealKit)
-class MealKitAdmin(SlugLockedOnChangeMixin, admin.ModelAdmin):
+class MealKitAdmin(MarkAsRealMixin, SlugLockedOnChangeMixin, admin.ModelAdmin):
     list_display = ("name_en", "price_kes", "separate_total", "saving", "is_active", "is_demo")
     list_editable = ("price_kes", "is_active")
     list_filter = ("is_active", "is_demo")
@@ -179,14 +176,13 @@ class MealKitAdmin(SlugLockedOnChangeMixin, admin.ModelAdmin):
     def separate_total(self, obj: MealKit) -> int | str:
         if obj.pk is None:
             return "—"
-        return sum(item.product.price_kes * item.quantity for item in obj.items.all())
+        return services.kit_pricing(obj).separate_total_kes
 
     @admin.display(description="Saving (KES)")
     def saving(self, obj: MealKit) -> int | str:
-        total = self.separate_total(obj)
-        if not isinstance(total, int):
-            return total
-        return total - obj.price_kes
+        if obj.pk is None:
+            return "—"
+        return services.kit_pricing(obj).saving_kes or "None (not cheaper)"
 
     @admin.display(description="Preview")
     def image_preview(self, obj: MealKit):

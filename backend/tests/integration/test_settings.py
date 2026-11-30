@@ -27,6 +27,7 @@ TEN_APPS = [
 PROD_ENV = {
     "DJANGO_SETTINGS_MODULE": "config.settings.prod",
     "DJANGO_SECRET_KEY": "x" * 20 + "prod-like-random-value-for-tests-only" + "y" * 20,
+    "DJANGO_PHONE_HASH_KEY": "p" * 20 + "phone-hash-key-for-tests-only-not-real" + "q" * 20,
     "DJANGO_ALLOWED_HOSTS": "api.sokofresh.example",
     "DJANGO_ADMIN_URL": "staff-test-path/",
     "DATABASE_URL": "postgres://u:p@localhost:5432/unused",
@@ -111,6 +112,18 @@ def test_production_settings_pass_the_deploy_checklist():
         ),
         ({"DJANGO_SECRET_KEY": "Django-Insecure-" + "abcdef123" * 6}, "DJANGO_SECRET_KEY must be"),
         ({"DJANGO_TRUSTED_PROXY_COUNT": "-1"}, "DJANGO_TRUSTED_PROXY_COUNT must be 0 or more"),
+        ({"DJANGO_PHONE_HASH_KEY": ""}, "DJANGO_PHONE_HASH_KEY must be"),
+        ({"DJANGO_PHONE_HASH_KEY": "short-key"}, "DJANGO_PHONE_HASH_KEY must be"),
+        ({"DJANGO_PHONE_HASH_KEY": "b" * 60}, "DJANGO_PHONE_HASH_KEY must be"),
+        (
+            {
+                "DJANGO_PHONE_HASH_KEY": "x" * 20
+                + "prod-like-random-value-for-tests-only"
+                + "y" * 20
+            },
+            "DJANGO_PHONE_HASH_KEY must be",
+        ),
+        ({"DJANGO_ALLOW_DEMO_SEED": "true"}, "DJANGO_ALLOW_DEMO_SEED cannot be on"),
         ({"DJANGO_CSRF_TRUSTED_ORIGINS": ""}, "DJANGO_CSRF_TRUSTED_ORIGINS must list"),
         (
             {"DJANGO_CSRF_TRUSTED_ORIGINS": "http://www.sokofresh.example"},
