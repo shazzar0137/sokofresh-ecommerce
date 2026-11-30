@@ -70,11 +70,24 @@ class UserManager(BaseUserManager["User"]):
 
 
 class User(AbstractBaseUser, PermissionsMixin):
-    phone = models.CharField(
+    # NULL only after the account is deleted (D-055): the number is freed for its
+    # next owner and a one-way hash is kept in phone_hash instead. Unique when
+    # present (PostgreSQL allows many NULLs in a unique column).
+    phone = models.CharField(  # noqa: DJ001
         "phone number",
         max_length=16,
         unique=True,
+        null=True,
         help_text="Kenyan mobile number in international form, e.g. +254712345678.",
+    )
+    phone_hash = models.CharField(  # noqa: DJ001
+        "phone number hash",
+        max_length=64,
+        null=True,
+        blank=True,
+        editable=False,
+        db_index=True,
+        help_text="Keyed one-way hash of the number, kept only after the account is deleted.",
     )
     phone_verified = models.BooleanField(
         default=False, help_text="True once the user has confirmed a code sent to this number."
@@ -100,9 +113,26 @@ class User(AbstractBaseUser, PermissionsMixin):
         verbose_name = "user"
         verbose_name_plural = "users"
         constraints = [
+            # The Kenyan-number rule applies only when a number is present (D-055).
             models.CheckConstraint(
-                condition=Q(phone__regex=KENYAN_E164_REGEX),
+                condition=Q(phone__isnull=True) | Q(phone__regex=KENYAN_E164_REGEX),
                 name="accounts_user_phone_kenyan_e164",
+            ),
+            # Exactly one of phone / phone_hash: a live account has a number and no
+            # hash; a deleted account has a hash and no number.
+            models.CheckConstraint(
+                condition=(Q(phone__isnull=False) & Q(phone_hash__isnull=True))
+                | (Q(phone__isnull=True) & Q(phone_hash__isnull=False)),
+                name="accounts_user_phone_or_hash",
+            ),
+            models.CheckConstraint(
+                condition=Q(phone_hash__isnull=True) | Q(phone_hash__regex=r"^[0-9a-f]{64}$"),
+                name="accounts_user_phone_hash_format",
+            ),
+            # An account without a number cannot sign in.
+            models.CheckConstraint(
+                condition=Q(phone__isnull=False) | Q(is_active=False),
+                name="accounts_user_cleared_phone_inactive",
             ),
             # Email is optional; when present it must be unique (case-insensitive).
             models.UniqueConstraint(
@@ -122,6 +152,8 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def __str__(self) -> str:
         # Masked, so lists and logs do not show full numbers.
+        if self.phone is None:
+            return "Deleted account"
         return self.full_name or mask_phone(self.phone)
 
     def clean(self) -> None:

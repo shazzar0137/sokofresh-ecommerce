@@ -25,6 +25,10 @@ env = environ.Env()
 # --- Core -------------------------------------------------------------------
 
 SECRET_KEY = env("DJANGO_SECRET_KEY")
+# Key for the one-way hash kept when an account's phone number is cleared
+# (D-055, apps/accounts/services.py). Defaults to SECRET_KEY; set its own value
+# so that rotating SECRET_KEY does not change the hashes.
+PHONE_HASH_KEY = env("DJANGO_PHONE_HASH_KEY", default=SECRET_KEY)
 DEBUG = False
 ALLOWED_HOSTS: list[str] = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 
