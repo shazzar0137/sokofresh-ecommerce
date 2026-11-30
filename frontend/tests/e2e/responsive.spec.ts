@@ -20,13 +20,15 @@ test.describe("responsive layout", () => {
     test(`${vp.width}px: no horizontal scroll, header and grid follow the design`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
 
-      for (const path of ["/", "/shop", "/basket", "/design-system"]) {
+      for (const path of ["/", "/shop", "/shop?q=zzzz", "/meal-kits", "/basket", "/design-system"]) {
         await page.goto(path);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(overflow, `${path} overflows by ${overflow}px`).toBeLessThanOrEqual(0);
       }
 
       await page.goto("/");
+      // Measure once the streamed header (announcements, area picker) is in place.
+      await expect(page.getByRole("banner").getByRole("button", { name: /Delivery area/ })).toBeVisible();
       const logo = await page.getByRole("link", { name: "SokoFresh home" }).boundingBox();
       const search = await page.getByRole("search").boundingBox();
       const basket = await page.getByRole("link", { name: "Basket" }).boundingBox();
@@ -47,6 +49,20 @@ test.describe("responsive layout", () => {
       const margin = logo!.x;
       if (vp.width <= 390) expect(margin).toBe(20);
       if (vp.width === 1440) expect(margin).toBe(80);
+
+      // The real catalogue grid: 2 columns on phones, 3 on tablets, 4 from 1024, 5 from 1280.
+      await page.goto("/shop");
+      const shopColumns = await page
+        .getByRole("list", { name: "Products" })
+        .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+      expect(shopColumns).toBe(vp.width >= 1280 ? 5 : vp.width >= 1024 ? 4 : vp.width >= 768 ? 3 : 2);
+
+      // Delivery area: in the header row from 1024, on its own row below that.
+      await page.goto("/");
+      await expect(page.getByRole("banner").getByRole("button", { name: /Delivery area/ })).toBeVisible();
+      const area = await page.getByRole("banner").getByRole("button", { name: /Delivery area/ }).boundingBox();
+      if (vp.width >= 1024) expect(Math.abs(area!.y + area!.height / 2 - (logo!.y + logo!.height / 2))).toBeLessThan(12);
+      else expect(area!.y).toBeGreaterThan(logo!.y + logo!.height - 1);
 
       // Product grid columns on the design-system preview.
       await page.goto("/design-system");
@@ -98,4 +114,23 @@ test.describe("responsive layout", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await h1.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(44, 0);
   });
+});
+
+test("the header keeps its size while store settings stream in (no layout shift)", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const shifts = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        let total = 0;
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) {
+            if (!entry.hadRecentInput) total += entry.value;
+          }
+        }).observe({ type: "layout-shift", buffered: true });
+        setTimeout(() => resolve(total), 1500);
+      }),
+  );
+  // "Good" Cumulative Layout Shift is below 0.1 (Core Web Vitals).
+  expect(shifts).toBeLessThan(0.1);
 });

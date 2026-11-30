@@ -3,8 +3,13 @@ import { defineConfig, devices } from "@playwright/test";
 /**
  * End-to-end tests against a production build (`next build && next start`),
  * so security headers, rewrites and static rendering are tested as shipped.
- * The backend is not needed: Phase 3 pages make no API calls. API behaviour is
- * covered by the Vitest integration tests with MSW.
+ * A small stub stands in for Django (tests/e2e/support/stub-backend.mjs): it
+ * serves the shared, schema-typed catalogue fixtures and echoes other paths
+ * for the rewrite tests. The real Django API is exercised by the Real-stack CI
+ * job and by the local checks recorded in the Phase 4 completion report.
+ *
+ * Visual baselines (visual.spec.ts) live next to the spec, per platform; they
+ * are compared in CI and updated with `npm run test:e2e -- --update-snapshots`.
  *
  * NEXT_PUBLIC_SHOW_DESIGN_SYSTEM=true exposes /design-system in this test build
  * only (it is a 404 in real production builds).
@@ -20,9 +25,19 @@ const reuse = process.env.E2E_REUSE === "1";
 // (for machines without internet access to the browser CDN). CI uses `npx playwright install`.
 const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined;
 const baseURL = `http://localhost:${PORT}`;
+// Optional: run against a real Django instead of the stub (real-backend.spec.ts), e.g.
+// E2E_BACKEND_ORIGIN=http://127.0.0.1:8000 after `manage.py seed_demo_catalogue --with-store-settings`.
+const realBackend = process.env.E2E_BACKEND_ORIGIN || undefined;
+const backendOrigin = realBackend ?? `http://127.0.0.1:${STUB_BACKEND_PORT}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  snapshotPathTemplate: "{testDir}/__screenshots__/{testFileName}/{arg}-{projectName}-{platform}{ext}",
+  expect: {
+    // Small rendering differences between machines (anti-aliasing) are tolerated;
+    // layout, colour or content changes are not.
+    toHaveScreenshot: { maxDiffPixelRatio: 0.01, animations: "disabled", caret: "hide" },
+  },
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
@@ -41,6 +56,8 @@ export default defineConfig({
     // Mid-range Android phone size (NFR-03); Chromium engine as on Chrome/Samsung Internet.
     { name: "chromium-mobile", use: { ...devices["Pixel 7"] } },
   ],
+  // Fixture-based specs need the stub; the real-backend spec needs Django.
+  testIgnore: realBackend ? ["**/catalogue.spec.ts", "**/visual.spec.ts", "**/rewrites.spec.ts"] : ["**/real-backend.spec.ts"],
   webServer: [
     {
       // Stand-in for Django, to prove the /api/v1 and /_allauth rewrites (QA-6).
@@ -55,7 +72,7 @@ export default defineConfig({
       reuseExistingServer: reuse,
       timeout: 240_000,
       env: {
-        BACKEND_ORIGIN: `http://127.0.0.1:${STUB_BACKEND_PORT}`,
+        BACKEND_ORIGIN: backendOrigin,
         NEXT_PUBLIC_SITE_URL: baseURL,
         NEXT_PUBLIC_SHOW_DESIGN_SYSTEM: "true",
         NEXT_TELEMETRY_DISABLED: "1",

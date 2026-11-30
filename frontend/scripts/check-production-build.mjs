@@ -7,7 +7,8 @@
 //   - /design-system is reachable (must be 404),
 //   - public/mockServiceWorker.js exists, or the worker is served under any
 //     spelling (must be 404),
-//   - the mock-data banner appears,
+//   - the mock-data banner or the placeholder testimonial appears (the
+//     testimonial is development-only and must be deleted before launch, D-6),
 //   - MSW code is present in .next/static,
 //   - the initial JavaScript of / or /shop exceeds the budget (gzip bytes,
 //     excluding the legacy `nomodule` polyfill), see frontend analysis FE-62.
@@ -93,10 +94,11 @@ try {
     if ((await status(path)) !== 404) fail(`${path} must return 404 in production builds`);
   }
 
-  for (const path of ["/", "/shop"]) {
+  for (const path of ["/", "/shop", "/meal-kits"]) {
     const html = await (await fetch(BASE + path)).text();
-    // Stable marker, independent of the banner's wording (review NEW-2).
+    // Stable markers, independent of the wording (review NEW-2).
     if (/data-mock-banner/.test(html)) fail(`mock-data banner shown on ${path}`);
+    if (/data-placeholder-testimonial/.test(html)) fail(`placeholder testimonial shown on ${path} (development only, D-6)`);
 
     // Initial scripts referenced by the page, excluding nomodule polyfills.
     const scripts = [...html.matchAll(/<script\b[^>]*>/g)]

@@ -1,4 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
+
+import { renderWithQuery } from "../support/render";
 import { describe, expect, it } from "vitest";
 
 import { AnnouncementBar } from "@/components/layout/announcement-bar";
@@ -10,14 +12,14 @@ import { BasketButton } from "@/components/navigation/basket-button";
 
 describe("SiteHeader", () => {
   it("has the logo link home, a search form and the basket link", () => {
-    render(<SiteHeader />);
+    renderWithQuery(<SiteHeader />);
     const header = screen.getByRole("banner");
     expect(within(header).getByRole("link", { name: "SokoFresh home" })).toHaveAttribute("href", "/");
 
     const search = within(header).getByRole("search");
     expect(search).toHaveAttribute("action", "/shop");
     expect(search).toHaveAttribute("method", "get");
-    const box = within(search).getByRole("searchbox", { name: "Search products" });
+    const box = within(search).getByRole("combobox", { name: "Search products" });
     expect(box).toHaveAttribute("name", "q");
     expect(box).toHaveAttribute("maxlength", "100");
     expect(within(search).getByRole("button", { name: "Search" })).toHaveAttribute("type", "submit");
@@ -25,17 +27,22 @@ describe("SiteHeader", () => {
     expect(within(header).getByRole("link", { name: "Basket" })).toHaveAttribute("href", "/basket");
   });
 
-  it("puts the basket before the search in Tab order, matching the phone layout", () => {
-    render(<SiteHeader />);
+  it("follows the phone layout in Tab order: logo, basket, delivery area, search", () => {
+    renderWithQuery(<SiteHeader deliveryArea={<button type="button">Delivery area: Kilimani</button>} />);
     const header = screen.getByRole("banner");
     const order = [...header.querySelectorAll("a[href], input, button")].map(
       (el) => el.getAttribute("aria-label") ?? el.getAttribute("name") ?? el.textContent,
     );
-    expect(order).toEqual(["SokoFresh home", "Basket", "q", "Search"]);
+    expect(order).toEqual(["SokoFresh home", "Basket", "Delivery area: Kilimani", "q", "Search"]);
+  });
+
+  it("shows a staff notice from store settings", () => {
+    renderWithQuery(<SiteHeader notice="Closed on Madaraka Day" />);
+    expect(screen.getByRole("note")).toHaveTextContent("Closed on Madaraka Day");
   });
 
   it("shows announcements only when given (store settings, Phase 4)", () => {
-    const { rerender } = render(<SiteHeader />);
+    const { rerender } = renderWithQuery(<SiteHeader />);
     expect(screen.queryByRole("list", { name: "Store announcements" })).not.toBeInTheDocument();
     rerender(<SiteHeader announcements={["Free delivery over KES 1,500", "Pay on delivery with M-Pesa"]} />);
     expect(within(screen.getByRole("list", { name: "Store announcements" })).getAllByRole("listitem")).toHaveLength(2);
@@ -92,6 +99,32 @@ describe("SiteFooter", () => {
     render(<SiteFooter />);
     expect(screen.getByText("Karibu. Chakula kizuri, bei nzuri.")).toHaveAttribute("lang", "sw");
     expect(screen.getByRole("contentinfo")).toBeInTheDocument();
+  });
+
+  it("shows only the contact details staff have set, with working links", () => {
+    render(
+      <SiteFooter
+        info={{
+          storeName: "SokoFresh",
+          tagline: null,
+          supportPhone: "+254 711 000 000",
+          whatsappPhone: null,
+          supportEmail: null,
+          openingHours: "Open daily 6am to 9pm",
+          announcement: null,
+          heroHeading: null,
+          heroSubheading: null,
+          freeDeliveryThreshold: null,
+          allowPayNow: true,
+          allowPayOnDelivery: true,
+        }}
+      />,
+    );
+    const contacts = screen.getByRole("list", { name: "Contact us" });
+    expect(within(contacts).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(contacts).getByRole("link", { name: "+254 711 000 000" })).toHaveAttribute("href", "tel:+254711000000");
+    expect(screen.getByText("Open daily 6am to 9pm")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Footer" })).toBeInTheDocument();
   });
 
   it("does not publish the design's placeholder contact details (D-7)", () => {

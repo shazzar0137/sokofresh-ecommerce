@@ -79,7 +79,7 @@ describe("WCAG AA contrast of token pairs", () => {
     ["ink-muted", "card", TEXT, "origins and old prices on product cards"],
     ["brand-foreground", "brand", TEXT, "text on green buttons and the trust band"],
     ["accent-foreground", "accent", TEXT, "basket button and discount badge"],
-    ["accent", "card", TEXT, "'Only N left today' on cards"],
+    ["accent", "card", TEXT, "'Only N left' on cards"],
     ["accent", "cream", TEXT, "form errors"],
     ["brand", "tint", TEXT, "ETA pill text"],
     ["brand", "cream", LARGE_OR_UI, "'Soko' in the logo (large text)"],

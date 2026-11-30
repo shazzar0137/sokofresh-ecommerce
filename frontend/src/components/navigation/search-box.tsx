@@ -1,15 +1,110 @@
-import { Search } from "lucide-react";
+"use client";
 
+import { Search } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { lazy, Suspense, useCallback, useEffect, useId, useState, type KeyboardEvent } from "react";
+
+import { cleanSearchText, SEARCH_MAX_LENGTH, SEARCH_MIN_LENGTH } from "@/features/catalogue/shop-params";
 import { cn } from "@/lib/utils";
 
 /**
- * Product search (FE-06). A plain HTML form that loads /shop?q=…, so it works
- * before JavaScript loads and the results page has a shareable address.
- * Search itself is done by the backend (PostgreSQL search, ADR-0003).
+ * Product search (FE-06).
+ *
+ * - A plain HTML form that loads /shop?q=…: it works before JavaScript loads,
+ *   and the results page has a shareable address. Searching is done by the
+ *   backend in English and Swahili (CONTRACTS.md F-17).
+ * - On the shop page the box shows the current search, so it survives
+ *   navigation and refresh (review UX-5).
+ * - While typing (2+ characters) it suggests up to 5 product names (fetched by
+ *   search-suggestion-source.tsx, loaded on first focus), using the
+ *   ARIA 1.2 combobox pattern: arrow keys move through suggestions, Enter
+ *   picks one, Escape closes the list. Suggestions are a shortcut only: if
+ *   they fail to load, the form still searches normally.
  */
+
+import type { Suggestion } from "./search-suggestion-source";
+
+const DEBOUNCE_MS = 250;
+/** The suggestion fetcher (TanStack Query + API client) loads on first focus, not with the page (FE-62). */
+const SearchSuggestionSource = lazy(() => import("./search-suggestion-source"));
+
+function useDebounced(value: string, delay: number): string {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(id);
+  }, [value, delay]);
+  return debounced;
+}
+
 export function SearchBox({ className, defaultValue }: { className?: string; defaultValue?: string }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const urlQuery = pathname === "/shop" ? (cleanSearchText(searchParams.get("q")) ?? "") : "";
+
+  const [value, setValue] = useState(defaultValue ?? urlQuery);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const listId = useId();
+  const statusId = useId();
+
+  // Follow the address: a new search, the back button, or leaving the shop page.
+  const [lastUrlQuery, setLastUrlQuery] = useState(urlQuery);
+  if (urlQuery !== lastUrlQuery) {
+    setLastUrlQuery(urlQuery);
+    setValue(urlQuery);
+    setOpen(false);
+  }
+
+  const term = cleanSearchText(useDebounced(value, DEBOUNCE_MS)) ?? "";
+  const enabled = open && Array.from(term).length >= SEARCH_MIN_LENGTH;
+  const [wantSuggestions, setWantSuggestions] = useState(false);
+  const [results, setResults] = useState<Suggestion[]>([]);
+  const onResults = useCallback((list: Suggestion[]) => setResults(list), []);
+  const suggestions = enabled ? results : [];
+  const expanded = open && suggestions.length > 0;
+
+  function go(q: string) {
+    const cleaned = cleanSearchText(q);
+    setOpen(false);
+    setActive(-1);
+    router.push(cleaned ? `/shop?q=${encodeURIComponent(cleaned)}` : "/shop");
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setOpen(true);
+      if (suggestions.length) setActive((i) => (i + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (suggestions.length) setActive((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+    } else if (event.key === "Escape") {
+      if (expanded) {
+        event.preventDefault();
+        setOpen(false);
+        setActive(-1);
+      }
+    } else if (event.key === "Enter" && expanded && active >= 0 && suggestions[active]) {
+      event.preventDefault();
+      const picked = suggestions[active].name;
+      setValue(picked);
+      go(picked);
+    }
+  }
+
   return (
-    <form action="/shop" method="get" role="search" className={cn("flex w-full", className)}>
+    <form
+      action="/shop"
+      method="get"
+      role="search"
+      className={cn("relative flex w-full", className)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        go(value);
+      }}
+    >
       <label htmlFor="site-search" className="sr-only">
         Search products
       </label>
@@ -17,9 +112,28 @@ export function SearchBox({ className, defaultValue }: { className?: string; def
         id="site-search"
         name="q"
         type="search"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={expanded}
+        aria-controls={listId}
+        aria-activedescendant={expanded && active >= 0 ? `${listId}-${active}` : undefined}
+        aria-describedby={statusId}
+        autoComplete="off"
         enterKeyHint="search"
-        maxLength={100}
-        defaultValue={defaultValue}
+        maxLength={SEARCH_MAX_LENGTH}
+        value={value}
+        onChange={(event) => {
+          setWantSuggestions(true);
+          setValue(event.target.value);
+          setOpen(true);
+          setActive(-1);
+        }}
+        onFocus={() => {
+          setOpen(true);
+          setWantSuggestions(true);
+        }}
+        onBlur={() => setOpen(false)}
+        onKeyDown={onKeyDown}
         placeholder="Search sukuma, mangoes, unga…"
         className="h-12 min-w-0 flex-1 rounded-l-pill border-2 border-r-0 border-border-strong bg-card px-5 text-body text-ink placeholder:text-ink-muted"
       />
@@ -30,6 +144,44 @@ export function SearchBox({ className, defaultValue }: { className?: string; def
         <Search aria-hidden="true" className="size-5 sm:hidden" />
         <span className="sr-only sm:not-sr-only">Search</span>
       </button>
+      {wantSuggestions ? (
+        <Suspense fallback={null}>
+          <SearchSuggestionSource term={term} enabled={enabled} onResults={onResults} />
+        </Suspense>
+      ) : null}
+      <p id={statusId} role="status" className="sr-only">
+        {expanded ? `${suggestions.length} ${suggestions.length === 1 ? "suggestion" : "suggestions"}, use the arrow keys to choose` : ""}
+      </p>
+      <ul
+        id={listId}
+        role="listbox"
+        aria-label="Search suggestions"
+        hidden={!expanded}
+        className="absolute top-full right-0 left-0 z-30 mt-2 overflow-hidden rounded-card border-2 border-border-strong bg-card py-1 shadow-card"
+      >
+        {suggestions.map((s, index) => (
+          <li
+            key={s.slug}
+            id={`${listId}-${index}`}
+            role="option"
+            aria-selected={index === active}
+            // Keep focus in the input while the pointer picks an option.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              setValue(s.name);
+              go(s.name);
+            }}
+            className={cn("flex min-h-11 cursor-pointer flex-col justify-center px-4 py-2", index === active ? "bg-tint" : "hover:bg-tint")}
+          >
+            <span className="font-semibold text-ink">{s.name}</span>
+            {s.localName && s.localName.toLocaleLowerCase() !== s.name.toLocaleLowerCase() ? (
+              <span lang="sw" className="text-small text-ink-muted">
+                {s.localName}
+              </span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </form>
   );
 }

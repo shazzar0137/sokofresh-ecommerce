@@ -2,7 +2,18 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 /** Real-browser axe scan, including colour contrast (WCAG 2.2 A and AA). */
-const PAGES = ["/", "/shop", "/shop?q=sukuma", "/basket", "/design-system", "/no-such-page"];
+const PAGES = [
+  "/",
+  "/shop",
+  "/shop?q=sukuma",
+  "/shop?category=matunda&ordering=-price",
+  "/shop?q=zzzz",
+  "/shop?q=fail-503",
+  "/meal-kits",
+  "/basket",
+  "/design-system",
+  "/no-such-page",
+];
 
 for (const path of PAGES) {
   test(`${path} has no WCAG 2.2 A/AA violations`, async ({ page }) => {
@@ -25,8 +36,13 @@ test("every page has exactly one h1 and a main landmark", async ({ page }) => {
 });
 
 test("interactive targets are at least 24×24 CSS px (WCAG 2.5.8)", async ({ page }) => {
-  for (const path of ["/", "/shop", "/basket", "/design-system"]) {
+  for (const path of ["/", "/shop", "/meal-kits", "/basket", "/design-system"]) {
     await page.goto(path);
+    // Catalogue pages: measure after the streamed sections have arrived (no loading
+    // placeholders left). The design-system page shows a loading placeholder on purpose.
+    if (path !== "/design-system" && path !== "/basket") {
+      await expect(page.getByRole("main").locator("[role=status][aria-live]")).toHaveCount(0);
+    }
     const small = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea")]
         .filter((el) => el.offsetParent !== null && !el.classList.contains("sr-only"))
@@ -44,9 +60,27 @@ test("interactive targets are at least 24×24 CSS px (WCAG 2.5.8)", async ({ pag
 
 test("content reflows at 320 CSS px (equivalent to 400% zoom, WCAG 1.4.10)", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  for (const path of ["/", "/shop", "/basket", "/design-system"]) {
+  for (const path of ["/", "/shop", "/meal-kits", "/basket", "/design-system"]) {
     await page.goto(path);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, path).toBeLessThanOrEqual(0);
   }
+});
+
+test("the open delivery-area dialog has no WCAG 2.2 A/AA violations", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("group", { name: "Where should we deliver?" }).getByRole("button").first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+});
+
+test("the search suggestions have no WCAG 2.2 A/AA violations", async ({ page }) => {
+  await page.goto("/shop");
+  const box = page.getByRole("combobox", { name: "Search products" });
+  await box.click();
+  await box.pressSequentially("ma");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
 });

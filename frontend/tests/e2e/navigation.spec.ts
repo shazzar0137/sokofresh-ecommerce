@@ -41,13 +41,26 @@ test.describe("application shell and navigation", () => {
       void d.dismiss();
     });
     await page.goto("/");
-    const search = page.getByRole("searchbox", { name: "Search products" });
+    const search = page.getByRole("combobox", { name: "Search products" });
     await search.fill('sukuma <img src=x onerror="alert(1)">');
     await search.press("Enter");
     await expect(page).toHaveURL(/\/shop\?q=sukuma/);
-    await expect(page.getByText(/You searched for/)).toContainText('sukuma <img src=x onerror="alert(1)">');
+    await expect(page.getByRole("heading", { level: 2 })).toContainText('sukuma <img src=x onerror="alert(1)">');
     expect(await page.locator("main img").count()).toBe(0);
     expect(dialogOpened).toBe(false);
+  });
+
+  test("search and results work before the app's JavaScript loads (progressive enhancement)", async ({ page }) => {
+    // Block the app bundles; the HTML and Next.js's small inline streaming scripts still arrive.
+    await page.route(/\/_next\/static\/.*\.js$/, (route) => route.abort());
+    await page.goto("/");
+    // Server-rendered as the combobox input (its role does not matter here: it is a plain form field).
+    const box = page.getByLabel("Search products");
+    await box.fill("nyanya");
+    await box.press("Enter");
+    await expect(page).toHaveURL(/\/shop\?q=nyanya$/);
+    await expect(page.getByRole("article", { name: "Tomatoes 1kg" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Mboga/ })).toHaveAttribute("href", "/shop?q=nyanya&category=mboga");
   });
 
   test("basket link and logo link work", async ({ page }) => {

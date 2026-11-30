@@ -56,16 +56,20 @@ describe("DiscountBadge", () => {
 });
 
 describe("StockNote", () => {
-  it("warns when stock is low", () => {
-    render(<StockNote remaining={9} isLow />);
-    expect(screen.getByText("Only 9 left today")).toBeInTheDocument();
+  it("warns with the number when stock is low", () => {
+    render(<StockNote stock={{ status: "low", quantityLeft: 9 }} />);
+    expect(screen.getByText("Only 9 left")).toBeInTheDocument();
   });
-  it("says sold out at zero, whatever the low flag", () => {
-    render(<StockNote remaining={0} isLow={false} />);
-    expect(screen.getByText("Sold out today")).toBeInTheDocument();
+  it("still warns when low without a number", () => {
+    render(<StockNote stock={{ status: "low", quantityLeft: null }} />);
+    expect(screen.getByText("Only a few left")).toBeInTheDocument();
   });
-  it("stays quiet when stock is fine", () => {
-    const { container } = render(<StockNote remaining={40} isLow={false} />);
+  it("says sold out when out of stock", () => {
+    render(<StockNote stock={{ status: "out_of_stock", quantityLeft: null }} />);
+    expect(screen.getByText("Sold out")).toBeInTheDocument();
+  });
+  it("stays quiet when in stock", () => {
+    const { container } = render(<StockNote stock={{ status: "in_stock", quantityLeft: null }} />);
     expect(container).toBeEmptyDOMElement();
   });
 });
@@ -92,8 +96,7 @@ describe("ProductCard", () => {
         price={120}
         wasPrice={150}
         discountPercent={20}
-        stockRemaining={9}
-        stockIsLow
+        stock={{ status: "low", quantityLeft: 9 }}
         tone="rose"
         media={<span aria-hidden="true">🍅</span>}
         action={<button type="button">Add</button>}
@@ -101,7 +104,7 @@ describe("ProductCard", () => {
     );
     const card = screen.getByRole("article", { name: "Tomatoes 1kg" });
     expect(within(card).getByRole("heading", { level: 3, name: "Tomatoes 1kg" })).toBeInTheDocument();
-    expect(card).toHaveTextContent(/Save 20%.*Tomatoes 1kg.*Nyanya.*from Kirinyaga.*Only 9 left today.*KES.120, was KES.150.*Add/);
+    expect(card).toHaveTextContent(/Save 20%.*Tomatoes 1kg.*Nyanya.*from Kirinyaga.*Only 9 left.*KES.120, was KES.150.*Add/);
     expect(within(card).getByRole("button", { name: "Add" })).toBeInTheDocument();
     expect(card.querySelector(".bg-tile-rose")).not.toBeNull();
   });
@@ -114,8 +117,7 @@ describe("ProductCard language", () => {
         name="Sukuma wiki bunch"
         nameLang="sw"
         price={30}
-        stockRemaining={5}
-        stockIsLow={false}
+        stock={{ status: "in_stock", quantityLeft: null }}
         media={null}
       />,
     );

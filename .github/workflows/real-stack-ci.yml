@@ -84,6 +84,8 @@ jobs:
           echo "::add-mask::$DJANGO_PHONE_HASH_KEY"
           export DJANGO_PHONE_HASH_KEY
           (cd backend && uv run python manage.py migrate --noinput)
+          # Sample catalogue for the Phase 4 checks (demo records, never real data).
+          (cd backend && uv run python manage.py seed_demo_catalogue --with-store-settings)
           # Each server's own output goes to its log, so nothing keeps this step's
           # output open (re-review RR-6).
           (cd backend && exec nohup uv run python manage.py runserver 127.0.0.1:8000 --noreload) > "$RUNNER_TEMP/django.log" 2>&1 &

@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
+import { DemoDataBanner } from "@/components/common/demo-data-banner";
 import { MockDataBanner } from "@/components/common/mock-data-banner";
-import { SiteFooter } from "@/components/layout/site-footer";
-import { SiteHeader } from "@/components/layout/site-header";
+import { SiteFooterWithData } from "@/components/layout/site-footer-with-data";
+import { SiteHeaderWithData } from "@/components/layout/site-header-with-data";
 import { SkipLink } from "@/components/layout/skip-link";
 import { siteUrl } from "@/config/public-env";
 
@@ -36,11 +37,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <SkipLink />
         <Providers>
           <MockDataBanner />
-          <SiteHeader />
+          <DemoDataBanner />
+          <SiteHeaderWithData />
           <main id="main-content" tabIndex={-1} className="flex flex-1 flex-col outline-none">
             {children}
           </main>
-          <SiteFooter />
+          <SiteFooterWithData />
         </Providers>
       </body>
     </html>

@@ -92,6 +92,21 @@ check "POST auth/login is not available" 404 "$code"
 check "auth/login 404 comes from Django" yes \
   "$(grep -qi '^content-type: application/problem+json' "$WORK/headers" && echo yes || echo no)"
 
+# 7. Phase 4 catalogue through the rewrite (the browser's path; requires the demo
+#    seed, see real-stack-ci.yml). Server-rendered pages call Django directly and
+#    are covered by the frontend's real-backend Playwright spec; with production
+#    Django settings those direct calls are redirected to HTTPS (KI-022, open).
+code=$(status "${EDGE[@]}" "$STOREFRONT_URL/api/v1/products?q=sukma&page_size=5")
+check "GET products search (typo-tolerant) through Next.js" 200 "$code"
+check "search finds sukuma" yes "$(grep -qi '"slug": *"sukuma-wiki"' "$WORK/body" && echo yes || echo no)"
+check "catalogue sends no cookies (F-9)" no "$(grep -qi '^set-cookie:' "$WORK/headers" && echo yes || echo no)"
+code=$(status "${EDGE[@]}" "$STOREFRONT_URL/api/v1/delivery-zones")
+check "GET delivery-zones through Next.js" 200 "$code"
+code=$(status "${EDGE[@]}" "$STOREFRONT_URL/api/v1/products?q=x")
+check "1-letter search is rejected by Django (422)" 422 "$code"
+code=$(status "${EDGE[@]}" "$STOREFRONT_URL/shop")
+check "GET /shop renders (200) even if a section cannot load" 200 "$code"
+
 rm -rf "$WORK"
 if ((FAILURES > 0)); then
   echo "$FAILURES check(s) failed"

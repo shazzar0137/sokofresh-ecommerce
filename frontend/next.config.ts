@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { PHASE_PRODUCTION_BUILD, PHASE_PRODUCTION_SERVER } from "next/constants";
 
 import { resolveBackendOrigin } from "./src/config/backend-origin";
+import { resolveMediaOrigins, toRemotePatterns } from "./src/config/media-origins";
 import { buildSecurityHeaders } from "./src/config/security-headers";
 import { resolveSiteUrl } from "./src/config/site-url";
 
@@ -16,7 +17,8 @@ export default function config(phase: string): NextConfig {
   const required = phase === PHASE_PRODUCTION_SERVER || (phase === PHASE_PRODUCTION_BUILD && !isTypegen);
   const backendOrigin = resolveBackendOrigin(process.env, { required });
   const isHttps = resolveSiteUrl(process.env, { required }).protocol === "https:";
-  return buildNextConfig({ backendOrigin, isDev, isHttps });
+  const mediaOrigins = resolveMediaOrigins(process.env, { isDev, backendOrigin });
+  return buildNextConfig({ backendOrigin, isDev, isHttps, mediaOrigins });
 }
 
 /** Exported for tests (tests/unit/next-config.test.ts). */
@@ -24,16 +26,23 @@ export function buildNextConfig({
   backendOrigin,
   isDev,
   isHttps,
+  mediaOrigins = [],
 }: {
   backendOrigin: string;
   isDev: boolean;
   isHttps: boolean;
+  /** Allowed image origins (src/config/media-origins.ts, CONTRACTS.md F-14). */
+  mediaOrigins?: readonly string[];
 }): NextConfig {
   return {
   // Next.js 16 defaults from create-next-app.
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
+    // MSW's browser module has no server build; see src/mocks/msw-browser-server-stub.ts.
+    resolveAlias: {
+      "msw/browser": { browser: "msw/browser", default: "./src/mocks/msw-browser-server-stub.ts" },
+    },
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
@@ -52,7 +61,10 @@ export function buildNextConfig({
     qualities: [75],
     // Product images will come from Cloudflare R2; the host is added when the
     // bucket exists (ADR-0007). Until then no remote images are allowed.
-    remotePatterns: [],
+    remotePatterns: toRemotePatterns(mediaOrigins),
+    // Development only: Django serves uploads from a local address, which the
+    // image optimiser refuses by default (SSRF protection). Never in production.
+    dangerouslyAllowLocalIP: isDev,
   },
 
   async headers() {
@@ -67,6 +79,12 @@ export function buildNextConfig({
   // Same-origin API (ADR-0011 item 3): the browser calls the storefront's own
   // address and Next.js forwards to Django, so session and CSRF cookies stay
   // first-party and no CORS is needed. No trailing slashes (contract F-5).
+  // /search?q=… (route inventory): results live on the shop page. A redirect
+  // keeps the query string, so /search?q=nyanya → /shop?q=nyanya.
+  async redirects() {
+    return [{ source: "/search", destination: "/shop", permanent: false }];
+  },
+
   async rewrites() {
     return {
       // Outside `next dev`, never serve the MSW worker even if the file exists
