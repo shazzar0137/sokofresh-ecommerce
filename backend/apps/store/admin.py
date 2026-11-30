@@ -1,0 +1,102 @@
+"""Django admin for store settings (one row; Admin role edits, Staff can view)."""
+
+from auditlog.admin import LogEntryAdmin as _AuditlogLogEntryAdmin
+from auditlog.models import LogEntry
+from django.contrib import admin
+from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import PermissionDenied
+from django.http import HttpResponseRedirect
+from django.urls import reverse
+
+from .models import StoreSettings
+
+
+@admin.register(StoreSettings)
+class StoreSettingsAdmin(admin.ModelAdmin):
+    readonly_fields = ("updated_at",)
+    fieldsets = (
+        (
+            "Store information (shown on the website)",
+            {
+                "fields": (
+                    "store_name",
+                    "tagline",
+                    "support_phone",
+                    "whatsapp_phone",
+                    "support_email",
+                    "opening_hours",
+                )
+            },
+        ),
+        (
+            "Homepage messages",
+            {
+                "fields": (
+                    "announcement_is_active",
+                    "announcement_text",
+                    "hero_heading",
+                    "hero_subheading",
+                )
+            },
+        ),
+        (
+            "Delivery",
+            {
+                "fields": (
+                    "free_delivery_threshold_kes",
+                    "fast_radius_km",
+                    "dispatch_latitude",
+                    "dispatch_longitude",
+                )
+            },
+        ),
+        ("Stock", {"fields": ("low_stock_threshold",)}),
+        (
+            "Payment timing (new orders only)",
+            {"fields": ("allow_pay_now", "allow_pay_on_delivery")},
+        ),
+        ("Record", {"fields": ("updated_at",)}),
+    )
+
+    def has_add_permission(self, request) -> bool:
+        return False  # The single row is created automatically.
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False
+
+    def changelist_view(self, request, extra_context=None):
+        # There is only one row: go straight to it (after the normal permission check).
+        if not self.has_view_or_change_permission(request):
+            raise PermissionDenied
+        settings_row = StoreSettings.load()
+        return HttpResponseRedirect(
+            reverse("admin:store_storesettings_change", args=[settings_row.pk])
+        )
+
+
+# --- Audit log: each staff member sees only the history of what they may view ---
+
+
+class LogEntryAdmin(_AuditlogLogEntryAdmin):
+    """Review SEC-7: ``view_logentry`` alone must not show every model's history.
+
+    If an audited model is added later (orders, payments), Staff see its history
+    only if they may view that model.
+    """
+
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        if request.user.is_superuser:
+            return queryset
+        allowed = [
+            content_type.pk
+            for content_type in ContentType.objects.filter(
+                pk__in=queryset.values("content_type").distinct()
+            )
+            if request.user.has_perm(f"{content_type.app_label}.view_{content_type.model}")
+        ]
+        return queryset.filter(content_type__in=allowed)
+
+
+admin.site.unregister(LogEntry)
+admin.site.register(LogEntry, LogEntryAdmin)

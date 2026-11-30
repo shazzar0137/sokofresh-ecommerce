@@ -58,8 +58,16 @@ class UserAdmin(DjangoUserAdmin):
         ),
     )
 
+    def get_readonly_fields(self, request, obj=None):
+        fields = super().get_readonly_fields(request, obj)
+        if obj is not None and obj.phone is None:
+            # A deleted account (D-055): its number was cleared on purpose and
+            # must not be typed back in; reactivation is not possible here.
+            return (*fields, "phone", "phone_verified", "is_active")
+        return fields
+
     @admin.display(description="Phone")
     def masked_phone(self, obj: User) -> str:
         from apps.core.phone import mask_phone
 
-        return mask_phone(obj.phone)
+        return mask_phone(obj.phone) if obj.phone else "(cleared)"

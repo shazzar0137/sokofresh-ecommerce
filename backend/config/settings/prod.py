@@ -12,7 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils.module_loading import import_string
 
 from .base import *  # noqa: F403
-from .base import ADMIN_URL, SECRET_KEY, SMS_BACKEND, env
+from .base import ADMIN_URL, DEMO_SEED_ALLOWED, PHONE_HASH_KEY, SECRET_KEY, SMS_BACKEND, env
 
 DEBUG = False
 
@@ -86,6 +86,26 @@ if (
     or SECRET_KEY.lower().startswith(("dev-only", "test-only", "django-insecure"))
 ):
     raise ImproperlyConfigured("DJANGO_SECRET_KEY must be a long, random production value.")
+
+# D-055: the phone-hash key must be its own long secret, so rotating
+# DJANGO_SECRET_KEY (e.g. after a leak) does not change stored hashes, and one
+# leaked secret does not expose both (reviews DB-3, SEC-5, ARC-10).
+if (
+    not env("DJANGO_PHONE_HASH_KEY", default="")
+    or PHONE_HASH_KEY == SECRET_KEY
+    or len(PHONE_HASH_KEY) < 50
+    or len(set(PHONE_HASH_KEY)) < 5
+):
+    raise ImproperlyConfigured(
+        "DJANGO_PHONE_HASH_KEY must be set to its own long, random value (not the secret key)."
+    )
+
+# The demo catalogue command must never run against the live shop (review SEC-6).
+if DEMO_SEED_ALLOWED:
+    raise ImproperlyConfigured(
+        "DJANGO_ALLOW_DEMO_SEED cannot be on with production settings. Seed staging with "
+        "development settings and a staging DATABASE_URL instead."
+    )
 
 # A short, lower-case path segment ending in "/", not containing "admin".
 if not re.fullmatch(r"[a-z0-9][a-z0-9-]{5,}/", ADMIN_URL) or "admin" in ADMIN_URL:

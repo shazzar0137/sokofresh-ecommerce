@@ -120,3 +120,21 @@ Commit the updated `shared/contracts/openapi.yaml` together with the code change
 | `permission denied to create database` (tests) | The database user needs `CREATEDB` (step 2, Option B) |
 | `relation "sokofresh_cache" does not exist` | Run `uv run python manage.py migrate` |
 | `uv` is not recognised | Close and reopen PowerShell after installing uv |
+
+## Demo catalogue (Phase 4)
+
+To see the shop with sample data in development:
+
+```
+uv run python manage.py seed_demo_catalogue --with-store-settings
+```
+
+- Creates the six launch categories (real, from the owner's register) and **sample** products, meal kits and delivery zones. Every price, stock number, origin and fee is a sample, marked `is_demo` and labelled in its description.
+- Safe to run again: it resets demo rows and never changes rows staff created.
+- `--remove` hides the demo rows again and undoes the demo store settings.
+- Refused unless `DJANGO_ALLOW_DEMO_SEED` is true (default in development and tests). Production settings refuse to start with it on.
+
+Uploaded images are stored in `backend/media/` (git-ignored) and served by Django only in development. Staff guide for admin: `../admin/ADMIN_GUIDE.md`.
+
+New environment variables in Phase 4 (see `.env.example`): `DJANGO_PHONE_HASH_KEY` (required in production), `DJANGO_THROTTLE_CATALOGUE` (default `600/min`), `DJANGO_MEDIA_URL`, `DJANGO_MEDIA_ROOT`, `DJANGO_ALLOW_DEMO_SEED`.
+

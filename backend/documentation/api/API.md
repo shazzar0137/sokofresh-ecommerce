@@ -1,6 +1,6 @@
 # API: conventions and contract (as implemented)
 
-_Updated 2026-11-26 (Phase 3, after the independent review: `../quality/BACKEND_REVIEW_REPORT.md`). Describes what exists in the code. The planned endpoint inventory is in `../architecture/BACKEND_ANALYSIS_2026-11.md` §4 (with amendments B-6, B-16)._
+_Updated 2026-11-30 (Phase 4 catalogue slice, after its independent review: `../quality/PHASE_4_BACKEND_REVIEW.md`). Describes what exists in the code. The planned endpoint inventory is in `../architecture/BACKEND_ANALYSIS_2026-11.md` §4 (with amendments B-6, B-16)._
 
 ## Contract
 
@@ -23,17 +23,19 @@ _Updated 2026-11-26 (Phase 3, after the independent review: `../quality/BACKEND_
 
 API URLs have **no trailing slash** (`/api/v1/health`).
 
-## Conventions (implemented in Phase 3)
+## Conventions (implemented in Phases 3–4)
 
 | Topic | Rule | Where in code |
 |---|---|---|
 | Format | JSON only; `snake_case` field names | `REST_FRAMEWORK` in `config/settings/base.py` |
 | Authentication | Django session cookie (set by allauth) + CSRF token header on writes. Not signed in → **401** with `WWW-Authenticate: Session realm="api"` | `apps/core/authentication.py` |
 | Permissions | **Deny by default** (`IsAuthenticated`); public endpoints opt in with `AllowAny` | base settings |
-| Pagination | `?page=2&page_size=24`, `page_size` ≤ 100; response `{count, next, previous, results}` | `apps/core/pagination.py` |
-| Rate limits | 120 requests/min anonymous, 240/min signed in (shared database cache); stricter limits on sign-in codes. Client IP is read from `X-Forwarded-For` only past `DJANGO_TRUSTED_PROXY_COUNT` proxies (0 in development: the header is ignored) | base settings |
+| Pagination | `?page=2&page_size=24`. `page` is a whole number ≥ 1, `page_size` 1–100; anything else (sign, spaces, decimals, `last`) is **422**; a page past the end is **404**. Response `{count, next, previous, results}`; `next`/`previous` are **relative** links (`/api/v1/products?page=3`) or `null` | `apps/core/pagination.py` |
+| Rate limits | 120 requests/min anonymous, 240/min signed in (shared database cache); stricter limits on sign-in codes. **Public catalogue reads:** own `catalogue` scope, 600/min per IP (`DJANGO_THROTTLE_CATALOGUE`), an atomic fixed-window counter in PostgreSQL (`apps/core/public_api.py`, KI-022). Client IP is read from `X-Forwarded-For` only past `DJANGO_TRUSTED_PROXY_COUNT` proxies (0 in development: the header is ignored) | base settings |
+| Caching | Public catalogue reads: `Cache-Control: public, max-age=30` on success, `no-store` on every error; no session or cookies read, so no `Vary: Cookie`. A response that sets a cookie is never public (`private, no-store`). Everything else: Django defaults (not cacheable) | `apps/core/public_api.py`, `apps/core/middleware.py` |
 | Errors | RFC 9457 problem details (below) | `apps/core/exceptions.py` |
-| Money | Integer KES (`price_kes: 120`) | from Phase 4 |
+| Money | Integer KES (`price_kes: 120`); discounts and kit totals are calculated by the backend | Phase 4 |
+| Optional values | `null`, never `""` | Phase 4 serializers |
 | Idempotency | `Idempotency-Key` header on order and payment requests | from Phase 6 |
 
 ## Errors (RFC 9457)
@@ -68,12 +70,28 @@ Every error from `/api/v1/` and `/_allauth/` paths that Django itself produces (
 | 422 | `validation_error` | Field errors in `errors` (dotted paths; `null` = whole request). Also used for Django model validation errors raised in a view |
 | 429 | `rate_limited` | Too many requests; `Retry-After` header gives seconds |
 | 500 | `server_error` | Unexpected error; details are only in server logs |
-| 503 | `service_unavailable` | Health check: database unreachable |
+| 503 | `service_unavailable` | Database unreachable (health check, and any API request since Phase 4); `Retry-After: 5` |
 | any | `error` | Fallback for an unexpected API exception type |
 
 The complete list is published as an enum on `ProblemDetail.code` in the contract (from `PROBLEM_CODES` in `apps/core/exceptions.py`); a new code must be added there.
 
 The frontend should switch on `code`, not on `title` or `detail` (wording may change).
+
+## Endpoints (Phase 4: public catalogue, read-only)
+
+No sign-in. GET (and HEAD, OPTIONS) only; other methods are 405. Shapes: the contract.
+
+| Path | Returns | Notes |
+|---|---|---|
+| `GET /api/v1/categories` | Active categories in display order | Plain array (short list) |
+| `GET /api/v1/products` | Active products in active categories, paginated | `category` (slug; unknown → empty list), `q` (2–100 characters; English and Swahili product and category names; words of 4+ letters tolerate small typos), `ordering` (`featured` default, `price`, `-price`, `name`). Out-of-stock products are listed |
+| `GET /api/v1/products/{slug}` | Product detail with images and farm/supplier profile | 404 when hidden or unknown |
+| `GET /api/v1/meal-kits` | Active kits with items, separate total, saving, availability, paginated | Kits containing a hidden product are hidden |
+| `GET /api/v1/meal-kits/{slug}` | One kit | 404 when hidden |
+| `GET /api/v1/store-settings` | Store information, homepage messages, free-delivery threshold, payment timings | Never includes the dispatch point or stock settings |
+| `GET /api/v1/delivery-zones` | Active zones: county, coverage text, mode, fee, effective free-delivery threshold, ETA (fast zones) | Plain array. No maps (Phase 7) |
+
+Data rules: stock is `stock.status` (`in_stock` / `low` / `out_of_stock`) with `quantity_left` only when low (never the exact stock otherwise); supplier contacts, sort orders and admin-only settings are never returned; `is_demo` marks sample data from the demo seed command.
 
 ## Endpoints (Phase 3)
 

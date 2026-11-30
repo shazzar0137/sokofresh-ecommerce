@@ -1,6 +1,6 @@
 # 03 Pending Work
 
-_Updated 2026-11-27 evening. Phase 3 closed (PR #1 and PR #2 merged). Phase 4 awaiting the owner's go-ahead._
+_Updated 2026-11-30. Phase 4 backend done on `feature/phase-4-catalogue-slice` (PR open, awaiting the owner). Phase 4 frontend not started._
 
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).
@@ -9,13 +9,17 @@ _Updated 2026-11-27 evening. Phase 3 closed (PR #1 and PR #2 merged). Phase 4 aw
 - [x] Reviewed the integration report and merged PR #2 (2026-11-27).
 - [x] Ruleset "Protect main" created (no deletion, no force push, PR required).
 - [ ] Add the seven remaining required checks to "Protect main" (KI-020; review report §7).
-- [ ] Go-ahead for Phase 4.
+- [x] Go-ahead for Phase 4 (2026-11-30 brief).
+- [ ] Review and merge the Phase 4 backend PR.
+- [ ] Confirm D-056 (Phase 4 backend choices, ADR-0014 items 22–34, incl. `tile_tone`).
+- [ ] Set business values in admin: free-delivery threshold, low-stock number, zone fees and coverage text (demo values are samples only).
 - [x] Local folder updated with `git pull`; bundle deleted (KI-021, 2026-11-27).
 - [x] ADR-0014 (items 1–21) and D-046 confirmed by the owner (2026-11-27, D-052).
 - [x] KI-011 decided (D-055, 2026-11-27): nullable phone + separate hash column.
-- [ ] Phase 4, first backend task: implement D-055 (migration, constraints, tests) before any table references users.
-- [ ] Decide KI-013 (admin static files in production, e.g. WhiteNoise).
-- [ ] Decide KI-022 (how server-rendered pages call Django: throttling and HTTPS) in the Phase 4 design.
+- [x] Phase 4, first backend task: D-055 implemented (2026-11-30, D-057).
+- [ ] Decide KI-013 (admin static files in production; recommended WhiteNoise) — deployment blocker.
+- [ ] Decide KI-023 (media storage: Cloudflare R2 via django-storages; owner account) — deployment blocker.
+- [ ] KI-022 remainder (server-to-server rate-limit scope; HTTPS between Next.js and Django), with KI-014. Partly mitigated in Phase 4.
 - [x] Independent backend review and corrections (2026-11-27, `backend/documentation/quality/BACKEND_REVIEW_REPORT.md`).
 - [ ] Create the Neon development project and set `DATABASE_URL` locally (guide §2).
 - [ ] KRA PIN and ODPC registration (owner: coming soon).
@@ -49,6 +53,11 @@ _Updated 2026-11-27 evening. Phase 3 closed (PR #1 and PR #2 merged). Phase 4 aw
 - [x] Verify Django 6 support of the ADR-0010 packages installed so far (tests pass on 6.1.3; see KI-010). Remaining packages checked when installed (Phase 4+).
 - [ ] Maps keys handled as environment configuration (no real key in the repo); `GeoService` and `AddressPicker` built in Phase 6.
 
+## Phase 4: Catalogue slice
+- [x] Backend: D-055; catalogue, inventory, store settings, zones; admin + audit log; 7 public read endpoints; contract v0.2.0; demo seed; Schemathesis; 6 reviews + re-review (2026-11-30, branch).
+- [ ] Frontend: header, home, shop, search, meal kits, zone list picker against the real API (CONTRACTS.md F-9..F-20); cache server fetches 30 s; acceptance at 360/768/1280 px, axe clean.
+- [ ] Backend later: `/sources/{slug}` farm profile (priority S).
+
 ## Later phases
 See `docs/IMPLEMENTATION_ROADMAP.md` (Phases 4–10): catalogue slice; accounts and basket; checkout and orders; Pochi manual payments + payment-timing switch + rider + notifications (Daraja sandbox adapter for development); hardening and staging (choose production host); go-live; future updates (Pesapal, WhatsApp, Swahili UI, live tracking).
 
@@ -57,7 +66,9 @@ See `docs/IMPLEMENTATION_ROADMAP.md` (Phases 4–10): catalogue slice; accounts 
 - [ ] Phase 5: staff MFA (KI-007, D-031) **before any deployment**; then remove `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA`.
 - [ ] Phase 5: Turnstile on code requests + daily SMS budget (KI-012) **before enabling a real SMS provider**.
 - [x] Coverage report in CI with an 85% minimum, branch and subprocess coverage (PR #2).
-- [ ] Phase 4: Schemathesis with the first real endpoints; time-machine in Phase 5–6.
+- [x] Phase 4: Schemathesis with the first real endpoints (2026-11-30). time-machine in Phase 5–6.
+- [ ] Phase 5: move anonymous/user/sign-in throttles to the atomic counter (KI-024).
+- [ ] Phase 8: separate migration-owner and runtime database roles (KI-025); response compression at the edge.
 - [ ] Phase 8: schedule `manage.py purge_expired_cache` (host cron); proxy must overwrite `X-Forwarded-Proto`; origin not directly reachable.
 - [ ] Threat model and data classification (Phase 3/4).
 - [ ] CSP: interim static policy in place (KI-015); decide SRI or route nonces before the first sign-in/checkout screen.

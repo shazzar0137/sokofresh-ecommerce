@@ -36,6 +36,8 @@ __pycache__/
 .coverage
 .coverage.*
 backend/staticfiles/
+backend/media/
+.hypothesis/
 
 # --- Build and coverage output ---
 dist/

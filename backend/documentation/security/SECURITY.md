@@ -1,6 +1,6 @@
 # Backend security (as implemented)
 
-_Updated 2026-11-27 (Phase 3 integration review corrections: `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`; earlier review: `../quality/BACKEND_REVIEW_REPORT.md`). Architecture: `docs/architecture/TECHNICAL_ARCHITECTURE_PROPOSAL_2026-11.md` §9 (OWASP Top 10, OWASP API Security Top 10, Kenya Data Protection Act, 2019). This file lists what the code does **now**, how it is tested, and what is still missing. Adding a control is not the same as proving it: each "Tested by" entry is an automated test that ran and passed._
+_Updated 2026-11-30 (Phase 4 catalogue slice and its independent review: `../quality/PHASE_4_BACKEND_REVIEW.md`; before that, Phase 3 integration review corrections: `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`; earlier review: `../quality/BACKEND_REVIEW_REPORT.md`). Architecture: `docs/architecture/TECHNICAL_ARCHITECTURE_PROPOSAL_2026-11.md` §9 (OWASP Top 10, OWASP API Security Top 10, Kenya Data Protection Act, 2019). This file lists what the code does **now**, how it is tested, and what is still missing. Adding a control is not the same as proving it: each "Tested by" entry is an automated test that ran and passed._
 
 ## Controls in place
 
@@ -28,6 +28,13 @@ _Updated 2026-11-27 (Phase 3 integration review corrections: `docs/reviews/PHASE
 | SSRF | Outbound HTTP only through `outbound_client()`: host **and port** allow list (443 unless listed), case-insensitive, HTTPS only, timeout, no redirects; redirect/hook/transport overrides refused | `apps/core/tests/test_http.py` |
 | Logging | Filter + redacting formatter mask Kenyan phone numbers (with spaces, dots, dashes, brackets, `(0)`) and remove codes (including JSON forms) from messages **and tracebacks**; `httpx` URLs logged only at WARNING. A safety net, not a guarantee: unusual formats may still slip through, so code must not log personal data | `test_logging.py`, `test_sms.py` |
 | Rate limiting | DRF throttles (120/min anonymous, 240/min user) and allauth limits in a shared database cache sized so counters cannot be evicted by a flood of keys; client IP from `X-Forwarded-For` only past the configured trusted proxies. **Correction 2026-11-27 (frontend security review SEC-1, KI-014):** the Next.js rewrite between the browser and Django neither adds the client IP nor removes client-sent `X-Forwarded-For` / `X-Forwarded-Proto`, so the header *can* be spoofed or be missing unless the hosting topology is designed for it; must be settled before deployment | `tests/security/test_rate_limits.py` |
+| Public catalogue API (Phase 4) | Read-only (GET/HEAD/OPTIONS), no authentication or session read; returns only public fields (no supplier contacts, dispatch point, sort orders or stock above the low-stock number; low-stock threshold capped at 50); hidden products, categories and sources are not exposed, and kits containing a hidden product are hidden; `public, max-age=30` only on success and never on a response that sets a cookie | `apps/catalogue/tests/test_api.py`, `test_review_fixes.py`, `apps/store/tests/test_api.py` |
+| Public read rate limit | `catalogue` scope 600/min per IP, atomic fixed-window counter in PostgreSQL (holds under parallel requests; DRF's cache throttle did not, SEC-1) | `test_rate_limit_holds_under_parallel_requests`, `test_rate_limit_is_per_ip` |
+| Search input | `q` 2–100 characters, NUL refused, LIKE wildcards escaped by the ORM, parameterised SQL; slug filters regex-checked; bad values 422 | `test_invalid_query_parameters_are_422`, `test_like_wildcards_are_literal` |
+| Image uploads | Staff only (admin). JPEG/PNG/WebP checked by content, ≤ 5 MB, ≤ 25 megapixels (Pillow bomb guard), random file names, then **re-encoded** so appended bytes and EXIF (e.g. GPS) are dropped; file deleted with its row. Media served by Django only in development | `apps/catalogue/tests/test_models.py`, `test_review_fixes.py` |
+| Staff admin (Phase 4) | Role permissions (Staff: catalogue and stock; Admin: also settings and zones); nobody can delete products or stock rows, or change/delete stock history (admin + database trigger); stock changed only via the locked service with a reason; audit log of edits with the staff user, no IP, filtered to models the viewer may see | `apps/store/tests/test_admin.py`, `apps/inventory/tests/test_services.py` |
+| D-055 phone hash | Keyed HMAC-SHA256; production requires its own `DJANGO_PHONE_HASH_KEY` (≥ 50 characters, not the secret key) | `test_phone_deletion.py`, `tests/integration/test_settings.py` |
+| Demo data | `seed_demo_catalogue` refused unless `DJANGO_ALLOW_DEMO_SEED`; production settings refuse to start with it on; never changes staff-created rows | `test_seed.py`, `test_settings.py` |
 | Dependencies | Exact versions locked (`uv.lock`); pip-audit in CI | pip-audit run locally 2026-11-26: no known vulnerabilities |
 | Supply chain (CI) | GitHub Actions pinned to commit SHAs; read-only token; gitleaks checksum-verified | Workflow review |
 
@@ -36,7 +43,10 @@ _Updated 2026-11-27 (Phase 3 integration review corrections: `docs/reviews/PHASE
 | Gap | Plan |
 |---|---|
 | **Django admin has no MFA yet** (the password is the only factor; attempts are now limited, see above). allauth's MFA needs allauth's HTML views, which `HEADLESS_ONLY = True` turns off. Production refuses to start unless `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA=true` records the owner's acceptance | Phase 5: MFA (TOTP) for staff (D-031); then remove the switch. **Do not deploy before this is done**, unless the owner explicitly accepts the risk |
-| Admin static files (CSS/JS) not served in production | Decide in Phase 8 (e.g. WhiteNoise needs owner approval as a new package) |
+| Admin static files (CSS/JS) not served in production (KI-013) — now more important: Phase 4 admin relies on admin JavaScript | **Owner decision needed** before deployment (recommended: WhiteNoise) |
+| Uploaded images need object storage in production (KI-023): serve from a separate cookieless host with fixed `Content-Type` and `nosniff` | Phase 8, Cloudflare R2 via django-storages (ADR-0007/0010); owner account needed |
+| Anonymous/user/sign-in throttles still use DRF's cache throttle, which undercounts parallel requests (KI-024) | Phase 5: move them to the atomic counter (`apps/core/public_api.py`) |
+| Table owner can bypass the stock-history trigger (KI-025) | Phase 8: separate runtime database role |
 | Timing difference between known and unknown numbers once a real SMS provider is called synchronously | Phase 5: send through a constant-time path |
 | Proxy setup must overwrite `X-Forwarded-Proto` and the origin must not be reachable directly | Phase 8 hosting checklist |
 | No real SMS provider (production refuses to send; sign-in requests still get the normal response) | Phase 5: Africa's Talking backend via `outbound_client()` + Cloudflare Turnstile on code requests |
@@ -44,7 +54,6 @@ _Updated 2026-11-27 (Phase 3 integration review corrections: `docs/reviews/PHASE
 | Error tracking (Sentry with personal-data scrubbing) | Phase 8 |
 | Threat model and data classification | Phase 3/4 security task (`PROJECT_STATE/03_PENDING_WORK.md`) |
 | HSTS raised to one year; subdomains/preload | After HTTPS is stable on the real domain |
-| Audit log of staff edits (django-auditlog) | Phase 4, with the first business models |
 
 ## Reporting a problem
 

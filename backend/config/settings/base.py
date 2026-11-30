@@ -25,6 +25,10 @@ env = environ.Env()
 # --- Core -------------------------------------------------------------------
 
 SECRET_KEY = env("DJANGO_SECRET_KEY")
+# Key for the one-way hash kept when an account's phone number is cleared
+# (D-055, apps/accounts/services.py). Defaults to SECRET_KEY; set its own value
+# so that rotating SECRET_KEY does not change the hashes.
+PHONE_HASH_KEY = env("DJANGO_PHONE_HASH_KEY", default=SECRET_KEY)
 DEBUG = False
 ALLOWED_HOSTS: list[str] = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 
@@ -36,11 +40,15 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # PostgreSQL trigram search for products (ADR-0003, FR-05).
+    "django.contrib.postgres",
     # Third party (ADR-0002, 0004, 0005, 0010)
     "rest_framework",
     "drf_spectacular",
     "allauth",
     "allauth.account",
+    # Audit log of staff edits to catalogue, prices and settings (ADR-0010, FR-64).
+    "auditlog",
     "allauth.headless",
     "django_tasks_db",
     # SokoFresh apps (ADR-0011 item 4: ten apps, one modular monolith)
@@ -57,12 +65,16 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First, so it sees the final response (cookies added by later middleware).
+    "apps.core.middleware.NoPublicCacheWithCookiesMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Records which staff user made each audited change (admin pages only).
+    "apps.core.middleware.AdminAuditActorMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
@@ -208,7 +220,13 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
     ],
-    "DEFAULT_THROTTLE_RATES": {"anon": "120/min", "user": "240/min"},
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "120/min",
+        "user": "240/min",
+        # Public catalogue reads (Phase 4). Server-rendered storefront pages share
+        # the Next.js server's IP address, so this per-IP limit is higher (KI-022).
+        "catalogue": env("DJANGO_THROTTLE_CATALOGUE", default="600/min"),
+    },
 }
 
 SPECTACULAR_SETTINGS = {
@@ -219,11 +237,17 @@ SPECTACULAR_SETTINGS = {
         "Sign-in endpoints are provided by django-allauth headless under /_allauth/ "
         "and are documented by allauth, not in this file."
     ),
-    "VERSION": "0.1.0",
+    "VERSION": "0.2.0",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
-    "ENUM_NAME_OVERRIDES": {"HealthStatusEnum": ["ok"]},
+    "ENUM_NAME_OVERRIDES": {
+        "HealthStatusEnum": ["ok"],
+        "SourceKindEnum": "apps.catalogue.models.Source.Kind",
+        "DeliveryModeEnum": "apps.delivery.models.DeliveryZone.Mode",
+        "DeliveryCountyEnum": "apps.delivery.models.DeliveryZone.County",
+        "TileToneEnum": "apps.catalogue.models.TileTone",
+    },
     "POSTPROCESSING_HOOKS": [
         "drf_spectacular.hooks.postprocess_schema_enums",
         "apps.core.openapi.add_problem_details_responses",
@@ -281,7 +305,30 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+# --- Uploaded files (product and meal-kit images) ---------------------------------
+
+# Local disk in development. Production needs object storage (Cloudflare R2 via
+# django-storages, ADR-0007/0010) before deployment: see KI-023.
+MEDIA_URL = env("DJANGO_MEDIA_URL", default="/media/")
+MEDIA_ROOT = env.path("DJANGO_MEDIA_ROOT", default=BASE_DIR / "media")
+# Images are checked in apps/catalogue/images.py (type, size, pixel count).
+FILE_UPLOAD_MAX_MEMORY_SIZE = 2_621_440  # 2.5 MB (Django's default), larger go to disk
+DATA_UPLOAD_MAX_MEMORY_SIZE = 2_621_440
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Demo catalogue command (seed_demo_catalogue). Off unless DJANGO_ALLOW_DEMO_SEED
+# is true: on by default in development and tests; on a server only for staging.
+# The command never changes rows that staff created.
+DEMO_SEED_ALLOWED = env.bool("DJANGO_ALLOW_DEMO_SEED", default=False)
+
+# --- Audit log (django-auditlog) ---------------------------------------------------
+
+# Changes are stored as JSON. The client IP is not stored: it would be personal
+# data, and behind the proxy chain it can be spoofed (KI-014).
+AUDITLOG_STORE_JSON_CHANGES = True
+AUDITLOG_DISABLE_REMOTE_ADDR = True
+# Which models are audited: apps/store/audit.py.
 
 # --- Logging ---------------------------------------------------------------------
 

@@ -14,9 +14,10 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 4. Endpoints not built yet are mocked with MSW, shaped from the same file.
 5. Breaking changes need `/api/v2/` and Architect approval.
 
-## What the contract contains today (Phase 3)
+## What the contract contains today (Phase 4)
 
-- `GET /api/v1/health`.
+- `GET /api/v1/health` (Phase 3).
+- Public catalogue and store (Phase 4, read-only, no sign-in): `GET /api/v1/categories`, `/products`, `/products/{slug}`, `/meal-kits`, `/meal-kits/{slug}`, `/store-settings`, `/delivery-zones`. Details: `backend/documentation/api/API.md`.
 - `ProblemDetail` and `FieldError` schemas: every operation documents `4XX` and `5XX` responses as `application/problem+json`.
 
 ## Points for the Frontend (agree or raise)
@@ -44,3 +45,21 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 | F-7 | **Noted** (sign-up closed until Phase 5; staff cannot use codes; no phone change) | — |
 
 **New point for the backend (F-8), observed with a stub backend:** through the Next.js rewrite Django receives `Host` = its own host (`BACKEND_ORIGIN`), the browser's `Origin` unchanged, and `X-Forwarded-Host` = the storefront host. Production settings therefore need `DJANGO_ALLOWED_HOSTS` to include the backend's internal host name and `DJANGO_CSRF_TRUSTED_ORIGINS` to include the storefront origin. Development defaults (`localhost:3000`) already work. **Backend status (2026-11-27, integration review INT-1):** production settings now refuse to start without `DJANGO_CSRF_TRUSTED_ORIGINS` (https storefront origins only). Tested three ways: the refusal cases (`backend/tests/integration/test_settings.py`); Django's CSRF and host checks run with the real `prod.py` on a rewrite-shaped request (`backend/tests/security/test_rewrite_csrf.py`); and real Django (production settings) behind a real `next start` in CI (`tests/end-to-end/real-stack-smoke.sh`, `.github/workflows/real-stack-ci.yml`), which also pins the allauth paths, cookie and header names the frontend uses (`backend/tests/contract/test_allauth_contract.py` checks them against `frontend/src/api/csrf.ts`). Also (security review SEC-1, **KI-014, deployment blocker**): the rewrite neither adds the client IP to `X-Forwarded-For` nor removes client-sent `X-Forwarded-For` / `X-Forwarded-Proto`, so the trusted-proxy count, per-IP rate limits and `SECURE_PROXY_SSL_HEADER` must be designed for the real proxy chain and tested before deployment.
+
+## Phase 4 points for the Frontend (backend, 2026-11-30)
+
+| # | Point | Detail |
+|---|---|---|
+| F-9 | Server-rendered pages and the throttle (KI-022) | Public catalogue endpoints have their own per-IP limit (`catalogue`, default **600/min**, `DJANGO_THROTTLE_CATALOGUE`) instead of the 120/min anonymous limit, send no cookies, and return `Cache-Control: public, max-age=30`. **Frontend request:** cache server-side fetches of these endpoints for 30 s (e.g. `fetch(..., { next: { revalidate: 30 } })`), so many visitors cause few Django calls. Still open (owner/Architect, with KI-014): HTTPS for server-to-server calls (an `http://` `BACKEND_ORIGIN` gets Django's HTTPS redirect in production) |
+| F-10 | Stock is a status, not a number | `stock.status` is `in_stock` / `low` / `out_of_stock`; `stock.quantity_left` is a number **only** when `low` ("Only 9 left today"), otherwise `null`. Map to the card **by status**, never by `quantity_left` alone (`null <= 0` is true in JavaScript): `out_of_stock` → `stockRemaining = 0`; `low` → `stockRemaining = quantity_left`, `stockIsLow = true`; `in_stock` → any positive number (e.g. 999) with `stockIsLow = false` — or let the card take the `Stock` object directly. Out-of-stock products are listed (disable "Add") |
+| F-11 | Prices and discounts come from the backend | `price_kes`, `compare_at_price_kes`, `discount_percent` (rounded down), kits' `separate_total_kes` and `saving_kes` (null when not positive). Do not recompute them |
+| F-12 | Optional text is `null`, not `""` | e.g. `name_sw`, `origin_label`, `tile_tone`, `image`, `source`, store contacts, `announcement` (null when switched off) |
+| F-13 | `tile_tone` | One of the 15 design tile colours (same names as `TILE_TONES` in `product-card.tsx`) or `null` (use your default) |
+| F-14 | Images | `image` / `images[]`: `{url, alt_text, width, height}`. `url` is absolute. In development it is `http://localhost:8000/media/...` (add it to `next/image` remote patterns); production URLs come from object storage (KI-023). Meal-kit images have `width`/`height` null |
+| F-15 | Demo data | `is_demo: true` on products, meal kits and zones made by the demo seed command: their prices, stock and fees are samples. Show a "demo data" note when any is present (`mock-data-banner.tsx`) |
+| F-16 | Lists | `categories` and `delivery-zones` return plain arrays (short lists, not paginated). `products` and `meal-kits` are paginated: `page` (whole number ≥ 1) and `page_size` (1–100); malformed values are **422**, a page past the end is **404**. `next`/`previous` are **relative** links (`/api/v1/products?page=3`) or `null` |
+| F-17 | Search and filters | `GET /products?q=&category=&ordering=`: `q` (2–100 characters; send nothing, not 1 letter, while the box is nearly empty) searches English and Swahili product **and category** names; words of 4+ letters tolerate small typos ("sukma"); `category` is a slug (unknown → empty list); `ordering` is `featured` (default; best match first when searching), `price`, `-price`, `name`. Bad values → 422 with the field in `errors` |
+| F-19 | Kits never show hidden products | A kit that contains a hidden product is not returned at all (404 on its detail). `items[].is_available: false` therefore always means "not enough stock now" |
+| F-20 | Errors to handle | 503 `service_unavailable` (with `Retry-After`) when the database is briefly unavailable; 429 `rate_limited` with `Retry-After` |
+| F-18 | Free delivery per zone | `delivery-zones[].free_delivery_threshold_kes` is already the effective value (zone's own, else the store default, else `null` = none) |
+

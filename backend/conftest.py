@@ -53,3 +53,74 @@ def api_client():
     from rest_framework.test import APIClient
 
     return APIClient()
+
+
+@pytest.fixture(autouse=True)
+def _media_in_tmp(settings, tmp_path):
+    """Uploaded test images go to a temporary folder, never to backend/media."""
+    settings.MEDIA_ROOT = tmp_path / "media"
+
+
+@pytest.fixture
+def admin_login(client):
+    """Sign a user in the way staff really do: the admin login page with a password.
+
+    Usage: ``admin_login(user)`` where the user has a usable password
+    ``"a-long-staff-password-1"``. Returns the signed-in test client.
+    """
+    from django.conf import settings
+
+    def _login(user):
+        response = client.post(
+            f"/{settings.ADMIN_URL}login/",
+            {"username": user.phone, "password": "a-long-staff-password-1"},
+        )
+        assert response.status_code == 302, response.content[:300]
+        return client
+
+    return _login
+
+
+@pytest.fixture
+def staff_user(db):
+    """A user in the Staff group (not a superuser) with an admin password."""
+    from django.contrib.auth.models import Group
+
+    from apps.accounts.models import User
+    from apps.store.permissions import sync_role_permissions
+
+    sync_role_permissions()
+    user = User.objects.create_user(
+        "0711000001", password="a-long-staff-password-1", is_staff=True, full_name="Staff One"
+    )
+    # get_or_create: a transactional test's flush removes the migration's groups (QA-7).
+    group, _ = Group.objects.get_or_create(name="Staff")
+    sync_role_permissions()
+    user.groups.add(group)
+    return user
+
+
+@pytest.fixture
+def admin_role_user(db):
+    """A user in the Admin group (not a superuser)."""
+    from django.contrib.auth.models import Group
+
+    from apps.accounts.models import User
+    from apps.store.permissions import sync_role_permissions
+
+    sync_role_permissions()
+    user = User.objects.create_user(
+        "0711000002", password="a-long-staff-password-1", is_staff=True, full_name="Admin One"
+    )
+    group, _ = Group.objects.get_or_create(name="Admin")
+    sync_role_permissions()
+    user.groups.add(group)
+    return user
+
+
+@pytest.fixture
+def superuser(db):
+    """A superuser with an admin password (for rules that must stop everyone)."""
+    from apps.accounts.models import User
+
+    return User.objects.create_superuser("0711000003", password="a-long-staff-password-1")

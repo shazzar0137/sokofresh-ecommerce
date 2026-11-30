@@ -1,6 +1,6 @@
 # 01 Current State
 
-_Last verified: 2026-11-27 evening (GitHub checked: PR #2 merged, `main` = `809964b`, all four workflows green on `main`)_
+_Last verified: 2026-11-30 (branch `feature/phase-4-catalogue-slice` pushed; Backend CI, Frontend CI and Secret scan green on each commit; `main` = `c0a2047`)_
 
 ## Verified on disk
 
@@ -37,10 +37,25 @@ _Last verified: 2026-11-27 evening (GitHub checked: PR #2 merged, `main` = `8099
 | CI | Backend CI, Frontend CI, Secret scan and **Real-stack CI** (real Django with production settings behind `next start`, `tests/end-to-end/real-stack-smoke.sh`) all green on `main` at `809964b`; no path filters on pull requests |
 | Frontend review | `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md` |
 
+## Phase 4 backend on `feature/phase-4-catalogue-slice` (not merged; report: `backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md`)
+
+| Item | State |
+|---|---|
+| D-055 | Implemented: nullable phone + `phone_hash`, CHECKs, `accounts.services.clear_phone_for_deletion`, migrations `accounts.0004`–`0005` |
+| Models | `catalogue` (Category, Source, Product, ProductImage, MealKit, MealKitItem), `inventory` (StockLevel, StockMovement append-only via trigger), `store` (StoreSettings, one row), `delivery` (DeliveryZone), `core` (RateLimitCounter) |
+| Services | `inventory.services` (locked set/adjust, stock view), `catalogue.services` (kit pricing and availability), `catalogue.selectors` (indexed search) |
+| Admin | All Phase 4 models; stock changed only via the service-backed form; audit log (django-auditlog, no IP); role permissions synced after migrate; staff guide `backend/documentation/admin/ADMIN_GUIDE.md` |
+| API | 7 public read endpoints (`categories`, `products`, `products/{slug}`, `meal-kits`, `meal-kits/{slug}`, `store-settings`, `delivery-zones`); cacheable 30 s; atomic per-IP limit 600/min; contract v0.2.0; frontend `schema.d.ts` regenerated |
+| Seed | `seed_demo_catalogue` (labelled sample data, repeatable, never changes staff rows; refused in production) |
+| Dependencies added | Pillow 13.0.0, django-auditlog 3.4.2; Schemathesis 4.34.4 (dev) |
+| Tests | **633** passing, branch coverage **97%**, ruff clean, pip-audit clean, `makemigrations --check` clean |
+| Reviews | 6 independent reviews + re-review (`backend/documentation/quality/PHASE_4_BACKEND_REVIEW.md`); no open Critical/High |
+
 ## Not implemented (nothing below exists)
 
-- Frontend storefront features: catalogue, meal kits, basket, sign-in, checkout, delivery-area picker, tracking, rider screens (Phase 4 onward).
-- Business models and endpoints (catalogue, inventory, basket, orders, payments, delivery): Phase 4 onward.
+- Frontend storefront features: catalogue screens (Phase 4 frontend, not started), meal kits, basket, sign-in, checkout, delivery-area picker, tracking, rider screens.
+- Basket, orders, payments, delivery slots/quote and riders (Phase 5 onward); farm profile endpoint `/sources/{slug}`.
+- Production static/media serving (KI-013, KI-023).
 - Real SMS provider, account creation at checkout, staff MFA (Phase 5).
 - Any hosting, Neon database, or third-party account set up by Claude.
 

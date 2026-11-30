@@ -1,12 +1,72 @@
 openapi: 3.0.3
 info:
   title: SokoFresh API
-  version: 0.1.0
+  version: 0.2.0
   description: REST API for the SokoFresh storefront and rider screens. Generated
     from the Django code by drf-spectacular; do not edit the generated file by hand.
     Sign-in endpoints are provided by django-allauth headless under /_allauth/ and
     are documented by allauth, not in this file.
 paths:
+  /api/v1/categories:
+    get:
+      operationId: categories_list
+      description: Active categories in display order. Not paginated (a short list).
+      summary: Category tabs
+      tags:
+      - catalogue
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+          description: ''
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/delivery-zones:
+    get:
+      operationId: delivery_zones_list
+      description: Active zones for the zone picker, in display order. Not paginated.
+      summary: Delivery zones
+      tags:
+      - delivery
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeliveryZone'
+          description: ''
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
   /api/v1/health:
     get:
       operationId: health_retrieve
@@ -36,8 +96,336 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/meal-kits:
+    get:
+      operationId: meal_kits_list
+      description: Active kits with their items, kit price, separate total and availability.
+      summary: Meal kits
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: Page number, from 1. A page past the end is 404.
+        schema:
+          type: integer
+          minimum: 1
+      - name: page_size
+        required: false
+        in: query
+        description: Results per page (1–100).
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 24
+      tags:
+      - catalogue
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMealKitList'
+          description: ''
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/meal-kits/{slug}:
+    get:
+      operationId: meal_kits_retrieve
+      description: An active kit. Kits containing a hidden product are hidden (404).
+      summary: Meal kit detail
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        description: URL slug.
+        required: true
+      tags:
+      - catalogue
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MealKit'
+          description: ''
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/products:
+    get:
+      operationId: products_list
+      description: Active products in active categories. Out-of-stock products are
+        included with `stock.status = out_of_stock`. Paginated.
+      summary: Products (shop, category tabs and search)
+      parameters:
+      - in: query
+        name: category
+        schema:
+          oneOf:
+          - type: string
+            maxLength: 80
+            pattern: ^(?:[a-z0-9]+(?:-[a-z0-9]+)*)?$
+          - type: string
+            maxLength: 0
+        description: Category slug, e.g. `mboga`. Unknown or hidden categories give
+          an empty list; empty means all categories.
+      - in: query
+        name: ordering
+        schema:
+          enum:
+          - featured
+          - price
+          - -price
+          - name
+          - ''
+          type: string
+          default: featured
+        description: |-
+          `featured` (default; best match first when searching), `price`, `-price`, `name`. Empty means the default.
+
+          * `featured` - featured
+          * `price` - price
+          * `-price` - -price
+          * `name` - name
+      - name: page
+        required: false
+        in: query
+        description: Page number, from 1. A page past the end is 404.
+        schema:
+          type: integer
+          minimum: 1
+      - name: page_size
+        required: false
+        in: query
+        description: Results per page (1–100).
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 24
+      - in: query
+        name: q
+        schema:
+          oneOf:
+          - type: string
+            minLength: 2
+            maxLength: 100
+            pattern: ^[^\u0000]*$
+          - type: string
+            maxLength: 0
+        description: Search English and Swahili product and category names (2–100
+          characters after trimming spaces; empty means no search). Words of 4+ letters
+          tolerate small spelling differences.
+      tags:
+      - catalogue
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductSummaryList'
+          description: ''
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/products/{slug}:
+    get:
+      operationId: products_retrieve
+      description: An active product in an active category, with its images and farm
+        or supplier profile. Hidden or unknown slugs give 404.
+      summary: Product detail
+      parameters:
+      - in: path
+        name: slug
+        schema:
+          type: string
+        description: URL slug.
+        required: true
+      tags:
+      - catalogue
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDetail'
+          description: ''
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/store-settings:
+    get:
+      operationId: store_settings_retrieve
+      description: Store information, homepage messages, free-delivery threshold and
+        which payment timings are offered.
+      summary: Store settings
+      tags:
+      - store
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreSettings'
+          description: ''
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
 components:
   schemas:
+    Category:
+      type: object
+      properties:
+        slug:
+          type: string
+          readOnly: true
+          description: URL slug, e.g. `mboga`; use it as the `category` filter.
+          pattern: ^[-a-zA-Z0-9_]+$
+        name_en:
+          type: string
+          readOnly: true
+        name_sw:
+          type: string
+          readOnly: true
+      required:
+      - name_en
+      - name_sw
+      - slug
+    DeliveryCountyEnum:
+      enum:
+      - nairobi
+      - kiambu
+      - kajiado
+      - machakos
+      type: string
+      description: |-
+        * `nairobi` - Nairobi
+        * `kiambu` - Kiambu
+        * `kajiado` - Kajiado
+        * `machakos` - Machakos
+    DeliveryModeEnum:
+      enum:
+      - fast
+      - slots
+      type: string
+      description: |-
+        * `fast` - Fast (same day, estimated arrival)
+        * `slots` - Time slots
+    DeliveryZone:
+      type: object
+      properties:
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          readOnly: true
+        county:
+          allOf:
+          - $ref: '#/components/schemas/DeliveryCountyEnum'
+          readOnly: true
+        coverage_description:
+          type: string
+          nullable: true
+          readOnly: true
+        mode:
+          allOf:
+          - $ref: '#/components/schemas/DeliveryModeEnum'
+          readOnly: true
+        fee_kes:
+          type: integer
+          readOnly: true
+          description: Delivery fee, whole Kenyan shillings.
+        free_delivery_threshold_kes:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: The zone's own threshold, else the store default; null = no
+            free delivery.
+        eta_min_minutes:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: 'Fast zones: shortest estimate in minutes; null for slot zones.'
+        eta_max_minutes:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: 'Fast zones: longest estimate in minutes; null for slot zones.'
+        is_demo:
+          type: boolean
+          readOnly: true
+          description: Sample data from the demo seed command (not real fees).
+      required:
+      - county
+      - coverage_description
+      - eta_max_minutes
+      - eta_min_minutes
+      - fee_kes
+      - free_delivery_threshold_kes
+      - is_demo
+      - mode
+      - name
+      - slug
     Health:
       type: object
       properties:
@@ -53,6 +441,555 @@ components:
       - ok
       type: string
       description: '* `ok` - ok'
+    Image:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+        alt_text:
+          type: string
+        width:
+          type: integer
+          nullable: true
+        height:
+          type: integer
+          nullable: true
+      required:
+      - alt_text
+      - height
+      - url
+      - width
+    MealKit:
+      type: object
+      properties:
+        slug:
+          type: string
+          readOnly: true
+          description: URL slug for /meal-kits/{slug}.
+          pattern: ^[-a-zA-Z0-9_]+$
+        name_en:
+          type: string
+          readOnly: true
+        name_sw:
+          type: string
+          nullable: true
+          readOnly: true
+        description_en:
+          type: string
+          nullable: true
+          readOnly: true
+        description_sw:
+          type: string
+          nullable: true
+          readOnly: true
+        price_kes:
+          type: integer
+          readOnly: true
+          description: Kit price, whole Kenyan shillings.
+        separate_total_kes:
+          type: integer
+          readOnly: true
+          description: What the items cost bought separately, at today's prices.
+        saving_kes:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: separate_total_kes − price_kes when positive; otherwise null.
+        is_available:
+          type: boolean
+          readOnly: true
+          description: Every item is on sale and in stock for at least one kit.
+        image:
+          allOf:
+          - $ref: '#/components/schemas/Image'
+          nullable: true
+          readOnly: true
+        tile_tone:
+          nullable: true
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/TileToneEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MealKitItem'
+          readOnly: true
+        is_demo:
+          type: boolean
+          readOnly: true
+          description: Sample data from the demo seed command (not real prices or
+            stock).
+      required:
+      - description_en
+      - description_sw
+      - image
+      - is_available
+      - is_demo
+      - items
+      - name_en
+      - name_sw
+      - price_kes
+      - saving_kes
+      - separate_total_kes
+      - slug
+      - tile_tone
+    MealKitItem:
+      type: object
+      properties:
+        product:
+          allOf:
+          - $ref: '#/components/schemas/MealKitProduct'
+          readOnly: true
+        quantity:
+          type: integer
+          readOnly: true
+        is_available:
+          type: boolean
+          readOnly: true
+          description: The product is on sale and enough is in stock for one kit.
+      required:
+      - is_available
+      - product
+      - quantity
+    MealKitProduct:
+      type: object
+      properties:
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        name_en:
+          type: string
+          readOnly: true
+        name_sw:
+          type: string
+          nullable: true
+          readOnly: true
+        unit_label:
+          type: string
+          readOnly: true
+        price_kes:
+          type: integer
+          readOnly: true
+      required:
+      - name_en
+      - name_sw
+      - price_kes
+      - slug
+      - unit_label
+    NullEnum:
+      enum:
+      - null
+    PaginatedMealKitList:
+      type: object
+      required:
+      - count
+      - next
+      - previous
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          description: Relative link to the next/previous page, or null.
+          example: /api/v1/products?page=2
+        previous:
+          type: string
+          nullable: true
+          description: Relative link to the next/previous page, or null.
+          example: /api/v1/products?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/MealKit'
+    PaginatedProductSummaryList:
+      type: object
+      required:
+      - count
+      - next
+      - previous
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          description: Relative link to the next/previous page, or null.
+          example: /api/v1/products?page=2
+        previous:
+          type: string
+          nullable: true
+          description: Relative link to the next/previous page, or null.
+          example: /api/v1/products?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductSummary'
+    ProductDetail:
+      type: object
+      properties:
+        slug:
+          type: string
+          readOnly: true
+          description: URL slug for /products/{slug}.
+          pattern: ^[-a-zA-Z0-9_]+$
+        name_en:
+          type: string
+          readOnly: true
+        name_sw:
+          type: string
+          nullable: true
+          readOnly: true
+        unit_label:
+          type: string
+          readOnly: true
+        origin_label:
+          type: string
+          nullable: true
+          readOnly: true
+        price_kes:
+          type: integer
+          readOnly: true
+          description: Price now, whole Kenyan shillings.
+        compare_at_price_kes:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Earlier price to show crossed out, or null.
+        discount_percent:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: Whole-number saving from the was-price, rounded down; null
+            without one.
+        category:
+          allOf:
+          - $ref: '#/components/schemas/Category'
+          readOnly: true
+        source:
+          allOf:
+          - $ref: '#/components/schemas/SourceDetail'
+          nullable: true
+          readOnly: true
+        stock:
+          allOf:
+          - $ref: '#/components/schemas/Stock'
+          readOnly: true
+        image:
+          allOf:
+          - $ref: '#/components/schemas/Image'
+          nullable: true
+          readOnly: true
+          description: Main image, or null.
+        tile_tone:
+          nullable: true
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/TileToneEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        is_demo:
+          type: boolean
+          readOnly: true
+          description: Sample data from the demo seed command (not real prices or
+            stock).
+        description_en:
+          type: string
+          nullable: true
+          readOnly: true
+        description_sw:
+          type: string
+          nullable: true
+          readOnly: true
+        images:
+          type: array
+          items:
+            $ref: '#/components/schemas/Image'
+          readOnly: true
+      required:
+      - category
+      - compare_at_price_kes
+      - description_en
+      - description_sw
+      - discount_percent
+      - image
+      - images
+      - is_demo
+      - name_en
+      - name_sw
+      - origin_label
+      - price_kes
+      - slug
+      - source
+      - stock
+      - tile_tone
+      - unit_label
+    ProductSummary:
+      type: object
+      properties:
+        slug:
+          type: string
+          readOnly: true
+          description: URL slug for /products/{slug}.
+          pattern: ^[-a-zA-Z0-9_]+$
+        name_en:
+          type: string
+          readOnly: true
+        name_sw:
+          type: string
+          nullable: true
+          readOnly: true
+        unit_label:
+          type: string
+          readOnly: true
+        origin_label:
+          type: string
+          nullable: true
+          readOnly: true
+        price_kes:
+          type: integer
+          readOnly: true
+          description: Price now, whole Kenyan shillings.
+        compare_at_price_kes:
+          type: integer
+          readOnly: true
+          nullable: true
+          description: Earlier price to show crossed out, or null.
+        discount_percent:
+          type: integer
+          nullable: true
+          readOnly: true
+          description: Whole-number saving from the was-price, rounded down; null
+            without one.
+        category:
+          allOf:
+          - $ref: '#/components/schemas/Category'
+          readOnly: true
+        source:
+          allOf:
+          - $ref: '#/components/schemas/SourceSummary'
+          nullable: true
+          readOnly: true
+        stock:
+          allOf:
+          - $ref: '#/components/schemas/Stock'
+          readOnly: true
+        image:
+          allOf:
+          - $ref: '#/components/schemas/Image'
+          nullable: true
+          readOnly: true
+          description: Main image, or null.
+        tile_tone:
+          nullable: true
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/TileToneEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        is_demo:
+          type: boolean
+          readOnly: true
+          description: Sample data from the demo seed command (not real prices or
+            stock).
+      required:
+      - category
+      - compare_at_price_kes
+      - discount_percent
+      - image
+      - is_demo
+      - name_en
+      - name_sw
+      - origin_label
+      - price_kes
+      - slug
+      - source
+      - stock
+      - tile_tone
+      - unit_label
+    SourceDetail:
+      type: object
+      properties:
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/SourceKindEnum'
+          readOnly: true
+        location:
+          type: string
+          nullable: true
+          readOnly: true
+        county:
+          type: string
+          nullable: true
+          readOnly: true
+        story:
+          type: string
+          nullable: true
+          readOnly: true
+      required:
+      - county
+      - kind
+      - location
+      - name
+      - slug
+      - story
+    SourceKindEnum:
+      enum:
+      - farm
+      - supplier
+      type: string
+      description: |-
+        * `farm` - Farm
+        * `supplier` - Supplier
+    SourceSummary:
+      type: object
+      properties:
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        name:
+          type: string
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/SourceKindEnum'
+          readOnly: true
+      required:
+      - kind
+      - name
+      - slug
+    Stock:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/StockStatusEnum'
+        quantity_left:
+          type: integer
+          nullable: true
+          description: Shown only when stock is low ("Only 9 left today"); otherwise
+            null.
+      required:
+      - quantity_left
+      - status
+    StockStatusEnum:
+      enum:
+      - in_stock
+      - low
+      - out_of_stock
+      type: string
+      description: |-
+        * `in_stock` - in_stock
+        * `low` - low
+        * `out_of_stock` - out_of_stock
+    StoreSettings:
+      type: object
+      properties:
+        store_name:
+          type: string
+          readOnly: true
+        tagline:
+          type: string
+          nullable: true
+          readOnly: true
+        support_phone:
+          type: string
+          nullable: true
+          readOnly: true
+        whatsapp_phone:
+          type: string
+          nullable: true
+          readOnly: true
+        support_email:
+          type: string
+          nullable: true
+          readOnly: true
+        opening_hours:
+          type: string
+          nullable: true
+          readOnly: true
+        announcement:
+          type: string
+          nullable: true
+          readOnly: true
+          description: Text for the top announcement bar, or null when switched off.
+        hero_heading:
+          type: string
+          nullable: true
+          readOnly: true
+        hero_subheading:
+          type: string
+          nullable: true
+          readOnly: true
+        free_delivery_threshold_kes:
+          type: integer
+          readOnly: true
+          nullable: true
+        allow_pay_now:
+          type: boolean
+          readOnly: true
+        allow_pay_on_delivery:
+          type: boolean
+          readOnly: true
+      required:
+      - allow_pay_now
+      - allow_pay_on_delivery
+      - announcement
+      - free_delivery_threshold_kes
+      - hero_heading
+      - hero_subheading
+      - opening_hours
+      - store_name
+      - support_email
+      - support_phone
+      - tagline
+      - whatsapp_phone
+    TileToneEnum:
+      enum:
+      - green
+      - rose
+      - lilac
+      - lime
+      - mango
+      - avocado
+      - lemon
+      - maize
+      - rice
+      - wheat
+      - sky
+      - shell
+      - lake
+      - peach
+      - mint
+      type: string
+      description: |-
+        * `green` - Green
+        * `rose` - Rose
+        * `lilac` - Lilac
+        * `lime` - Lime
+        * `mango` - Mango
+        * `avocado` - Avocado
+        * `lemon` - Lemon
+        * `maize` - Maize
+        * `rice` - Rice
+        * `wheat` - Wheat
+        * `sky` - Sky
+        * `shell` - Shell
+        * `lake` - Lake
+        * `peach` - Peach
+        * `mint` - Mint
     ProblemDetail:
       type: object
       description: RFC 9457 problem details. Returned for every error response.

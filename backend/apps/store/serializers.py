@@ -1,0 +1,67 @@
+"""Public store settings (no staff-only values such as the dispatch point)."""
+
+from rest_framework import serializers
+
+from apps.core.serializers import PublicModelSerializer
+
+from .models import StoreSettings
+
+
+def _none_if_blank(value: str) -> str | None:
+    return value or None
+
+
+class StoreSettingsSerializer(PublicModelSerializer):
+    tagline = serializers.SerializerMethodField()
+    support_phone = serializers.SerializerMethodField()
+    whatsapp_phone = serializers.SerializerMethodField()
+    support_email = serializers.SerializerMethodField()
+    opening_hours = serializers.SerializerMethodField()
+    announcement = serializers.SerializerMethodField(
+        help_text="Text for the top announcement bar, or null when switched off."
+    )
+    hero_heading = serializers.SerializerMethodField()
+    hero_subheading = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StoreSettings
+        fields = (
+            "store_name",
+            "tagline",
+            "support_phone",
+            "whatsapp_phone",
+            "support_email",
+            "opening_hours",
+            "announcement",
+            "hero_heading",
+            "hero_subheading",
+            "free_delivery_threshold_kes",
+            "allow_pay_now",
+            "allow_pay_on_delivery",
+        )
+
+    def get_tagline(self, obj) -> str | None:
+        return _none_if_blank(obj.tagline)
+
+    def get_support_phone(self, obj) -> str | None:
+        return _none_if_blank(obj.support_phone)
+
+    def get_whatsapp_phone(self, obj) -> str | None:
+        return _none_if_blank(obj.whatsapp_phone)
+
+    def get_support_email(self, obj) -> str | None:
+        return _none_if_blank(obj.support_email)
+
+    def get_opening_hours(self, obj) -> str | None:
+        return _none_if_blank(obj.opening_hours)
+
+    def get_announcement(self, obj) -> str | None:
+        return (
+            obj.announcement_text if obj.announcement_is_active and obj.announcement_text else None
+        )
+
+    def get_hero_heading(self, obj) -> str | None:
+        return _none_if_blank(obj.hero_heading)
+
+    def get_hero_subheading(self, obj) -> str | None:
+        return _none_if_blank(obj.hero_subheading)

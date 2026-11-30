@@ -3,12 +3,29 @@
 from django.conf import settings
 from django.urls import path
 
+from apps.catalogue.views import (
+    CategoryListView,
+    MealKitDetailView,
+    MealKitListView,
+    ProductDetailView,
+    ProductListView,
+)
 from apps.core.views import HealthView
+from apps.delivery.views import DeliveryZoneListView
+from apps.store.views import StoreSettingsView
 
 app_name = "api_v1"
 
 urlpatterns = [
     path("health", HealthView.as_view(), name="health"),
+    # Public catalogue and store (Phase 4)
+    path("categories", CategoryListView.as_view(), name="category-list"),
+    path("products", ProductListView.as_view(), name="product-list"),
+    path("products/<slug:slug>", ProductDetailView.as_view(), name="product-detail"),
+    path("meal-kits", MealKitListView.as_view(), name="meal-kit-list"),
+    path("meal-kits/<slug:slug>", MealKitDetailView.as_view(), name="meal-kit-detail"),
+    path("store-settings", StoreSettingsView.as_view(), name="store-settings"),
+    path("delivery-zones", DeliveryZoneListView.as_view(), name="delivery-zone-list"),
 ]
 
 if settings.API_DOCS_ENABLED:
