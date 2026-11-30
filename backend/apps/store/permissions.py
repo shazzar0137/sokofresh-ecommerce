@@ -1,0 +1,62 @@
+"""Django admin permissions for the Staff and Admin role groups (Phase 4 models).
+
+Applied after every ``migrate`` (post_migrate), because Django creates model
+permissions only after the migrations have run. It only **adds** missing
+permissions, so anything the owner grants by hand in admin is kept.
+
+- Staff: manage products, images, meal kits, categories, farms/suppliers and
+  stock; view store settings, zones, stock history and the audit log.
+- Admin: the same plus editing store settings and delivery zones.
+Superusers have every permission anyway. Nobody can change or delete stock
+history (the admin and a database trigger refuse it).
+"""
+
+STAFF_PERMISSIONS = {
+    "catalogue": {
+        "category": ("view", "add", "change"),
+        "source": ("view", "add", "change"),
+        "product": ("view", "add", "change"),
+        "productimage": ("view", "add", "change", "delete"),
+        "mealkit": ("view", "add", "change"),
+        "mealkititem": ("view", "add", "change", "delete"),
+    },
+    "inventory": {"stocklevel": ("view", "change"), "stockmovement": ("view",)},
+    "store": {"storesettings": ("view",)},
+    "delivery": {"deliveryzone": ("view",)},
+    "auditlog": {"logentry": ("view",)},
+}
+
+ADMIN_EXTRA = {
+    "catalogue": {"category": ("delete",), "source": ("delete",), "mealkit": ("delete",)},
+    "store": {"storesettings": ("change",)},
+    "delivery": {"deliveryzone": ("add", "change", "delete")},
+}
+
+
+def _codenames(spec: dict) -> list[tuple[str, str]]:
+    return [
+        (app_label, f"{action}_{model}")
+        for app_label, models in spec.items()
+        for model, actions in models.items()
+        for action in actions
+    ]
+
+
+def _grant(group_name: str, pairs: list[tuple[str, str]]) -> None:
+    from django.contrib.auth.models import Group, Permission
+
+    group = Group.objects.filter(name=group_name).first()
+    if group is None:
+        return
+    for app_label, codename in pairs:
+        permission = Permission.objects.filter(
+            content_type__app_label=app_label, codename=codename
+        ).first()
+        if permission is not None:
+            group.permissions.add(permission)
+
+
+def sync_role_permissions(sender=None, **kwargs) -> None:
+    staff = _codenames(STAFF_PERMISSIONS)
+    _grant("Staff", staff)
+    _grant("Admin", staff + _codenames(ADMIN_EXTRA))

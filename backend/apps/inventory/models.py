@@ -1,0 +1,105 @@
+"""Inventory: today's sellable stock per product and an append-only history.
+
+Backend analysis §2.2 (approved) and B-7: staff adjust stock at any time during
+the day. Every change goes through ``apps.inventory.services`` so that a
+``StockMovement`` is always written in the same transaction. PostgreSQL refuses
+negative stock (CHECK) and refuses edits or deletes of history rows (trigger in
+migration 0002). Checkout reservations arrive in Phase 6.
+"""
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+
+class StockLevel(models.Model):
+    product = models.OneToOneField(
+        "catalogue.Product", on_delete=models.CASCADE, related_name="stock_level"
+    )
+    quantity_available = models.PositiveIntegerField(
+        default=0, help_text="Sellable now. Change it with the adjustment fields, not directly."
+    )
+    low_stock_threshold = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            'Show "only N left" at or below this number. Empty: use the store default '
+            "(Store settings)."
+        ),
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(quantity_available__gte=0), name="inventory_stocklevel_not_negative"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.product}: {self.quantity_available}"
+
+
+class StockMovement(models.Model):
+    """One change to a product's stock. Never edited or deleted."""
+
+    class Reason(models.TextChoices):
+        DAILY_SET = "daily_set", "Stock count set"
+        ADJUSTMENT = "adjustment", "Adjustment"
+        # Used from Phase 6 (orders):
+        ORDER_RESERVED = "order_reserved", "Reserved by an order"
+        ORDER_CANCELLED = "order_cancelled", "Order cancelled"
+        RETURNED = "returned", "Returned"
+
+    product = models.ForeignKey(
+        "catalogue.Product", on_delete=models.PROTECT, related_name="stock_movements"
+    )
+    change = models.IntegerField(help_text="Positive adds stock, negative removes it.")
+    quantity_after = models.PositiveIntegerField()
+    reason = models.CharField(max_length=20, choices=Reason.choices)
+    note = models.CharField(max_length=200, blank=True)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        help_text="Staff user who made the change; empty for system changes.",
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=False)
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+        indexes = [
+            models.Index(fields=["product", "-created_at"], name="stockmovement_product_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=~Q(change=0), name="inventory_movement_change_not_0"),
+            models.CheckConstraint(
+                condition=Q(quantity_after__gte=0), name="inventory_movement_after_not_negative"
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    reason__in=[
+                        "daily_set",
+                        "adjustment",
+                        "order_reserved",
+                        "order_cancelled",
+                        "returned",
+                    ]
+                ),
+                name="inventory_movement_reason_valid",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        sign = "+" if self.change > 0 else ""
+        return f"{self.product}: {sign}{self.change} → {self.quantity_after}"
+
+    def save(self, *args, **kwargs) -> None:
+        if not self._state.adding:
+            raise ValueError("Stock movements are history and cannot be changed.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Stock movements are history and cannot be deleted.")

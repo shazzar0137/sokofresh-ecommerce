@@ -1,0 +1,169 @@
+"""Django admin for stock (B-7: staff adjust stock at any time of day).
+
+Staff never type over the stock number. The stock page has two optional boxes,
+"Set stock to" (after a count) and "Add or remove" (e.g. -3 for spoiled
+items), plus a reason. Saving goes through ``apps.inventory.services``, which
+locks the row and writes the history. History rows are read-only.
+"""
+
+from django import forms
+from django.contrib import admin, messages
+from django.db.models import Subquery, Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+from django.utils.html import format_html_join
+
+from apps.store.models import StoreSettings
+
+from . import services
+from .models import StockLevel, StockMovement
+
+
+class StockLevelForm(forms.ModelForm):
+    set_to = forms.IntegerField(
+        label="Set stock to",
+        required=False,
+        min_value=0,
+        max_value=services.MAX_STOCK,
+        help_text="After counting: the number you can sell now.",
+    )
+    change_by = forms.IntegerField(
+        label="Add or remove",
+        required=False,
+        min_value=-services.MAX_STOCK,
+        max_value=services.MAX_STOCK,
+        help_text="e.g. 20 for a delivery, -3 for spoiled items.",
+    )
+    note = forms.CharField(
+        label="Reason",
+        required=False,
+        max_length=200,
+        help_text="Required when stock changes, e.g. “Morning count” or “3 spoiled”.",
+    )
+
+    class Meta:
+        model = StockLevel
+        fields = ("low_stock_threshold",)
+
+    def clean(self):
+        data = super().clean()
+        set_to, change_by = data.get("set_to"), data.get("change_by")
+        if set_to is not None and change_by is not None:
+            raise forms.ValidationError("Use either “Set stock to” or “Add or remove”, not both.")
+        if change_by == 0:
+            self.add_error("change_by", "Enter a number other than 0.")
+        if (set_to is not None or change_by) and not (data.get("note") or "").strip():
+            self.add_error("note", "Give a reason for the change.")
+        current = self.instance.quantity_available if self.instance.pk else 0
+        if change_by and current + change_by < 0:
+            self.add_error("change_by", f"Only {current} in stock; you cannot remove {-change_by}.")
+        return data
+
+
+@admin.register(StockLevel)
+class StockLevelAdmin(admin.ModelAdmin):
+    form = StockLevelForm
+    list_display = (
+        "product",
+        "category",
+        "quantity_available",
+        "low_stock_threshold",
+        "status",
+        "updated_at",
+    )
+    list_filter = ("product__category", "product__is_active")
+    list_select_related = ("product", "product__category")
+    search_fields = ("product__name_en", "product__name_sw", "product__slug")
+    ordering = ("product__category__sort_order", "product__name_en")
+    readonly_fields = ("product", "quantity_available", "updated_at", "recent_history")
+    fieldsets = (
+        (None, {"fields": ("product", "quantity_available", "updated_at")}),
+        ("Change stock", {"fields": ("set_to", "change_by", "note")}),
+        ("Low-stock note", {"fields": ("low_stock_threshold",)}),
+        ("Recent changes", {"fields": ("recent_history",)}),
+    )
+
+    def get_queryset(self, request):
+        # The store default threshold, once per query rather than once per row.
+        default = StoreSettings.objects.values("low_stock_threshold")[:1]
+        return (
+            super()
+            .get_queryset(request)
+            .annotate(_store_threshold=Coalesce(Subquery(default), Value(0)))
+        )
+
+    def has_add_permission(self, request) -> bool:
+        return False  # Created automatically with each product.
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False
+
+    @admin.display(description="Category", ordering="product__category__sort_order")
+    def category(self, obj: StockLevel):
+        return obj.product.category
+
+    @admin.display(description="Status")
+    def status(self, obj: StockLevel) -> str:
+        threshold = getattr(obj, "_store_threshold", None)
+        if threshold is None:
+            threshold = StoreSettings.load().low_stock_threshold
+        view = services.stock_view(obj, threshold)
+        if not view.in_stock:
+            return "Out of stock"
+        return "Low" if view.is_low else "OK"
+
+    @admin.display(description="Last 10 changes")
+    def recent_history(self, obj: StockLevel):
+        movements = StockMovement.objects.filter(product_id=obj.product_id).select_related("actor")[
+            :10
+        ]
+        if not movements:
+            return "No changes yet."
+        return format_html_join(
+            "\n",
+            "<div>{} · {} → {} · {} · {} {}</div>",
+            (
+                (
+                    timezone.localtime(m.created_at).strftime("%d %b %H:%M"),
+                    f"{m.change:+d}",
+                    m.quantity_after,
+                    m.get_reason_display(),
+                    m.actor or "system",
+                    f"· {m.note}" if m.note else "",
+                )
+                for m in movements
+            ),
+        )
+
+    def save_model(self, request, obj: StockLevel, form, change: bool) -> None:
+        # Threshold is a plain field; quantity changes go through the service.
+        super().save_model(request, obj, form, change)
+        data = form.cleaned_data
+        note = (data.get("note") or "").strip()
+        try:
+            if data.get("set_to") is not None:
+                services.set_stock(obj.product, data["set_to"], actor=request.user, note=note)
+            elif data.get("change_by"):
+                services.adjust_stock(obj.product, data["change_by"], actor=request.user, note=note)
+        except services.StockError as exc:
+            # e.g. removing more than is left because someone else changed it first.
+            self.message_user(request, f"Stock not changed: {exc}", level=messages.ERROR)
+        obj.refresh_from_db()
+
+
+@admin.register(StockMovement)
+class StockMovementAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "product", "change", "quantity_after", "reason", "actor", "note")
+    list_filter = ("reason", "created_at")
+    list_select_related = ("product", "actor")
+    search_fields = ("product__name_en", "product__slug", "note")
+    date_hierarchy = "created_at"
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def has_change_permission(self, request, obj=None) -> bool:
+        return False
+
+    def has_delete_permission(self, request, obj=None) -> bool:
+        return False

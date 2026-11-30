@@ -86,6 +86,7 @@ def test_configured_limits():
     assert settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] == {
         "anon": "120/min",
         "user": "240/min",
+        "catalogue": "600/min",  # Phase 4 public reads (KI-022)
     }
     assert settings.REST_FRAMEWORK["NUM_PROXIES"] == settings.ALLAUTH_TRUSTED_PROXY_COUNT == 0
     assert (
