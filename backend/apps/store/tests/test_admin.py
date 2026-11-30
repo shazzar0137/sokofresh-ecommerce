@@ -273,3 +273,33 @@ def test_customers_and_riders_cannot_open_catalogue_admin(client, data):
 def test_staff_only_supplier_contact_is_visible_in_admin(staff, data):
     response = staff.get(f"{ADMIN}catalogue/source/{data.source.pk}/change/")
     assert b"Staff only" in response.content
+
+
+def test_price_edit_in_admin_is_audit_logged_with_the_staff_user(staff, staff_user, data):
+    from auditlog.models import LogEntry
+
+    response = staff.post(
+        f"{ADMIN}catalogue/product/",
+        {
+            "form-TOTAL_FORMS": "1",
+            "form-INITIAL_FORMS": "1",
+            "form-0-id": str(data.pk),
+            "form-0-price_kes": "120",
+            "form-0-compare_at_price_kes": "",
+            "form-0-is_active": "on",
+            "_save": "Save",
+        },
+    )
+    assert response.status_code == 302
+    data.refresh_from_db()
+    assert data.price_kes == 120
+    entry = LogEntry.objects.get_for_object(data).filter(action=LogEntry.Action.UPDATE).latest("id")
+    assert entry.actor == staff_user
+    assert entry.changes["price_kes"] == [100, 120]
+    assert entry.remote_addr is None
+
+
+def test_api_requests_do_not_load_the_session(client, staff, data):
+    """The audit middleware is limited to admin, so API responses stay cacheable."""
+    response = staff.get("/api/v1/products")
+    assert "Cookie" not in response.get("Vary", "")

@@ -39,6 +39,15 @@ class StockLevel(models.Model):
     def __str__(self) -> str:
         return f"{self.product}: {self.quantity_available}"
 
+    def save(self, *args, **kwargs) -> None:
+        # A plain save() of an existing row must not write quantity_available: the
+        # instance may be stale (loaded before someone else changed the stock), and
+        # every quantity change must write a movement. Only apps.inventory.services
+        # writes it, by naming it in update_fields.
+        if not self._state.adding and kwargs.get("update_fields") is None:
+            kwargs["update_fields"] = ["low_stock_threshold", "updated_at"]
+        super().save(*args, **kwargs)
+
 
 class StockMovement(models.Model):
     """One change to a product's stock. Never edited or deleted."""

@@ -229,3 +229,14 @@ def test_concurrent_additions_are_all_kept():
         .order_by("quantity_after")
         .values_list("quantity_after", flat=True)
     ) == [2, 4, 6, 8, 10]
+
+
+def test_saving_a_stale_stock_row_does_not_overwrite_the_quantity():
+    """A form or script holding an old copy cannot undo someone else's change."""
+    product = ProductFactory()
+    stale = StockLevel.objects.get(product=product)  # quantity 0
+    services.set_stock(product, 8)
+    stale.low_stock_threshold = 3
+    stale.save()
+    fresh = StockLevel.objects.get(product=product)
+    assert (fresh.quantity_available, fresh.low_stock_threshold) == (8, 3)

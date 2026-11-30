@@ -71,8 +71,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    # Records which staff user made each audited change.
-    "auditlog.middleware.AuditlogMiddleware",
+    # Records which staff user made each audited change (admin pages only).
+    "apps.core.middleware.AdminAuditActorMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "allauth.account.middleware.AccountMiddleware",
@@ -239,7 +239,14 @@ SPECTACULAR_SETTINGS = {
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
-    "ENUM_NAME_OVERRIDES": {"HealthStatusEnum": ["ok"]},
+    "ENUM_NAME_OVERRIDES": {
+        "HealthStatusEnum": ["ok"],
+        "SourceKindEnum": "apps.catalogue.models.Source.Kind",
+        "DeliveryModeEnum": "apps.delivery.models.DeliveryZone.Mode",
+        "DeliveryCountyEnum": "apps.delivery.models.DeliveryZone.County",
+        "TileToneEnum": "apps.catalogue.models.TileTone",
+        "ProductOrderingEnum": ["featured", "price", "-price", "name"],
+    },
     "POSTPROCESSING_HOOKS": [
         "drf_spectacular.hooks.postprocess_schema_enums",
         "apps.core.openapi.add_problem_details_responses",

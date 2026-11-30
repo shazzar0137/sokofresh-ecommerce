@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/api/v1/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Category tabs
+         * @description Active categories in display order. Not paginated (a short list).
+         */
+        get: operations["categories_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/delivery-zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Delivery zones
+         * @description Active zones for the zone picker, in display order. Not paginated.
+         */
+        get: operations["delivery_zones_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -24,10 +64,149 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/meal-kits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Meal kits
+         * @description Active kits with their items, kit price, separate total and availability.
+         */
+        get: operations["meal_kits_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meal-kits/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Meal kit detail
+         * @description Loads the store's low-stock default once per request for the serializers.
+         */
+        get: operations["meal_kits_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Products (shop, category tabs and search)
+         * @description Active products in active categories. Out-of-stock products are included with `stock.status = out_of_stock`. Paginated.
+         */
+        get: operations["products_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Product detail
+         * @description Loads the store's low-stock default once per request for the serializers.
+         */
+        get: operations["products_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/store-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Store settings
+         * @description Store information, homepage messages, free-delivery threshold and which payment timings are offered.
+         */
+        get: operations["store_settings_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Category: {
+            /** @description Web-address name. Do not change it once live: links would break. */
+            slug: string;
+            /** English name */
+            name_en: string;
+            /** Swahili name */
+            name_sw: string;
+        };
+        /**
+         * @description * `nairobi` - Nairobi
+         *     * `kiambu` - Kiambu
+         *     * `kajiado` - Kajiado
+         *     * `machakos` - Machakos
+         * @enum {string}
+         */
+        DeliveryCountyEnum: "nairobi" | "kiambu" | "kajiado" | "machakos";
+        /**
+         * @description * `fast` - Fast (same day, estimated arrival)
+         *     * `slots` - Time slots
+         * @enum {string}
+         */
+        DeliveryModeEnum: "fast" | "slots";
+        DeliveryZone: {
+            /** @description Web-address name. Do not change it once live. */
+            slug: string;
+            /** @description e.g. "Kilimani". */
+            name: string;
+            county: components["schemas"]["DeliveryCountyEnum"];
+            readonly coverage_description: string | null;
+            mode?: components["schemas"]["DeliveryModeEnum"];
+            /** Delivery fee (KES) */
+            fee_kes: number;
+            /** @description The zone's own threshold, else the store default; null = no free delivery. */
+            readonly free_delivery_threshold_kes: number | null;
+            /** @description Fast zones only. */
+            eta_min_minutes?: number | null;
+            eta_max_minutes?: number | null;
+            readonly is_demo: boolean;
+        };
         Health: {
             status: components["schemas"]["HealthStatusEnum"];
             database: components["schemas"]["HealthStatusEnum"];
@@ -37,6 +216,225 @@ export interface components {
          * @enum {string}
          */
         HealthStatusEnum: "ok";
+        Image: {
+            /** Format: uri */
+            url: string;
+            alt_text: string;
+            width: number | null;
+            height: number | null;
+        };
+        MealKit: {
+            /** @description Web-address name. Do not change it once live: links would break. */
+            slug: string;
+            /** English name */
+            name_en: string;
+            readonly name_sw: string | null;
+            readonly description_en: string | null;
+            readonly description_sw: string | null;
+            /**
+             * Kit price (KES)
+             * @description Whole shillings.
+             */
+            price_kes: number;
+            /** @description What the items cost bought separately, at today's prices. */
+            readonly separate_total_kes: number;
+            /** @description separate_total_kes − price_kes when positive; otherwise null. */
+            readonly saving_kes: number | null;
+            /** @description Every item is on sale and in stock for at least one kit. */
+            readonly is_available: boolean;
+            readonly image: components["schemas"]["Image"] | null;
+            readonly tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
+            readonly items: components["schemas"]["MealKitItem"][];
+            readonly is_demo: boolean;
+        };
+        MealKitItem: {
+            product: components["schemas"]["MealKitProduct"];
+            quantity?: number;
+            /** @description The product is on sale and enough is in stock for one kit. */
+            readonly is_available: boolean;
+        };
+        MealKitProduct: {
+            /** @description Web-address name. Do not change it once live: links would break. */
+            slug: string;
+            /** English name */
+            name_en: string;
+            readonly name_sw: string | null;
+            /** @description e.g. "1kg", "bunch", "tray of 30". */
+            unit_label: string;
+            /**
+             * Price (KES)
+             * @description Whole shillings.
+             */
+            price_kes: number;
+        };
+        /** @enum {unknown} */
+        NullEnum: null;
+        PaginatedMealKitList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["MealKit"][];
+        };
+        PaginatedProductSummaryList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["ProductSummary"][];
+        };
+        ProductDetail: {
+            /** @description Web-address name. Do not change it once live: links would break. */
+            slug: string;
+            /** English name */
+            name_en: string;
+            readonly name_sw: string | null;
+            /** @description e.g. "1kg", "bunch", "tray of 30". */
+            unit_label: string;
+            readonly origin_label: string | null;
+            /**
+             * Price (KES)
+             * @description Whole shillings.
+             */
+            price_kes: number;
+            /**
+             * Was-price (KES)
+             * @description Optional earlier price, shown crossed out. Must be higher than the price.
+             */
+            compare_at_price_kes?: number | null;
+            /** @description Whole-number saving from the was-price, rounded down; null without one. */
+            readonly discount_percent: number | null;
+            category: components["schemas"]["Category"];
+            readonly source: components["schemas"]["SourceDetail"] | null;
+            readonly stock: components["schemas"]["Stock"];
+            /** @description Main image, or null. */
+            readonly image: components["schemas"]["Image"] | null;
+            readonly tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
+            /** @description Created by the demo seed command; not real business data. */
+            readonly is_demo: boolean;
+            readonly description_en: string | null;
+            readonly description_sw: string | null;
+            readonly images: components["schemas"]["Image"][];
+        };
+        ProductSummary: {
+            /** @description Web-address name. Do not change it once live: links would break. */
+            slug: string;
+            /** English name */
+            name_en: string;
+            readonly name_sw: string | null;
+            /** @description e.g. "1kg", "bunch", "tray of 30". */
+            unit_label: string;
+            readonly origin_label: string | null;
+            /**
+             * Price (KES)
+             * @description Whole shillings.
+             */
+            price_kes: number;
+            /**
+             * Was-price (KES)
+             * @description Optional earlier price, shown crossed out. Must be higher than the price.
+             */
+            compare_at_price_kes?: number | null;
+            /** @description Whole-number saving from the was-price, rounded down; null without one. */
+            readonly discount_percent: number | null;
+            category: components["schemas"]["Category"];
+            readonly source: components["schemas"]["SourceSummary"] | null;
+            readonly stock: components["schemas"]["Stock"];
+            /** @description Main image, or null. */
+            readonly image: components["schemas"]["Image"] | null;
+            readonly tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
+            /** @description Created by the demo seed command; not real business data. */
+            readonly is_demo: boolean;
+        };
+        SourceDetail: {
+            /** @description Web-address name. Do not change it once live: links would break. */
+            slug: string;
+            name: string;
+            kind?: components["schemas"]["SourceKindEnum"];
+            readonly location: string | null;
+            readonly county: string | null;
+            readonly story: string | null;
+        };
+        /**
+         * @description * `farm` - Farm
+         *     * `supplier` - Supplier
+         * @enum {string}
+         */
+        SourceKindEnum: "farm" | "supplier";
+        SourceSummary: {
+            /** @description Web-address name. Do not change it once live: links would break. */
+            slug: string;
+            name: string;
+            kind?: components["schemas"]["SourceKindEnum"];
+        };
+        Stock: {
+            status: components["schemas"]["StockStatusEnum"];
+            /** @description Shown only when stock is low ("Only 9 left today"); otherwise null. */
+            quantity_left: number | null;
+        };
+        /**
+         * @description * `in_stock` - in_stock
+         *     * `low` - low
+         *     * `out_of_stock` - out_of_stock
+         * @enum {string}
+         */
+        StockStatusEnum: "in_stock" | "low" | "out_of_stock";
+        StoreSettings: {
+            store_name?: string;
+            readonly tagline: string | null;
+            readonly support_phone: string | null;
+            readonly whatsapp_phone: string | null;
+            readonly support_email: string | null;
+            readonly opening_hours: string | null;
+            /** @description Text for the top announcement bar, or null when switched off. */
+            readonly announcement: string | null;
+            readonly hero_heading: string | null;
+            readonly hero_subheading: string | null;
+            /**
+             * Free delivery from (KES)
+             * @description Orders at or above this subtotal get free delivery. Empty: no free delivery.
+             */
+            free_delivery_threshold_kes?: number | null;
+            /** @description Customers may pay at checkout. */
+            allow_pay_now?: boolean;
+            /** @description Customers may pay when the order arrives. */
+            allow_pay_on_delivery?: boolean;
+        };
+        /**
+         * @description * `green` - Green
+         *     * `rose` - Rose
+         *     * `lilac` - Lilac
+         *     * `lime` - Lime
+         *     * `mango` - Mango
+         *     * `avocado` - Avocado
+         *     * `lemon` - Lemon
+         *     * `maize` - Maize
+         *     * `rice` - Rice
+         *     * `wheat` - Wheat
+         *     * `sky` - Sky
+         *     * `shell` - Shell
+         *     * `lake` - Lake
+         *     * `peach` - Peach
+         *     * `mint` - Mint
+         * @enum {string}
+         */
+        TileToneEnum: "green" | "rose" | "lilac" | "lime" | "mango" | "avocado" | "lemon" | "maize" | "rice" | "wheat" | "sky" | "shell" | "lake" | "peach" | "mint";
         /** @description RFC 9457 problem details. Returned for every error response. */
         ProblemDetail: {
             /** @example about:blank */
@@ -75,6 +473,80 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    categories_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Category"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    delivery_zones_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryZone"][];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     health_retrieve: {
         parameters: {
             query?: never;
@@ -91,6 +563,220 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    meal_kits_list: {
+        parameters: {
+            query?: {
+                /** @description Page number, from 1. A page past the end is 404. */
+                page?: number;
+                /** @description Results per page (1–100). */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedMealKitList"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    meal_kits_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description URL slug. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MealKit"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    products_list: {
+        parameters: {
+            query?: {
+                /** @description Category slug, e.g. `mboga`. Unknown or hidden categories give an empty list; empty means all categories. */
+                category?: string;
+                /**
+                 * @description `featured` (default; best match first when searching), `price`, `-price`, `name`. Empty means the default.
+                 *
+                 *     * `featured` - featured
+                 *     * `price` - price
+                 *     * `-price` - -price
+                 *     * `name` - name
+                 */
+                ordering?: "featured" | "price" | "-price" | "name" | "";
+                /** @description Page number, from 1. A page past the end is 404. */
+                page?: number;
+                /** @description Results per page (1–100). */
+                page_size?: number;
+                /** @description Search English and Swahili names; small spelling differences are tolerated. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedProductSummaryList"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    products_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description URL slug. */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    store_settings_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoreSettings"];
                 };
             };
             /** @description Client error */
