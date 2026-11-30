@@ -62,7 +62,10 @@ def catalogue_data(db, monkeypatch, _keep_test_connection):
 @pytest.mark.django_db
 @schema.parametrize()
 @settings(
-    max_examples=25,
+    # Fixed seed so CI is repeatable; raise max_examples locally to explore more.
+    derandomize=True,
+    database=None,
+    max_examples=50,
     deadline=None,
     suppress_health_check=[HealthCheck.function_scoped_fixture, HealthCheck.too_slow],
 )

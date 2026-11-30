@@ -29,3 +29,5 @@ TASKS = {"default": {"BACKEND": "django.tasks.backends.immediate.ImmediateBacken
 OUTBOUND_HTTP_ALLOWED_HOSTS = ["sandbox.example-provider.test"]
 
 API_DOCS_ENABLED = False
+
+DEMO_SEED_ALLOWED = True

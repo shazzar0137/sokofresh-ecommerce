@@ -1,0 +1,213 @@
+"""Load a clearly labelled demo catalogue for development and staging.
+
+    uv run python manage.py seed_demo_catalogue
+    uv run python manage.py seed_demo_catalogue --with-store-settings
+    uv run python manage.py seed_demo_catalogue --remove
+
+Safe to run again: it creates what is missing and resets demo rows (is_demo)
+to their demo values. It never changes a row that staff created (is_demo is
+false), even if the slug matches: that row is skipped with a warning. Refused
+unless DJANGO_ALLOW_DEMO_SEED is true (default in development and tests; set
+it on a server only for staging, never for the live shop).
+"""
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+
+from apps.catalogue import demo_data
+from apps.catalogue.models import Category, MealKit, MealKitItem, Product
+from apps.delivery.models import DeliveryZone
+from apps.inventory import services
+from apps.store.models import StoreSettings
+
+
+class Command(BaseCommand):
+    help = "Create or reset the demo catalogue (sample prices, stock and zones)."
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--with-store-settings",
+            action="store_true",
+            help="Also fill store settings that are still empty with demo values.",
+        )
+        parser.add_argument(
+            "--remove",
+            action="store_true",
+            help="Remove demo kits and zones and hide demo products (real data is untouched).",
+        )
+
+    def handle(self, *args, **options):
+        if not getattr(settings, "DEMO_SEED_ALLOWED", False):
+            raise CommandError(
+                "Demo data is not allowed here. Set DJANGO_ALLOW_DEMO_SEED=true "
+                "(development or staging only)."
+            )
+        with transaction.atomic():
+            if options["remove"]:
+                self._remove()
+            else:
+                self._seed(with_store_settings=options["with_store_settings"])
+
+    # --- seeding -------------------------------------------------------------------
+
+    def _seed(self, *, with_store_settings: bool) -> None:
+        categories = self._categories()
+        products = self._products(categories)
+        self._meal_kits(products)
+        self._zones()
+        if with_store_settings:
+            self._store_settings()
+        self.stdout.write(
+            self.style.SUCCESS("Demo catalogue ready (all prices and stock are samples).")
+        )
+
+    def _categories(self) -> dict[str, Category]:
+        result, created = {}, 0
+        for order, slug, name_en, name_sw in demo_data.CATEGORIES:
+            category, was_created = Category.objects.get_or_create(
+                slug=slug, defaults={"name_en": name_en, "name_sw": name_sw, "sort_order": order}
+            )
+            created += was_created
+            result[slug] = category
+        self.stdout.write(f"Categories: {created} created, {len(result) - created} already there.")
+        return result
+
+    def _products(self, categories: dict[str, Category]) -> dict[str, Product]:
+        result, counts = {}, {"created": 0, "reset": 0, "skipped": 0}
+        for index, row in enumerate(demo_data.PRODUCTS):
+            slug, name_en, name_sw, cat, origin, unit, price, was, stock, tone = row
+            values = {
+                "name_en": name_en,
+                "name_sw": name_sw,
+                "category": categories[cat],
+                "origin_label": origin,
+                "unit_label": unit,
+                "price_kes": price,
+                "compare_at_price_kes": was,
+                "tile_tone": tone,
+                "description_en": demo_data.DEMO_NOTE,
+                "sort_order": index,
+                "is_active": True,
+            }
+            product = Product.objects.filter(slug=slug).first()
+            if product is not None and not product.is_demo:
+                counts["skipped"] += 1
+                self.stderr.write(
+                    self.style.WARNING(f"Skipped {slug}: a real product uses this slug.")
+                )
+                continue
+            if product is None:
+                product = Product.objects.create(slug=slug, is_demo=True, **values)
+                counts["created"] += 1
+            else:
+                for field, value in values.items():
+                    setattr(product, field, value)
+                product.save()
+                counts["reset"] += 1
+            services.set_stock(product, stock, note="Demo seed (sample stock)")
+            result[slug] = product
+        self.stdout.write(
+            "Products: {created} created, {reset} reset, {skipped} skipped.".format(**counts)
+        )
+        return result
+
+    def _meal_kits(self, products: dict[str, Product]) -> None:
+        done = 0
+        for index, (slug, name_en, name_sw, price, tone, items) in enumerate(demo_data.MEAL_KITS):
+            kit = MealKit.objects.filter(slug=slug).first()
+            if kit is not None and not kit.is_demo:
+                self.stderr.write(
+                    self.style.WARNING(f"Skipped kit {slug}: a real kit uses this slug.")
+                )
+                continue
+            if any(product_slug not in products for product_slug, _ in items):
+                self.stderr.write(self.style.WARNING(f"Skipped kit {slug}: a product is missing."))
+                continue
+            values = {
+                "name_en": name_en,
+                "name_sw": name_sw,
+                "price_kes": price,
+                "tile_tone": tone,
+                "description_en": demo_data.DEMO_NOTE.replace("product", "meal kit"),
+                "sort_order": index,
+                "is_active": True,
+            }
+            if kit is None:
+                kit = MealKit.objects.create(slug=slug, is_demo=True, **values)
+            else:
+                MealKit.objects.filter(pk=kit.pk).update(**values)
+                kit.items.all().delete()
+            MealKitItem.objects.bulk_create(
+                MealKitItem(meal_kit=kit, product=products[p], quantity=q, sort_order=i)
+                for i, (p, q) in enumerate(items)
+            )
+            done += 1
+        self.stdout.write(f"Meal kits: {done} ready.")
+
+    def _zones(self) -> None:
+        done = 0
+        for index, (slug, name, county, coverage, mode, fee, eta_min, eta_max) in enumerate(
+            demo_data.ZONES
+        ):
+            zone = DeliveryZone.objects.filter(slug=slug).first()
+            if zone is not None and not zone.is_demo:
+                self.stderr.write(
+                    self.style.WARNING(f"Skipped zone {slug}: a real zone uses this slug.")
+                )
+                continue
+            values = {
+                "name": name,
+                "county": county,
+                "coverage_description": coverage,
+                "mode": mode,
+                "fee_kes": fee,
+                "free_delivery_threshold_kes": None,
+                "eta_min_minutes": eta_min,
+                "eta_max_minutes": eta_max,
+                "sort_order": index,
+                "is_active": True,
+            }
+            if zone is None:
+                DeliveryZone.objects.create(slug=slug, is_demo=True, **values)
+            else:
+                DeliveryZone.objects.filter(pk=zone.pk).update(**values)
+            done += 1
+        self.stdout.write(f"Delivery zones: {done} ready (sample fees).")
+
+    def _store_settings(self) -> None:
+        row = StoreSettings.load()
+        changed = []
+        if row.free_delivery_threshold_kes is None:
+            row.free_delivery_threshold_kes = demo_data.STORE_SETTINGS[
+                "free_delivery_threshold_kes"
+            ]
+            changed.append("free_delivery_threshold_kes")
+        if row.low_stock_threshold == 0:
+            row.low_stock_threshold = demo_data.STORE_SETTINGS["low_stock_threshold"]
+            changed.append("low_stock_threshold")
+        if not row.announcement_text:
+            row.announcement_text = demo_data.STORE_SETTINGS["announcement_text"]
+            row.announcement_is_active = True
+            changed += ["announcement_text", "announcement_is_active"]
+        if changed:
+            row.save(update_fields=[*changed, "updated_at"])
+        self.stdout.write(
+            f"Store settings: filled {', '.join(changed) or 'nothing (already set)'}."
+        )
+
+    # --- removal -------------------------------------------------------------------
+
+    def _remove(self) -> None:
+        kits = MealKit.objects.filter(is_demo=True)
+        kit_count = kits.count()
+        MealKitItem.objects.filter(meal_kit__in=kits).delete()
+        kits.delete()
+        zones = DeliveryZone.objects.filter(is_demo=True).delete()[0]
+        # Products keep their stock history (append-only), so they are hidden, not deleted.
+        hidden = Product.objects.filter(is_demo=True, is_active=True).update(is_active=False)
+        self.stdout.write(
+            self.style.SUCCESS(
+                f"Removed {kit_count} demo kits and {zones} demo zones; hid {hidden} demo products."
+            )
+        )

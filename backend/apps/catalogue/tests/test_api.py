@@ -217,6 +217,7 @@ def test_filter_by_category(api):
         {"category": "mboga-"},
         {"category": "x" * 81},
         {"q": "x" * 101},
+        {"q": "kale\x00"},
         {"ordering": "price; DROP TABLE"},
         {"ordering": "id"},
     ],
@@ -238,6 +239,7 @@ def test_invalid_query_parameters_are_422(api, params):
         ("sukma", ["sukuma"]),  # small spelling difference
         ("tomatos", ["tomatoes"]),
         ("unga", ["maize-flour", "wheat-flour"]),
+        ("chapo", ["wheat-flour"]),  # "Unga wa chapati"
         ("  sukuma  ", ["sukuma"]),
         ("zzzzqqq", []),
         ("100%", []),  # LIKE wildcards are escaped
@@ -251,6 +253,12 @@ def test_search_english_and_swahili(api, query, expected):
     ProductFactory(slug="wheat-flour", name_en="Wheat flour 2kg", name_sw="Unga wa chapati")
     slugs = sorted(p["slug"] for p in _get(api, "/products", q=query)[1]["results"])
     assert slugs == sorted(expected)
+
+
+@pytest.mark.parametrize(("query", "unwanted"), [("nyanya", "tea"), ("mayai", "tea")])
+def test_search_does_not_match_look_alike_words(api, query, unwanted):
+    ProductFactory(slug="tea", name_en="Kenya tea 250g", name_sw="Majani ya chai")
+    assert unwanted not in [p["slug"] for p in _get(api, "/products", q=query)[1]["results"]]
 
 
 def test_empty_category_and_ordering_mean_the_defaults(api):

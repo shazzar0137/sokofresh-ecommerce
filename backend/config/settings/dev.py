@@ -47,3 +47,5 @@ SECURE_CSP = {
     "style-src": [CSP.SELF, _SWAGGER_CDN],
     "img-src": [CSP.SELF, "data:", _SWAGGER_CDN],
 }
+
+DEMO_SEED_ALLOWED = env.bool("DJANGO_ALLOW_DEMO_SEED", default=True)

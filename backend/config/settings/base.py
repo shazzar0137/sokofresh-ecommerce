@@ -316,6 +316,11 @@ DATA_UPLOAD_MAX_MEMORY_SIZE = 2_621_440
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Demo catalogue command (seed_demo_catalogue). Off unless DJANGO_ALLOW_DEMO_SEED
+# is true: on by default in development and tests; on a server only for staging.
+# The command never changes rows that staff created.
+DEMO_SEED_ALLOWED = env.bool("DJANGO_ALLOW_DEMO_SEED", default=False)
+
 # --- Audit log (django-auditlog) ---------------------------------------------------
 
 # Changes are stored as JSON. The client IP is not stored: it would be personal

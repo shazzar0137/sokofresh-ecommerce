@@ -231,8 +231,12 @@ paths:
       - in: query
         name: q
         schema:
-          type: string
-          maxLength: 100
+          oneOf:
+          - type: string
+            maxLength: 100
+            pattern: ^[^\u0000]*$
+          - type: string
+            maxLength: 0
         description: Search English and Swahili names; small spelling differences
           are tolerated.
       tags:

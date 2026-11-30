@@ -11,8 +11,11 @@ from django.db.models.functions import Greatest
 
 from .models import Category, MealKit, MealKitItem, Product, ProductImage
 
-# Word similarity at or above this counts as a match ("sukma" finds "Sukuma wiki").
-SEARCH_SIMILARITY = 0.3
+# Word similarity at or above this counts as a match. 0.4 keeps small typos
+# ("sukma" -> Sukuma wiki 0.5, "avocdo" -> avocados 0.57) and drops look-alikes
+# ("nyanya" -> "Kenya tea" 0.33, "mayai" -> "Majani ya chai" 0.33), measured on
+# the design's product names with pg_trgm.
+SEARCH_SIMILARITY = 0.4
 
 ORDERINGS = {
     "featured": ("category__sort_order", "sort_order", "name_en", "id"),

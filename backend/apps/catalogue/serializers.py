@@ -52,7 +52,9 @@ class ProductQuerySerializer(serializers.Serializer):
             "empty means all categories."
         ),
     )
-    q = serializers.CharField(
+    q = serializers.RegexField(
+        # Any text except the NUL character (PostgreSQL cannot search for it).
+        r"^[^\x00]*$",
         max_length=100,
         required=False,
         allow_blank=True,
