@@ -1,6 +1,6 @@
 # 01 Current State
 
-_Last verified: 2026-11-30 (branch `feature/phase-4-catalogue-slice` pushed; Backend CI, Frontend CI and Secret scan green on each commit; `main` = `c0a2047`)_
+_Last verified: 2026-12-01 (Phase 4 frontend on `feature/phase-4-catalogue-slice`, PR #5 (draft, not merged); Frontend CI, Backend CI, Real-stack CI and Secret scan green on `1dc09d3`; `main` has the Phase 4 backend (PR #4))_
 
 ## Verified on disk
 
@@ -32,10 +32,10 @@ _Last verified: 2026-11-30 (branch `feature/phase-4-catalogue-slice` pushed; Bac
 | Backend CI | `.github/workflows/backend-ci.yml` and `secret-scan.yml`: passed on GitHub 2026-11-27 |
 | Docs | backend README, developer guide, API, database, security docs; ADR-0014; `PHASE_3_BACKEND_COMPLETION_REPORT.md` |
 | Frontend app | `frontend/`: Next.js 16.4.6 (App Router, `cacheComponents`), React 19.3.1, TypeScript 5.9.3, Tailwind 4.3.3, radix-ui, TanStack Query 5, openapi-fetch 0.17 + generated `src/api/schema.d.ts`, React Hook Form + Zod 4, MSW 3 (dev only); npm, Node 24; `src/pages/` and `src/routes/` removed (KI-003 resolved) |
-| Frontend routes | `/`, `/shop`, `/basket` (placeholders: no catalogue or basket yet), `/design-system` (preview; 404 in production), 404, error boundaries |
-| Frontend tests | **360** Vitest (unit, component, integration with MSW, jsdom axe) + **53** Playwright (production build: navigation, headers, rewrites via stub backend, axe incl. contrast, 6 viewport widths) **all passing** 2026-11-27; coverage ≈99% lines with enforced thresholds; production-build check passes (initial JS 145 KB gzip); `npm audit` 0 vulnerabilities |
+| Frontend routes | `/` (home: hero with delivery area, trust strip, meal kits, categories and products, reasons, placeholder testimonial in development only), `/shop` (search, category, sort, pagination in the address), `/meal-kits`, `/search` → `/shop` redirect, `/basket` (placeholder: ordering opens in Phase 5), `/design-system` (404 in production), 404, error boundaries. All catalogue data from the real API (server-rendered, 30 s shared cache); no product detail page yet |
+| Frontend tests | **570** Vitest (unit, component, integration with MSW incl. Server Components, runtime contract validation of mocks, jsdom axe; coverage 97.2% / 93.6% branches) + Playwright **244 passed over two runs** (catalogue, accessibility, responsive incl. 200% text and CLS, visual baselines, rewrites, production build) + opt-in real-backend spec (passed locally against seeded Django). Production check 167.7 KB / 170 KB |
 | CI | Backend CI, Frontend CI, Secret scan and **Real-stack CI** (real Django with production settings behind `next start`, `tests/end-to-end/real-stack-smoke.sh`) all green on `main` at `809964b`; no path filters on pull requests |
-| Frontend review | `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md` |
+| Frontend review | Phase 3: `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md`; Phase 4: `PHASE_4_FRONTEND_REVIEW.md` (6 reviews + re-review, no Critical/High open) and `PHASE_4_FRONTEND_COMPLETION_REPORT.md` |
 
 ## Phase 4 backend on `feature/phase-4-catalogue-slice` (not merged; report: `backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md`)
 
@@ -53,7 +53,7 @@ _Last verified: 2026-11-30 (branch `feature/phase-4-catalogue-slice` pushed; Bac
 
 ## Not implemented (nothing below exists)
 
-- Frontend storefront features: catalogue screens (Phase 4 frontend, not started), meal kits, basket, sign-in, checkout, delivery-area picker, tracking, rider screens.
+- Frontend storefront features still to build: product detail page, basket (Phase 5; Add buttons say ordering opens soon), sign-in, checkout and address picker (Maps), tracking, rider screens.
 - Basket, orders, payments, delivery slots/quote and riders (Phase 5 onward); farm profile endpoint `/sources/{slug}`.
 - Production static/media serving (KI-013, KI-023).
 - Real SMS provider, account creation at checkout, staff MFA (Phase 5).

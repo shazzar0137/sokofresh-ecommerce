@@ -155,10 +155,15 @@ export function SearchBox({ className, defaultValue }: { className?: string; def
         </Suspense>
       ) : null}
       <p id={statusId} role="status" className="sr-only">
-        {expanded ? `${suggestions.length} ${suggestions.length === 1 ? "suggestion" : "suggestions"}, use the arrow keys to choose` : ""}
+        {expanded
+          ? `${suggestions.length} ${suggestions.length === 1 ? "suggestion" : "suggestions"}, use the arrow keys to choose`
+          : open && noMatches
+            ? "No product names match. Press Enter to search anyway."
+            : ""}
       </p>
+      {/* Visual copy; screen readers get the same words from the status region above. */}
       {open && noMatches ? (
-        <p className="absolute top-full right-0 left-0 z-30 mt-2 rounded-card border-2 border-border-strong bg-card px-4 py-3 text-small text-ink-muted shadow-card">
+        <p aria-hidden="true" className="absolute top-full right-0 left-0 z-30 mt-2 rounded-card border-2 border-border-strong bg-card px-4 py-3 text-small text-ink-muted shadow-card">
           No product names match. Press Enter to search anyway.
         </p>
       ) : null}

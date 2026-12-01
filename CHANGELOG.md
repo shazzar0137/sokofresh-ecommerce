@@ -2,6 +2,21 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 4 frontend] - 2026-12-01 (branch `feature/phase-4-catalogue-slice`, PR #5, not merged)
+
+### Added
+- Customer storefront against the real API: header (store-settings messages, delivery-area picker from the zones API, search with suggestions keeping `?q=`), home page in design order, `/shop` with URL state (search, category, sort, page), `/meal-kits`, `/search` redirect, demo-data notice, footer from store settings.
+- Catalogue data layer: 30-second shared server cache (F-9), catalogue mapper that drops misleading data, image origin allow-list (`MEDIA_ORIGINS`).
+- Tests: 570 Vitest (incl. runtime contract validation of mock responses), Playwright catalogue/accessibility/responsive/visual specs (244 passing over two runs), opt-in real-backend spec; Real-stack CI seeds and checks the catalogue.
+- Docs: `frontend/documentation/accessibility/ACCESSIBILITY.md`, Phase 4 review and completion reports.
+
+### Changed
+- Add controls never claim success until the Phase 5 basket exists (one shared notice); basket page says ordering opens soon.
+- Bricolage heading font fixed at weight 800 (41 → 22 KB). `js-yaml` pinned as a direct dev dependency (version already in the lockfile).
+
+### Fixed
+- `npm run dev` could not compile MSW for server rendering.
+
 ## [Phase 3 integration review] - 2026-11-27 (branch `fix/phase-3-integration-review`, PR #2, not merged)
 
 ### Fixed

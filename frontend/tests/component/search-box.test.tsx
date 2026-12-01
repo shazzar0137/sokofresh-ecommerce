@@ -157,7 +157,8 @@ describe("SearchBox (FE-06)", () => {
     const user = userEvent.setup();
     renderWithQuery(<SearchBox />);
     await user.type(screen.getByRole("combobox"), "zzqq");
-    expect(await screen.findByText("No product names match. Press Enter to search anyway.")).toBeInTheDocument();
+    // Announced through the status region (the visible box is hidden from screen readers).
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("No product names match. Press Enter to search anyway."));
     await user.keyboard("{Enter}");
     expect(navigation.push).toHaveBeenCalledWith("/shop?q=zzqq");
   });

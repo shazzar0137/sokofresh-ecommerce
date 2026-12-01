@@ -36,6 +36,9 @@ export default defineConfig({
   // Baselines differ by machine (font rasterisation), so CI and local runs keep their own:
   // …-linux-ci.png (made on the GitHub runner, uploaded as the "visual-baselines-ci"
   // artifact the first time) and …-linux-local.png (made in a developer environment).
+  // CI never writes screenshots during the test run (Playwright's default would write
+  // missing ones and pass); only the explicit generate step does (re-review of KI-016).
+  updateSnapshots: process.env.CI ? "none" : "missing",
   snapshotPathTemplate: `{testDir}/__screenshots__/{testFileName}/{arg}-{projectName}-{platform}-${process.env.CI ? "ci" : "local"}{ext}`,
   expect: {
     // Small rendering differences between machines (anti-aliasing) are tolerated;

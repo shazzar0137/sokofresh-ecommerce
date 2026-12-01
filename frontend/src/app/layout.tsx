@@ -38,7 +38,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <Providers>
           <MockDataBanner />
           <SiteHeaderWithData />
-          <main id="main-content" tabIndex={-1} className="flex flex-1 flex-col outline-none">
+          {/* At least a screen tall, so the footer starts below the fold and sections streaming in
+              do not push visible content (layout shift, re-review of PERF-2). */}
+          <main id="main-content" tabIndex={-1} className="flex min-h-dvh flex-1 flex-col outline-none">
             {children}
           </main>
           <SiteFooterWithData />

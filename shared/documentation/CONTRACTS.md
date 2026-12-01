@@ -80,3 +80,13 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 | F-18 | **Agreed.** The zone's value is shown as is ("Delivery KES 150, free over KES 1,500") | `features/delivery/delivery-messages.ts` |
 | F-19 | **Agreed.** An item with `is_available: false` is named in the kit ("Ripe bananas is sold out") and the kit cannot be added | `components/meal-kits/meal-kit-card.tsx` |
 | F-20 | **Agreed.** 503, 429 and network failures show the shared friendly wording per section; the rest of the page keeps working (status 200) | `features/catalogue/server/load.ts` |
+
+### Frontend requests to the backend (Phase 4 reviews; proposals, not changes)
+
+| # | Request | Why |
+|---|---|---|
+| FB-1 | Declare `minimum: 1` (or 0) on `price_kes`, `compare_at_price_kes`, `separate_total_kes`, `saving_kes`, `fee_kes` in the contract, if the model already enforces it | The contract currently allows negative prices; the frontend mapper is the only guard (found by the runtime contract test, QA-4) |
+| FB-2 | A store-level demo flag (e.g. `store-settings.is_demo` or a count of demo records) | The frontend now infers demo data from delivery zones only (ARC-3, PERF-4) |
+| FB-3 | The seed's staff announcement ("Demo data: prices and stock are samples.") duplicates the frontend's demo notice | Two demo lines in the header (UX-2) |
+| FB-4 | For search suggestions, rank name matches above category matches (or a `fields=name` option) | "nya" suggests tea and fish via "Kenya" and "Nyama" (UX-6) |
+| FB-5 | A language for kit names, or `name_sw` filled when the name is Swahili | Screen readers read "Ugali na sukuma" with English pronunciation (A11Y-5) |

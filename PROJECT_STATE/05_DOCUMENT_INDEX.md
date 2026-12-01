@@ -52,9 +52,12 @@ Paths are relative to the project root. Update this index whenever a document is
 | `shared/documentation/CONTRACTS.md` | How the generated OpenAPI contract is shared; points F-1 to F-7 and the Frontend's response (F-8) |
 | `PHASE_3_FRONTEND_COMPLETION_REPORT.md` | Phase 3 frontend: files, dependencies, configuration, tokens, API readiness, tests, security, Git, remaining issues |
 | `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md` | Independent frontend review: agents, findings, corrections, re-reviews, test evidence |
-| `frontend/documentation/architecture/FRONTEND_ARCHITECTURE.md` | Frontend architecture as implemented, and Phase 3 decisions P3-F1 to P3-F8 |
-| `frontend/documentation/design-system/DESIGN_TOKENS.md` | Design tokens extracted from the PDF/Figma, with contrast ratios |
-| `frontend/documentation/components/COMPONENTS.md` | Foundation components and their props |
+| `frontend/documentation/architecture/FRONTEND_ARCHITECTURE.md` | Frontend architecture as implemented (server catalogue cache, mapper, URL state), decisions P3-F1 to P3-F8 and P4-F1 to P4-F9 |
+| `frontend/documentation/quality/PHASE_4_FRONTEND_REVIEW.md` | Phase 4 frontend: six independent reviews and the re-review, every finding with severity and action |
+| `frontend/documentation/quality/PHASE_4_FRONTEND_COMPLETION_REPORT.md` | Phase 4 frontend: pages, components, API integration, design fidelity, responsive, accessibility, tests, build, security, commits, open issues |
+| `frontend/documentation/accessibility/ACCESSIBILITY.md` | How accessibility is checked, the patterns used (combobox, dialog, announcements), known gaps |
+| `frontend/documentation/design-system/DESIGN_TOKENS.md` | Design tokens extracted from the PDF/Figma, with contrast ratios, and Phase 4 deliberate deviations |
+| `frontend/documentation/components/COMPONENTS.md` | Components and their props (foundation and Phase 4 storefront) |
 | `frontend/documentation/testing/TESTING.md` | Frontend test layers, how to run them, gaps |
 | `frontend/documentation/security/SECURITY.md` | Frontend security controls, interim CSP risk, notes for the backend |
 | `docs/FUTURE_UPDATES.md` | Register of ideas deliberately left for later (FU-n) |

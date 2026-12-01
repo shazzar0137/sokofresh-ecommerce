@@ -223,6 +223,18 @@ describe("MealKitResults", () => {
     render(await MealKitResults({ searchParams: sp() }));
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Ugali na sukuma", "Fruit bowl"]);
   });
+  it("a page whose kits were all dropped keeps its page links (ARC-5)", async () => {
+    const { mealKits } = await import("@/mocks/fixtures/catalogue");
+    server.use(
+      http.get(`${BACKEND}/api/v1/meal-kits`, () =>
+        HttpResponse.json({ count: 20, next: null, previous: "/api/v1/meal-kits?page=1", results: [{ ...mealKits[0]!, price_kes: 0 }] }),
+      ),
+    );
+    render(await MealKitResults({ searchParams: sp({ page: "2" }) }));
+    expect(screen.getByText("The meal kits on this page can’t be shown right now.")).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Pages" })).getByRole("link", { name: "Previous page" })).toHaveAttribute("href", "/meal-kits");
+  });
+
   it("past the end: first-page link", async () => {
     render(await MealKitResults({ searchParams: sp({ page: "4" }) }));
     expect(screen.getByRole("link", { name: "Go to the first page" })).toHaveAttribute("href", "/meal-kits");

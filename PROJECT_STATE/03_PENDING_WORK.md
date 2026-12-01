@@ -1,6 +1,6 @@
 # 03 Pending Work
 
-_Updated 2026-11-30. Phase 4 backend done on `feature/phase-4-catalogue-slice` (PR open, awaiting the owner). Phase 4 frontend not started._
+_Updated 2026-12-01. Phase 4 backend merged (PR #4). Phase 4 frontend done and reviewed on `feature/phase-4-catalogue-slice` (PR #5, draft, awaiting the owner)._
 
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).
@@ -45,7 +45,7 @@ _Updated 2026-11-30. Phase 4 backend done on `feature/phase-4-catalogue-slice` (
 - [x] openapi-typescript generation + drift check; contract points F-1 to F-7 answered, F-8 raised (2026-11-27).
 - [x] Backend CI workflow with PostgreSQL service, pip-audit and gitleaks (passed on GitHub 2026-11-27).
 - [x] Frontend CI workflow (passed on GitHub 2026-11-27).
-- [ ] Phase 4 frontend: catalogue mapper (generated types → card props; drop bad prices), search box keeps `q` (UX-5), add-to-basket names the product (A11Y-3), visual-regression baselines in CI (KI-016), MSW response validation (QA-15), Bricolage single-weight font (PERF-5).
+- [x] (2026-12-01) Phase 4 frontend: catalogue mapper (generated types → card props; drop bad prices), search box keeps `q` (UX-5), add-to-basket names the product (A11Y-3), visual-regression baselines in CI (KI-016), MSW response validation (QA-15), Bricolage single-weight font (PERF-5).
 - [x] Shared phone-number test list `shared/test-fixtures/phone-numbers.json` (used by backend and frontend tests; extended with the mobile-range boundaries, API-4, 2026-11-27).
 - [x] Real-stack CI: real Django (production settings) behind `next start` (PR #2).
 - [ ] Phase 5: frontend parsing of allauth error and 401-flow responses (API-3) before the sign-in screens.
@@ -55,7 +55,10 @@ _Updated 2026-11-30. Phase 4 backend done on `feature/phase-4-catalogue-slice` (
 
 ## Phase 4: Catalogue slice
 - [x] Backend: D-055; catalogue, inventory, store settings, zones; admin + audit log; 7 public read endpoints; contract v0.2.0; demo seed; Schemathesis; 6 reviews + re-review (2026-11-30, branch).
-- [ ] Frontend: header, home, shop, search, meal kits, zone list picker against the real API (CONTRACTS.md F-9..F-20); cache server fetches 30 s; acceptance at 360/768/1280 px, axe clean.
+- [x] Frontend: header, home, shop, search, meal kits, zone list picker against the real API (CONTRACTS.md F-9..F-20); cache server fetches 30 s; acceptance at 360/768/1280 px, axe clean (2026-12-01, PR #5; `frontend/documentation/quality/PHASE_4_FRONTEND_COMPLETION_REPORT.md`).
+- [ ] **Owner:** review and merge PR #5; commit the CI visual baselines from the `visual-baselines-ci` artifact (KI-016).
+- [ ] Backend: answer FB-1 to FB-5 (CONTRACTS.md): price minimums in the contract, store-level demo flag, seed announcement duplicate, suggestion ranking, kit-name language.
+- [ ] Frontend follow-ups (Low, reviews): header links to Shop / Meal kits and account entry (UX-7, D-13); product detail page (FE-07); image load failure fallback; WebKit project.
 - [ ] Backend later: `/sources/{slug}` farm profile (priority S).
 
 ## Later phases

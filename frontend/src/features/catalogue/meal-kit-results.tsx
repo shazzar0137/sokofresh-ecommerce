@@ -46,7 +46,7 @@ export async function MealKitResults({ searchParams }: { searchParams: Promise<R
     );
   }
   const kits = mapMealKits(result.data.results, serverMapOptions());
-  if (kits.length === 0) {
+  if (result.data.count === 0) {
     return (
       <EmptyState
         title="No meal kits today"
@@ -62,7 +62,12 @@ export async function MealKitResults({ searchParams }: { searchParams: Promise<R
   const totalPages = Math.max(1, Math.ceil(result.data.count / MEAL_KIT_PAGE_SIZE));
   return (
     <div className="flex flex-col gap-6">
-      <MealKitGrid kits={kits} label="Meal kits" headingLevel={2} />
+      {kits.length > 0 ? (
+        <MealKitGrid kits={kits} label="Meal kits" headingLevel={2} />
+      ) : (
+        // Every kit on this page had invalid data and was left out: say so, keep the page links (ARC-5).
+        <p className="rounded-card bg-tint p-6 text-sub text-ink-muted">The meal kits on this page can’t be shown right now.</p>
+      )}
       <Pagination page={page} totalPages={totalPages} hrefFor={pageHref} />
     </div>
   );
