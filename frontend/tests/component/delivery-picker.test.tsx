@@ -40,7 +40,7 @@ describe("DeliveryAreaPicker (FE-30, A-8, A-12)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Where should we deliver?" });
     expect(within(dialog).getByRole("region", { name: "Nairobi County" })).toBeInTheDocument();
     const kilimani = within(dialog).getByRole("button", { name: /Kilimani/ });
-    expect(kilimani).toHaveTextContent(/Usually arrives 45–75 minutes.*Delivery KES.150, free over KES.1,500/);
+    expect(kilimani).toHaveTextContent(/Usually arrives 45–75 minutes.*Delivery KES.150, free from KES.1,500/);
     expect(within(dialog).getByRole("button", { name: /Ruaka/ })).toHaveTextContent("Delivered in time slots");
     expect(within(dialog).getByRole("button", { name: /Kitengela/ })).toHaveTextContent("Free delivery");
     expect(within(dialog).getByText(/My area isn’t listed/)).toBeInTheDocument();

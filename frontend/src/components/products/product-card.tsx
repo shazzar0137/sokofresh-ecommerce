@@ -38,6 +38,8 @@ export interface ProductCardProps {
   media: ReactNode;
   /** Usually the add-to-basket control. */
   action?: ReactNode;
+  /** The backend marks seed records `is_demo` (CONTRACTS.md F-15): their price and stock are samples. */
+  isDemo?: boolean;
   headingLevel?: 2 | 3;
   className?: string;
 }
@@ -58,6 +60,7 @@ export function ProductCard({
   action,
   headingLevel = 3,
   className,
+  isDemo = false,
 }: ProductCardProps) {
   const H = headingLevel === 2 ? "h2" : "h3";
   const headingId = useId();
@@ -85,6 +88,9 @@ export function ProductCard({
           <p className="text-caption text-ink-muted">Per {unit}</p>
         ) : null}
         <StockNote stock={stock} />
+        {/* On the card itself, so sample prices are never shown as real, whatever the header's
+            notice decides from the delivery zones (integration review ARC-3 / API-1). */}
+        {isDemo ? <p className="text-caption font-semibold text-ink-muted">Sample price (demo data)</p> : null}
         {/* Phones: price, then a full-width button, the same on every card (review UX-4; a long price
             can never push the button out, Phase 3 UX-7). From 640 px: side by side as in the design. */}
         <div className="mt-auto flex flex-col items-stretch gap-2 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">

@@ -12,7 +12,16 @@ from django.core.exceptions import ImproperlyConfigured
 from django.utils.module_loading import import_string
 
 from .base import *  # noqa: F403
-from .base import ADMIN_URL, DEMO_SEED_ALLOWED, PHONE_HASH_KEY, SECRET_KEY, SMS_BACKEND, env
+from .base import (
+    ADMIN_URL,
+    DEMO_SEED_ALLOWED,
+    MEDIA_URL,
+    PHONE_HASH_KEY,
+    SECRET_KEY,
+    SMS_BACKEND,
+    STOREFRONT_SERVER_KEY,
+    env,
+)
 
 DEBUG = False
 
@@ -90,14 +99,39 @@ if (
 # D-055: the phone-hash key must be its own long secret, so rotating
 # DJANGO_SECRET_KEY (e.g. after a leak) does not change stored hashes, and one
 # leaked secret does not expose both (reviews DB-3, SEC-5, ARC-10).
+_INSECURE_PREFIXES = ("dev-only", "test-only", "django-insecure")
 if (
     not env("DJANGO_PHONE_HASH_KEY", default="")
-    or PHONE_HASH_KEY == SECRET_KEY
+    or PHONE_HASH_KEY.strip() == SECRET_KEY.strip()
     or len(PHONE_HASH_KEY) < 50
     or len(set(PHONE_HASH_KEY)) < 5
+    or PHONE_HASH_KEY.strip().lower().startswith(_INSECURE_PREFIXES)  # integration review BSEC-7
 ):
     raise ImproperlyConfigured(
         "DJANGO_PHONE_HASH_KEY must be set to its own long, random value (not the secret key)."
+    )
+
+# D-061: the storefront server's key gives its calls their own rate limit, so
+# it must be a real secret of its own (it is also set in the storefront's
+# environment as STOREFRONT_SERVER_KEY, never in the browser).
+if (
+    len(STOREFRONT_SERVER_KEY) < 32
+    or len(set(STOREFRONT_SERVER_KEY)) < 5
+    or STOREFRONT_SERVER_KEY.strip() in (SECRET_KEY.strip(), PHONE_HASH_KEY.strip())
+    or STOREFRONT_SERVER_KEY.strip().lower().startswith(_INSECURE_PREFIXES)
+):
+    raise ImproperlyConfigured(
+        "DJANGO_STOREFRONT_SERVER_KEY must be set to its own random value of 32+ characters "
+        "(the same value as the storefront's STOREFRONT_SERVER_KEY)."
+    )
+
+# Image URLs in API responses are built from MEDIA_URL. Production Django does
+# not serve /media/, so a relative MEDIA_URL gives visitors broken links that
+# also reveal the internal backend host (reviews BSEC-6, INT-4, ARC-7, KI-023).
+if not MEDIA_URL.startswith("https://") or not MEDIA_URL.endswith("/"):
+    raise ImproperlyConfigured(
+        "DJANGO_MEDIA_URL must be the public https address of the media files, ending in '/', "
+        "for example 'https://media.sokofresh.co.ke/'."
     )
 
 # The demo catalogue command must never run against the live shop (review SEC-6).

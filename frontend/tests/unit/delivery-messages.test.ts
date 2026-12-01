@@ -32,9 +32,10 @@ describe("deliveryEstimate (A-12: no single-number promise)", () => {
 
 describe("deliveryFee", () => {
   it.each([
-    [kilimani, "Delivery KES 150, free over KES 1,500"],
-    [ruaka, "Delivery KES 250"],
+    [kilimani, "Delivery KES 150, free from KES 1,500"],
+    [ruaka, "Delivery KES 250, free from KES 1,500"],
     [kitengela, "Free delivery"],
+    [{ ...ruaka!, freeDeliveryThreshold: null }, "Delivery KES 250"],
   ])("%#", (zone, expected) => {
     expect(plain(deliveryFee(zone!))).toBe(expected);
   });
@@ -53,13 +54,25 @@ describe("zoneMatches", () => {
   });
 });
 
-describe("announcementsFor (A-5: from settings only)", () => {
+describe("announcementsFor (A-5: from settings; ARC-2: only a threshold every paid zone uses)", () => {
   const info = mapStoreSettings(storeSettings);
+  const zones = mapZones(deliveryZones);
   it("shows the threshold and pay-on-delivery", () => {
-    expect(announcementsFor(info).map(plain)).toEqual(["Free delivery over KES 1,500", "Pay on delivery with M-Pesa"]);
+    expect(announcementsFor(info, zones).map(plain)).toEqual(["Free delivery from KES 1,500", "Pay on delivery with M-Pesa"]);
   });
   it("follows the payment switch", () => {
-    expect(announcementsFor({ ...info, allowPayOnDelivery: false }).map(plain)).toEqual(["Free delivery over KES 1,500", "Pay with M-Pesa"]);
-    expect(announcementsFor({ ...info, allowPayOnDelivery: false, allowPayNow: false, freeDeliveryThreshold: null })).toEqual([]);
+    expect(announcementsFor({ ...info, allowPayOnDelivery: false }, zones).map(plain)).toEqual(["Free delivery from KES 1,500", "Pay with M-Pesa"]);
+    expect(announcementsFor({ ...info, allowPayOnDelivery: false, allowPayNow: false, freeDeliveryThreshold: null }, zones)).toEqual([]);
+  });
+  it("does not promise the store threshold when a paid zone has its own", () => {
+    const own = zones.map((zone) => (zone.slug === "ruaka" ? { ...zone, freeDeliveryThreshold: 5000 } : zone));
+    expect(announcementsFor(info, own).map(plain)).toEqual(["Pay on delivery with M-Pesa"]);
+    const none = zones.map((zone) => (zone.slug === "ruaka" ? { ...zone, freeDeliveryThreshold: null } : zone));
+    expect(announcementsFor(info, none).map(plain)).toEqual(["Pay on delivery with M-Pesa"]);
+  });
+  it("ignores always-free zones and promises nothing without the zone list", () => {
+    const withFree = zones.map((zone) => (zone.fee === 0 ? { ...zone, freeDeliveryThreshold: null } : zone));
+    expect(announcementsFor(info, withFree).map(plain)[0]).toBe("Free delivery from KES 1,500");
+    expect(announcementsFor(info, null).map(plain)).toEqual(["Pay on delivery with M-Pesa"]);
   });
 });

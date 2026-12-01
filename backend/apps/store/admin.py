@@ -82,7 +82,13 @@ class LogEntryAdmin(_AuditlogLogEntryAdmin):
 
     If an audited model is added later (orders, payments), Staff see its history
     only if they may view that model.
+
+    Search: django-auditlog searches ``actor__first_name`` / ``last_name``, which
+    the SokoFresh user model does not have, so every search gave HTTP 500
+    (integration review BSEC-5). Search the fields that exist instead.
     """
+
+    search_fields = ["object_repr", "changes_text", "actor__full_name", "actor__phone"]
 
     def get_queryset(self, request):
         queryset = super().get_queryset(request)

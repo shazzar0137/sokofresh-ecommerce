@@ -5,9 +5,10 @@ import type { ZoneModel } from "@/features/catalogue/mappers";
  * seed command): their prices, stock and fees are samples (CONTRACTS.md F-15).
  *
  * Decided from the delivery zones the header already loads, so no page makes
- * extra catalogue calls for it (reviews ARC-3, PERF-4); the seed marks zones,
- * products and kits alike. A store-level demo flag from the backend would be
- * more exact (requested in CONTRACTS.md). Kept to one line on phones so it
+ * extra catalogue calls for it (reviews ARC-3, PERF-4). Because staff can
+ * replace the demo zones while demo products remain, each demo product and
+ * kit card also says "Sample price" itself (integration review ARC-3 / API-1).
+ * A store-level demo flag from the backend would be more exact (FB-2). Kept to one line on phones so it
  * moves the page as little as possible when it streams in (PERF-2).
  */
 export function DemoDataNotice({ show }: { show: boolean }) {

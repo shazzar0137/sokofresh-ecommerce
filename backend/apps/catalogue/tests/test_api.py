@@ -251,6 +251,10 @@ def test_invalid_query_parameters_are_422(api, params):
         ("fish", ["tilapia"]),  # category "Meat and fish"
         ("rice", ["rice"]),  # not "Ripe bananas" (similarity 0.40)
         ("nyama", ["tilapia", "tomatoes"]),  # category match, plus typo look-alike "Nyanya"
+        # Short Swahili parts (under 4 letters, so no typo matching): only the
+        # Swahili-name arm finds them (integration review QA-6).
+        ("ndi", ["bananas"]),  # "Ndizi"
+        ("mch", ["rice"]),  # "Mchele"
     ],
 )
 def test_search_english_and_swahili(api, query, expected):

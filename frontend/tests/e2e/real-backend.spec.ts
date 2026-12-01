@@ -15,11 +15,31 @@ test("home page shows the real catalogue, kits, zones and the demo-data notice",
   await expect(page.getByRole("list", { name: "Meal kits" }).getByRole("article").first()).toBeVisible();
   // Seeded records are demo records (F-15).
   await expect(page.locator("[data-demo-banner]")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Store announcements" })).toContainText(/Free delivery over KES/);
+  await expect(page.getByRole("list", { name: "Store announcements" })).toContainText(/Free delivery from KES/);
   // Every price shown is a whole KES amount (and there are prices to check).
   const prices = await page.getByRole("list", { name: "Featured products" }).locator("text=/^KES\\s\\d/").allTextContents();
   expect(prices.length).toBe(await products.count());
   for (const text of prices) expect(text.replace(/\u00a0/g, " ")).toMatch(/^KES \d{1,3}(,\d{3})*$/);
+});
+
+test("the shop shows each product at exactly the price and stock the API gives (integration review QA-3)", async ({ page, request }) => {
+  const api = await request.get("/api/v1/products?ordering=price&page_size=24");
+  expect(api.ok()).toBe(true);
+  const body = (await api.json()) as {
+    results: { name_en: string; price_kes: number; stock: { status: string; quantity_left: number | null } }[];
+  };
+  expect(body.results.length).toBeGreaterThan(0);
+  await page.goto("/shop?ordering=price");
+  const list = page.getByRole("list", { name: "Products" });
+  await expect(list.getByRole("article").first()).toBeVisible();
+  expect(await list.getByRole("article").count()).toBe(body.results.length);
+  for (const product of body.results) {
+    const card = list.getByRole("article", { name: product.name_en, exact: true });
+    const text = (await card.innerText()).replace(/\u00a0/g, " ");
+    expect(text, product.name_en).toContain(`KES ${product.price_kes.toLocaleString("en-US")}`);
+    if (product.stock.status === "out_of_stock") expect(text, product.name_en).toContain("Sold out");
+    if (product.stock.status === "low" && product.stock.quantity_left) expect(text).toContain(`Only ${product.stock.quantity_left} left`);
+  }
 });
 
 test("typo-tolerant Swahili/English search through the real API (F-17)", async ({ page }) => {
@@ -37,7 +57,7 @@ test("category filter and sort through the real API", async ({ page }) => {
   );
   expect(prices.length).toBeGreaterThan(0);
   expect([...prices].sort((a, b) => a - b)).toEqual(prices);
-  await expect(page.getByRole("link", { name: /Matunda/ })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: /^Matunda/ })).toHaveAttribute("aria-current", "page");
 });
 
 test("suggestions call the real API through the same-origin rewrite", async ({ page }) => {

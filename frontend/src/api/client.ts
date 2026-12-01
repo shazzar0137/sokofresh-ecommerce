@@ -25,6 +25,8 @@ export interface ApiClientOptions {
   fetch?: typeof fetch;
   /** Add the CSRF header on unsafe methods (browser only). Default true. */
   csrf?: boolean;
+  /** Extra headers on every request (server-to-server calls only). */
+  headers?: Record<string, string>;
 }
 
 function withTimeout(fetchImpl: typeof fetch, timeoutMs: number): typeof fetch {
@@ -74,7 +76,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
   const client = createClient<paths>({
     baseUrl: options.baseUrl ?? "",
     credentials: "same-origin",
-    headers: { Accept: "application/json, application/problem+json" },
+    headers: { Accept: "application/json, application/problem+json", ...options.headers },
     fetch: withTimeout(fetchImpl, timeoutMs),
   });
   if (options.csrf ?? true) client.use(csrfMiddleware(fetchImpl, timeoutMs));

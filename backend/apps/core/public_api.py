@@ -2,16 +2,20 @@
 
 - No authentication: the data is the same for everyone, so these views never
   read the session cookie (no ``Vary: Cookie``, cacheable by the storefront).
-- Own rate limit ``catalogue`` (per IP, higher than ``anon``) because
-  server-rendered storefront pages share the Next.js server's IP (KI-022). It is
-  an atomic fixed-window counter in PostgreSQL: one statement per request, and
-  correct under parallel requests (DRF's cache-based throttle is not: review
-  SEC-1/PERF-3).
+- Own rate limit ``catalogue`` (per IP, higher than ``anon``). Calls from the
+  storefront's own server (Next.js server rendering) carry the shared
+  ``X-SokoFresh-Storefront-Key`` and count against a separate
+  ``catalogue_storefront`` bucket, so visitors cannot use up the limit that
+  every visitor's pages depend on (D-061, KI-022, integration review PERF-2).
+  It is an atomic fixed-window counter in PostgreSQL: one statement per
+  request, and correct under parallel requests (DRF's cache-based throttle is
+  not: review SEC-1/PERF-3).
 - ``Cache-Control: public, max-age=30`` on success: prices and stock change
   during the day (B-7), so caches keep them for 30 seconds at most. The basket
   and checkout always re-check on the server.
 """
 
+import hmac
 from datetime import timedelta
 
 from django.conf import settings
@@ -23,6 +27,15 @@ from rest_framework.throttling import BaseThrottle, SimpleRateThrottle
 from .models import RateLimitCounter
 
 CACHE_SECONDS = 30
+STOREFRONT_KEY_HEADER = "HTTP_X_SOKOFRESH_STOREFRONT_KEY"
+
+
+def is_storefront_server(request) -> bool:
+    """True when the request carries the storefront server's key (D-061)."""
+    expected = settings.STOREFRONT_SERVER_KEY
+    sent = request.META.get(STOREFRONT_KEY_HEADER, "")
+    return bool(expected) and hmac.compare_digest(sent.encode(), expected.encode())
+
 
 _INCREMENT_SQL = (
     f"INSERT INTO {RateLimitCounter._meta.db_table} (key, window_start, count) "  # noqa: S608
@@ -40,21 +53,31 @@ class AtomicRateThrottle(BaseThrottle):
     """
 
     scope = "catalogue"
+    storefront_scope = "catalogue_storefront"
 
     def __init__(self) -> None:
-        rate = settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"][self.scope]
-        # Same format as DRF ("600/min"); SimpleRateThrottle.THROTTLE_RATES is
-        # read so tests can lower the rate the same way as for DRF throttles.
-        rate = SimpleRateThrottle.THROTTLE_RATES.get(self.scope, rate)
-        self.num_requests, self.duration = SimpleRateThrottle.parse_rate(None, rate)
         self.window_end = None
 
+    @staticmethod
+    def _rate(scope: str) -> tuple[int, int]:
+        rate = settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"][scope]
+        # Same format as DRF ("600/min"); SimpleRateThrottle.THROTTLE_RATES is
+        # read so tests can lower the rate the same way as for DRF throttles.
+        rate = SimpleRateThrottle.THROTTLE_RATES.get(scope, rate)
+        return SimpleRateThrottle.parse_rate(None, rate)
+
     def allow_request(self, request, view) -> bool:
+        if is_storefront_server(request):
+            # One bucket for the storefront server, whatever IP it calls from.
+            scope, ident = self.storefront_scope, "server"
+        else:
+            scope, ident = self.scope, self.get_ident(request)
+        self.num_requests, self.duration = self._rate(scope)
         now = timezone.now()
         start = int(now.timestamp()) // self.duration * self.duration
         window_start = now.fromtimestamp(start, tz=now.tzinfo)
         self.window_end = window_start + timedelta(seconds=self.duration)
-        key = f"{self.scope}:{self.get_ident(request)}"[:200]
+        key = f"{scope}:{ident}"[:200]
         with connection.cursor() as cursor:
             cursor.execute(_INCREMENT_SQL, [key, window_start])
             (count,) = cursor.fetchone()

@@ -20,12 +20,12 @@ export default function HomePage() {
     <>
       <Hero />
       {/* Placeholders assume the usual setting (pay on delivery on), so nothing shifts in the common case (ARC-9). */}
-      <Suspense fallback={<TrustStrip payOnDelivery />}>
+      <Suspense fallback={<TrustStrip payOnDelivery={false} />}>
         <SettingsDependent part="trust" />
       </Suspense>
       <HomeMealKits />
       <HomeProducts />
-      <Suspense fallback={<WhyUs payOnDelivery />}>
+      <Suspense fallback={<WhyUs payOnDelivery={false} />}>
         <SettingsDependent part="why" />
       </Suspense>
     </>

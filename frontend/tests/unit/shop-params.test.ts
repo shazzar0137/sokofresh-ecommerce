@@ -43,7 +43,7 @@ describe("parseShopParams (address = state, F-16/F-17)", () => {
     ["../etc", null],
     ["mboga mboga", null],
     ["-bad-", null],
-    ["x".repeat(51), null],
+    ["x".repeat(81), null], // longer than the backend slug (80)
     ["<script>", null],
   ])("category %j → %j", (raw, expected) => {
     expect(parseShopParams({ category: raw }).category).toBe(expected);

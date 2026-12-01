@@ -34,6 +34,8 @@ PROD_ENV = {
     "DJANGO_TRUSTED_PROXY_COUNT": "1",
     "DJANGO_CSRF_TRUSTED_ORIGINS": "https://www.sokofresh.example",
     "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA": "true",
+    "DJANGO_STOREFRONT_SERVER_KEY": "s" * 10 + "storefront-server-key-not-real" + "t" * 10,
+    "DJANGO_MEDIA_URL": "https://media.sokofresh.example/",
 }
 
 
@@ -123,6 +125,37 @@ def test_production_settings_pass_the_deploy_checklist():
             },
             "DJANGO_PHONE_HASH_KEY must be",
         ),
+        # BSEC-7: the secret key with a space, and a dev-only value.
+        (
+            {
+                "DJANGO_PHONE_HASH_KEY": " "
+                + "x" * 20
+                + "prod-like-random-value-for-tests-only"
+                + "y" * 20
+            },
+            "DJANGO_PHONE_HASH_KEY must be",
+        ),
+        (
+            {"DJANGO_PHONE_HASH_KEY": "dev-only-insecure-key-" + "abcdef123" * 5},
+            "DJANGO_PHONE_HASH_KEY must be",
+        ),
+        # D-061: the storefront server key.
+        ({"DJANGO_STOREFRONT_SERVER_KEY": ""}, "DJANGO_STOREFRONT_SERVER_KEY must be"),
+        ({"DJANGO_STOREFRONT_SERVER_KEY": "too-short-key"}, "DJANGO_STOREFRONT_SERVER_KEY must be"),
+        ({"DJANGO_STOREFRONT_SERVER_KEY": "k" * 40}, "DJANGO_STOREFRONT_SERVER_KEY must be"),
+        (
+            {
+                "DJANGO_STOREFRONT_SERVER_KEY": "x" * 20
+                + "prod-like-random-value-for-tests-only"
+                + "y" * 20
+            },
+            "DJANGO_STOREFRONT_SERVER_KEY must be",
+        ),
+        # BSEC-6 / INT-4: image links must point at the public https media host.
+        ({"DJANGO_MEDIA_URL": ""}, "DJANGO_MEDIA_URL must be"),
+        ({"DJANGO_MEDIA_URL": "/media/"}, "DJANGO_MEDIA_URL must be"),
+        ({"DJANGO_MEDIA_URL": "http://media.sokofresh.example/"}, "DJANGO_MEDIA_URL must be"),
+        ({"DJANGO_MEDIA_URL": "https://media.sokofresh.example"}, "DJANGO_MEDIA_URL must be"),
         ({"DJANGO_ALLOW_DEMO_SEED": "true"}, "DJANGO_ALLOW_DEMO_SEED cannot be on"),
         ({"DJANGO_CSRF_TRUSTED_ORIGINS": ""}, "DJANGO_CSRF_TRUSTED_ORIGINS must list"),
         (

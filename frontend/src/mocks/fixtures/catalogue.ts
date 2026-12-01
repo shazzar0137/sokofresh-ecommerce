@@ -178,7 +178,9 @@ export const deliveryZones = [
     coverage_description: "Ruaka, Banana, Ndenderu",
     mode: "slots",
     fee_kes: 250,
-    free_delivery_threshold_kes: null,
+    // The effective threshold: the zone list returns the store default when a
+    // zone has none of its own (F-18), so a paid zone shows 1500 here.
+    free_delivery_threshold_kes: 1500,
     eta_min_minutes: null,
     eta_max_minutes: null,
     is_demo: false,

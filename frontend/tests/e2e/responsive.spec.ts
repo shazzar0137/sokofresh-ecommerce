@@ -151,3 +151,27 @@ test("360 px with 200% text (large phone font): no sideways scroll, product name
     expect(result.clipped, `${path} clipped names`).toEqual([]);
   }
 });
+
+for (const width of [768, 1024, 1280]) {
+  test(`${width}px with 200% text: prices and buttons are never cut off inside product cards (WCAG 1.4.4, integration review A11Y-1)`, async ({ page }) => {
+    test.skip(test.info().project.use.isMobile === true, "Viewport sizes are set explicitly on the desktop project");
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of ["/", "/shop"]) {
+      await page.goto(path);
+      await expect(page.getByRole("main").getByRole("article").first()).toBeVisible();
+      await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      const cut = await page.evaluate(() =>
+        [...document.querySelectorAll("main article")].flatMap((card) => {
+          const box = card.getBoundingClientRect();
+          return [...card.querySelectorAll("span, p, button, a, h2, h3")]
+            .filter((el) => {
+              const b = el.getBoundingClientRect();
+              return b.width > 0 && (b.right > box.right + 1 || b.left < box.left - 1);
+            })
+            .map((el) => `${card.querySelector("h2, h3")?.textContent}: ${el.textContent?.trim()}`);
+        }),
+      );
+      expect(cut, `${path} at ${width}px`).toEqual([]);
+    }
+  });
+}

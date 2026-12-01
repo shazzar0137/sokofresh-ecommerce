@@ -22,6 +22,14 @@ describe("CatalogueProductCard", () => {
     expect(within(card).getByText("Nyanya")).toHaveAttribute("lang", "sw");
   });
 
+  it("marks a demo product's price as a sample, and only demo products (integration review ARC-3)", () => {
+    const real = bySlug("tomatoes-1kg");
+    const { rerender } = render(<CatalogueProductCard product={{ ...real, isDemo: true }} />);
+    expect(screen.getByRole("article", { name: "Tomatoes 1kg" })).toHaveTextContent("Sample price (demo data)");
+    rerender(<CatalogueProductCard product={{ ...real, isDemo: false }} />);
+    expect(screen.queryByText(/Sample price/)).not.toBeInTheDocument();
+  });
+
   it("names the product in the Add button (A11Y-3)", () => {
     render(<CatalogueProductCard product={bySlug("sukuma-wiki")} />);
     expect(screen.getByRole("button", { name: "Add Sukuma wiki bunch to basket" })).toBeEnabled();
@@ -161,6 +169,13 @@ describe("CategoryTabs (FE-03)", () => {
 
 describe("MealKitCard (FE-10, FE-11)", () => {
   const [ugali, fruitBowl] = mapMealKits(mealKits, options);
+
+  it("marks a demo kit's prices as samples (integration review ARC-3)", () => {
+    const { rerender } = render(<MealKitCard kit={{ ...ugali!, isDemo: true }} />);
+    expect(screen.getByRole("article", { name: "Ugali na sukuma" })).toHaveTextContent("Sample prices (demo data)");
+    rerender(<MealKitCard kit={{ ...ugali!, isDemo: false }} />);
+    expect(screen.queryByText(/Sample prices/)).not.toBeInTheDocument();
+  });
 
   it("lists items with quantities and shows the backend's saving", () => {
     render(<MealKitCard kit={ugali!} />);

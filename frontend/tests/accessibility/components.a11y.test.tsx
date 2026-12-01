@@ -31,7 +31,7 @@ const opts = { allowedImageOrigins: [] };
 const zones = mapZones(deliveryZones);
 
 const cases: [string, React.ReactElement][] = [
-  ["SiteHeader", <SiteHeader key="h" announcements={["Free delivery over KES 1,500"]} basketCount={2} />],
+  ["SiteHeader", <SiteHeader key="h" announcements={["Free delivery from KES 1,500"]} basketCount={2} />],
   ["SiteFooter", <SiteFooter key="f" />],
   ["SkipLink", <SkipLink key="s" />],
   ["Buttons", <div key="b"><Button>Add</Button><Button variant="outline" disabled>Disabled</Button></div>],

@@ -38,6 +38,11 @@ def _integrity(fn):
         (120, 150, 20),
         (414, 450, 8),
         (99, 100, 1),
+        # Where rounding matters: 66.7 % is shown as 66, never overstated as 67
+        # (FR-03; integration review QA-4: every earlier case divided exactly).
+        (1, 3, 66),
+        (2, 3, 33),
+        (199, 299, 33),
         (100, None, None),
         (100, 100, None),
     ],

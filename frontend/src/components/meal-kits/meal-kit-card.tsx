@@ -60,6 +60,7 @@ export function MealKitCard({
       </ul>
       <div className="mt-auto flex flex-col gap-3">
         <PriceDisplay price={kit.price} wasPrice={kit.separateTotal} wasStyle="full" size="lg" onDark />
+        {kit.isDemo ? <p className="text-small font-semibold">Sample prices (demo data)</p> : null}
         {kit.saving && kit.separateTotal ? (
           <p className="text-small font-semibold">
             Save {formatKES(kit.saving)} on buying the items separately ({formatKES(kit.separateTotal)}).
@@ -90,7 +91,13 @@ export function MealKitCard({
 
 export function MealKitGrid({ kits, label, headingLevel = 3 }: { kits: readonly MealKitModel[]; label: string; headingLevel?: 2 | 3 }) {
   return (
-    <ul aria-label={label} className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <ul
+      aria-label={label}
+      // At most 3 columns (the design), each at least 18rem, so enlarged text
+      // gets fewer, wider kits instead of a button sticking out (integration
+      // review A11Y-1). Default text: 2 columns at 768 px, 3 from 1024 px.
+      className="grid grid-cols-1 gap-4 md:grid-cols-[repeat(auto-fill,minmax(max(min(100%,18rem),calc((100%-2rem)/3)),1fr))]"
+    >
       {kits.map((kit, index) => (
         <li key={kit.slug}>
           <MealKitCard kit={kit} index={index} headingLevel={headingLevel} />

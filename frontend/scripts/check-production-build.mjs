@@ -10,6 +10,7 @@
 //   - the mock-data banner or the placeholder testimonial appears (the
 //     testimonial is development-only and must be deleted before launch, D-6),
 //   - MSW code is present in .next/static,
+//   - the storefront server key (or its header name) is in .next/static (D-061),
 //   - the initial JavaScript of / or /shop exceeds the budget (gzip bytes,
 //     excluding the legacy `nomodule` polyfill), see frontend analysis FE-62.
 import { spawn } from "node:child_process";
@@ -46,6 +47,10 @@ for (const file of walk(".next/static")) {
   // Markers of MSW's runtime code. (The bare string "mockServiceWorker.js" is
   // expected in the route manifest: it is the path of the production 404 rule.)
   if (/setupWorker|INTEGRITY_CHECKSUM|MSW_ACTIVATE/.test(text)) fail(`MSW code found in ${file}`);
+  // The storefront server key is server-only (D-061): it must never reach the browser.
+  const key = process.env.STOREFRONT_SERVER_KEY?.trim();
+  if (key && text.includes(key)) fail(`STOREFRONT_SERVER_KEY found in browser code ${file}`);
+  if (text.includes("X-SokoFresh-Storefront-Key")) fail(`storefront key header in browser code ${file}`);
 }
 
 // Refuse to run against a server that is already listening: it could be a

@@ -29,6 +29,10 @@ SECRET_KEY = env("DJANGO_SECRET_KEY")
 # (D-055, apps/accounts/services.py). Defaults to SECRET_KEY; set its own value
 # so that rotating SECRET_KEY does not change the hashes.
 PHONE_HASH_KEY = env("DJANGO_PHONE_HASH_KEY", default=SECRET_KEY)
+# Shared secret the storefront's server sends on its server-to-server calls
+# (header X-SokoFresh-Storefront-Key), so Django can give them their own rate
+# limit (D-061). Empty: no request is treated as the storefront server.
+STOREFRONT_SERVER_KEY = env("DJANGO_STOREFRONT_SERVER_KEY", default="")
 DEBUG = False
 ALLOWED_HOSTS: list[str] = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 
@@ -226,6 +230,11 @@ REST_FRAMEWORK = {
         # Public catalogue reads (Phase 4). Server-rendered storefront pages share
         # the Next.js server's IP address, so this per-IP limit is higher (KI-022).
         "catalogue": env("DJANGO_THROTTLE_CATALOGUE", default="600/min"),
+        # The storefront's own server (Next.js server rendering), recognised by
+        # DJANGO_STOREFRONT_SERVER_KEY, gets its own bucket so one visitor
+        # cannot use up the limit every visitor's pages depend on (D-061,
+        # Phase 4 integration review PERF-2). Its calls are cached for 30 s.
+        "catalogue_storefront": env("DJANGO_THROTTLE_CATALOGUE_STOREFRONT", default="6000/min"),
     },
 }
 

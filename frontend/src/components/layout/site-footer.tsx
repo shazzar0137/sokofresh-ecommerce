@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import type { StoreInfo } from "@/features/catalogue/mappers";
+import { normaliseKenyanMobile } from "@/utils/phone";
 
 import { PageContainer } from "./page-container";
 
@@ -22,7 +23,11 @@ function contact(label: string, value: string | null | undefined, toHref: (v: st
  */
 export function SiteFooter({ info }: { info?: StoreInfo | null }) {
   const contacts = [
-    contact("WhatsApp", info?.whatsappPhone, (v) => digits(v, 9) && `https://wa.me/${v.replace(/\D/g, "")}`),
+    // wa.me needs the international number without "+" or a leading 0 (review A11Y-2).
+    contact("WhatsApp", info?.whatsappPhone, (v) => {
+      const international = normaliseKenyanMobile(v);
+      return international ? `https://wa.me/${international.slice(1)}` : false;
+    }),
     contact("Phone", info?.supportPhone, (v) => digits(v, 9) && `tel:${v.replace(/[^\d+]/g, "")}`),
     contact("Email", info?.supportEmail, (v) => EMAIL.test(v) && `mailto:${v}`),
   ].filter((c) => c !== null);

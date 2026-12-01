@@ -22,7 +22,7 @@ test.describe("home page with API data", () => {
       "Fresh from the soko",
       "Why Nairobi shops with us",
     ]);
-    await expect(page.getByRole("list", { name: "Store announcements" })).toContainText("Free delivery over KES 1,500");
+    await expect(page.getByRole("list", { name: "Store announcements" })).toContainText("Free delivery from KES 1,500");
     await expectProducts(page, VISIBLE, "Featured products");
     await expect(page.getByRole("list", { name: "Meal kits" }).getByRole("article")).toHaveCount(2);
     // The product with an invalid price is never shown.
