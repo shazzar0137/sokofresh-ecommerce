@@ -60,9 +60,14 @@ export function SearchBox({ className, defaultValue }: { className?: string; def
   const term = cleanSearchText(useDebounced(value, DEBOUNCE_MS)) ?? "";
   const enabled = open && Array.from(term).length >= SEARCH_MIN_LENGTH;
   const [wantSuggestions, setWantSuggestions] = useState(false);
-  const [results, setResults] = useState<Suggestion[]>([]);
-  const onResults = useCallback((list: Suggestion[]) => setResults(list), []);
-  const suggestions = enabled ? results : [];
+  // null = not loaded yet for this term; [] = loaded, no matches.
+  const [results, setResults] = useState<{ term: string; list: Suggestion[] } | null>(null);
+  const onResults = useCallback((forTerm: string, list: Suggestion[] | null) => setResults(list ? { term: forTerm, list } : null), []);
+  // Only results for what is in the box now: never stale ones while it is being cleared (A11Y-7).
+  const current = cleanSearchText(value) ?? "";
+  const fresh = enabled && results !== null && results.term === term && term === current ? results.list : null;
+  const suggestions = fresh ?? [];
+  const noMatches = fresh !== null && fresh.length === 0;
   const expanded = open && suggestions.length > 0;
 
   function go(q: string) {
@@ -135,7 +140,7 @@ export function SearchBox({ className, defaultValue }: { className?: string; def
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
         placeholder="Search sukuma, mangoes, unga…"
-        className="h-12 min-w-0 flex-1 rounded-l-pill border-2 border-r-0 border-border-strong bg-card px-5 text-body text-ink placeholder:text-ink-muted"
+        className="h-12 min-w-0 flex-1 rounded-l-pill border-2 border-r-0 border-border-strong bg-card px-5 text-body text-ink placeholder:text-ink-muted [&::-webkit-search-cancel-button]:appearance-none"
       />
       <button
         type="submit"
@@ -152,6 +157,11 @@ export function SearchBox({ className, defaultValue }: { className?: string; def
       <p id={statusId} role="status" className="sr-only">
         {expanded ? `${suggestions.length} ${suggestions.length === 1 ? "suggestion" : "suggestions"}, use the arrow keys to choose` : ""}
       </p>
+      {open && noMatches ? (
+        <p className="absolute top-full right-0 left-0 z-30 mt-2 rounded-card border-2 border-border-strong bg-card px-4 py-3 text-small text-ink-muted shadow-card">
+          No product names match. Press Enter to search anyway.
+        </p>
+      ) : null}
       <ul
         id={listId}
         role="listbox"
@@ -171,7 +181,12 @@ export function SearchBox({ className, defaultValue }: { className?: string; def
               setValue(s.name);
               go(s.name);
             }}
-            className={cn("flex min-h-11 cursor-pointer flex-col justify-center px-4 py-2", index === active ? "bg-tint" : "hover:bg-tint")}
+            className={cn(
+              "flex min-h-11 cursor-pointer flex-col justify-center border-l-4 px-4 py-2",
+              // The highlight is the focus indicator here (aria-activedescendant): a 4 px ink bar,
+              // well above 3:1 against white, not only a pale background (WCAG 1.4.11, 2.4.7; A11Y-2).
+              index === active ? "border-ink bg-tint" : "border-transparent hover:bg-tint",
+            )}
           >
             <span className="font-semibold text-ink">{s.name}</span>
             {s.localName && s.localName.toLocaleLowerCase() !== s.name.toLocaleLowerCase() ? (

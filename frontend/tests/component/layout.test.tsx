@@ -127,6 +127,16 @@ describe("SiteFooter", () => {
     expect(screen.getByRole("navigation", { name: "Footer" })).toBeInTheDocument();
   });
 
+  it("makes links only from values that give a safe, working link (SEC-3)", () => {
+    const base = {
+      storeName: "SokoFresh", tagline: null, openingHours: null, announcement: null, heroHeading: null, heroSubheading: null,
+      freeDeliveryThreshold: null, allowPayNow: true, allowPayOnDelivery: true,
+    };
+    render(<SiteFooter info={{ ...base, whatsappPhone: "call us!", supportPhone: "javascript:alert(1)", supportEmail: "a@b.co?bcc=x@evil.test" }} />);
+    expect(screen.queryByRole("list", { name: "Contact us" })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href^="javascript"], a[href*="bcc"], a[href="https://wa.me/"]')).toBeNull();
+  });
+
   it("does not publish the design's placeholder contact details (D-7)", () => {
     render(<SiteFooter />);
     expect(screen.getByRole("contentinfo")).not.toHaveTextContent(/0700 000 000|000000/);

@@ -16,6 +16,8 @@
  * card shows its coloured tile instead of a broken image.
  */
 
+import { resolveBackendOrigin } from "./backend-origin";
+
 type Env = Record<string, string | undefined>;
 
 export class MediaOriginError extends Error {
@@ -27,7 +29,7 @@ export class MediaOriginError extends Error {
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-function parseOrigin(raw: string, { allowHttp }: { allowHttp: boolean }): string {
+function parseOrigin(raw: string, { allowLocalHttp }: { allowLocalHttp: boolean }): string {
   let url: URL;
   try {
     url = new URL(raw);
@@ -35,7 +37,8 @@ function parseOrigin(raw: string, { allowHttp }: { allowHttp: boolean }): string
     throw new MediaOriginError(`MEDIA_ORIGINS has an invalid URL: "${raw}"`);
   }
   const isLocal = LOCAL_HOSTS.has(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && (allowHttp || isLocal))) {
+  // Plain http only for a local address, and only in development (review SEC-5).
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && allowLocalHttp && isLocal)) {
     throw new MediaOriginError(`MEDIA_ORIGINS entries must use https (got "${raw}").`);
   }
   if (url.username || url.password) throw new MediaOriginError("MEDIA_ORIGINS must not contain credentials.");
@@ -50,7 +53,7 @@ export function resolveMediaOrigins(env: Env, { isDev, backendOrigin }: { isDev:
   const origins = new Set<string>();
   for (const part of (env.MEDIA_ORIGINS ?? "").split(",")) {
     const raw = part.trim();
-    if (raw) origins.add(parseOrigin(raw, { allowHttp: false }));
+    if (raw) origins.add(parseOrigin(raw, { allowLocalHttp: isDev }));
   }
   if (isDev) {
     const backend = new URL(backendOrigin);
@@ -88,12 +91,15 @@ export function toRemotePatterns(origins: readonly string[]) {
   });
 }
 
-/** Origins for the running server (used by the catalogue mapper). */
+/**
+ * Origins for the running server (used by the catalogue mapper). Uses the
+ * same "development" test as next.config.ts (NODE_ENV === "development"), so
+ * the mapper and the image optimiser always agree (review SEC-5).
+ */
 export function currentMediaOrigins(): string[] {
-  const isDev = process.env.NODE_ENV !== "production";
-  const backendOrigin = process.env.BACKEND_ORIGIN?.trim() || "http://127.0.0.1:8000";
+  const isDev = process.env.NODE_ENV === "development";
   try {
-    return resolveMediaOrigins(process.env, { isDev, backendOrigin });
+    return resolveMediaOrigins(process.env, { isDev, backendOrigin: resolveBackendOrigin(process.env, { required: false }) });
   } catch {
     // next.config.ts validates the same values at start-up; never crash a page over it.
     return [];

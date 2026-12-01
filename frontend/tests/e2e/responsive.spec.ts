@@ -134,3 +134,20 @@ test("the header keeps its size while store settings stream in (no layout shift)
   // "Good" Cumulative Layout Shift is below 0.1 (Core Web Vitals).
   expect(shifts).toBeLessThan(0.1);
 });
+
+test("360 px with 200% text (large phone font): no sideways scroll, product names not clipped (WCAG 1.4.4, A11Y-3)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  for (const path of ["/", "/shop", "/meal-kits"]) {
+    await page.goto(path);
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    await expect(page.getByRole("main").locator("[role=status][aria-live]")).toHaveCount(0);
+    const result = await page.evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      clipped: [...document.querySelectorAll("article h2, article h3")]
+        .filter((h) => h.scrollWidth > h.clientWidth + 1)
+        .map((h) => h.textContent),
+    }));
+    expect(result.overflow, `${path} scrolls sideways`).toBeLessThanOrEqual(0);
+    expect(result.clipped, `${path} clipped names`).toEqual([]);
+  }
+});

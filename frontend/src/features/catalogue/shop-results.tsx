@@ -4,6 +4,7 @@ import { ErrorState } from "@/components/common/error-state";
 import { EmptyState } from "@/components/common/states";
 import { CategoryTabs } from "@/components/products/category-tabs";
 import { ProductGrid } from "@/components/products/catalogue-product-card";
+import { Pagination } from "@/components/common/pagination";
 import { Button } from "@/components/ui/button";
 import { mapCategory, mapProducts, type CategoryModel } from "@/features/catalogue/mappers";
 import { fetchCategories, fetchProducts, type ProductPage } from "@/features/catalogue/server/catalogue-api";
@@ -34,7 +35,17 @@ export async function ShopResults({ searchParams }: { searchParams: Promise<RawS
     ...(params.page > 1 ? { page: params.page } : {}),
     page_size: SHOP_PAGE_SIZE,
   };
-  const [categoriesResult, productsResult] = await Promise.all([load(fetchCategories), load(() => fetchProducts(query))]);
+  const categoriesPromise = load(fetchCategories);
+  // With a category in the address, check it against the (cached) category list
+  // first: an unknown slug never reaches the products API, so made-up URLs cannot
+  // fill the shared cache or cause backend calls (review SEC-1).
+  const categoriesFirst = params.category ? await categoriesPromise : null;
+  const knownCategory =
+    !categoriesFirst || !categoriesFirst.ok || categoriesFirst.data.some((c) => c.slug === params.category);
+  const [categoriesResult, productsResult] = await Promise.all([
+    categoriesPromise,
+    knownCategory ? load(() => fetchProducts(query)) : Promise.resolve(null),
+  ]);
   const categories: CategoryModel[] = categoriesResult.ok ? categoriesResult.data.flatMap((c) => mapCategory(c) ?? []) : [];
   const activeCategory = categories.find((c) => c.slug === params.category) ?? null;
 
@@ -52,7 +63,9 @@ export async function ShopResults({ searchParams }: { searchParams: Promise<RawS
           Type at least {SEARCH_MIN_LENGTH} letters to search. Showing all products instead.
         </p>
       ) : null}
-      {productsResult.ok ? (
+      {productsResult === null ? (
+        <NoResults params={params} activeCategory={null} unknownCategory />
+      ) : productsResult.ok ? (
         <Results params={params} page={productsResult.data} activeCategory={activeCategory} categoriesKnown={categoriesResult.ok} />
       ) : (
         <ShopError params={params} status={productsResult.error.status} error={productsResult.error} />
@@ -76,49 +89,57 @@ function Results({
   const totalPages = Math.max(1, Math.ceil(page.count / SHOP_PAGE_SIZE));
   const unknownCategory = params.category !== null && categoriesKnown && activeCategory === null;
 
-  if (products.length === 0) {
+  if (page.count === 0) {
     return <NoResults params={params} activeCategory={activeCategory} unknownCategory={unknownCategory} />;
   }
 
-  const summary = [
-    `${page.count} ${page.count === 1 ? "product" : "products"}`,
-    params.q ? `for “${params.q}”` : null,
-    activeCategory ? `in ${activeCategory.localName}` : null,
-  ]
-    .filter(Boolean)
-    .join(" ");
 
   return (
     <>
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         {/* Announced after a search or filter change (the page title stays "Shop"). */}
         <p role="status" className="text-sub text-ink">
-          {summary}
+          {page.count} {page.count === 1 ? "product" : "products"}
+          {params.q ? ` for “${params.q}”` : null}
+          {activeCategory ? (
+            <>
+              {" in "}
+              <span lang="sw">{activeCategory.localName}</span>
+            </>
+          ) : null}
           {totalPages > 1 ? <span className="text-ink-muted">, page {params.page} of {totalPages}</span> : null}
         </p>
         <SortLinks params={params} />
       </div>
-      <ProductGrid products={products} label={params.q ? `Search results for ${params.q}` : "Products"} headingLevel={2} prioritiseFirst={2} />
-      {totalPages > 1 ? <Pagination params={params} totalPages={totalPages} /> : null}
+      {products.length > 0 ? (
+        <ProductGrid products={products} label={params.q ? `Search results for ${params.q}` : "Products"} headingLevel={2} prioritiseFirst={2} />
+      ) : (
+        // Every item on this page had invalid data and was left out (mapper): say so, keep the page links (ARC-5).
+        <p className="rounded-card bg-tint p-6 text-sub text-ink-muted">The products on this page can’t be shown right now.</p>
+      )}
+      <Pagination page={params.page} totalPages={totalPages} hrefFor={(p) => shopHref(params, { page: p })} />
     </>
   );
 }
 
 function SortLinks({ params }: { params: ShopParams }) {
   return (
-    <nav aria-label="Sort products">
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-small">
-        <li className="text-ink-muted">Sort:</li>
+    // One row; scrolls sideways on narrow phones instead of wrapping (UX-3, A11Y-9).
+    <nav aria-label="Sort products" className="flex min-w-0 items-center gap-2">
+      <span aria-hidden="true" className="shrink-0 text-small font-semibold text-ink-muted">
+        Sort by
+      </span>
+      <ul className="relative -my-1 flex min-w-0 gap-2 overflow-x-auto py-1">
         {ORDERINGS.map((ordering) => {
           const active = ordering === params.ordering;
           return (
-            <li key={ordering}>
+            <li key={ordering} className="relative shrink-0">
               <Link
                 href={shopHref(params, { ordering })}
                 aria-current={active ? "true" : undefined}
                 className={cn(
-                  "inline-flex min-h-11 items-center underline-offset-4 md:min-h-8",
-                  active ? "font-bold text-ink" : "text-brand underline hover:no-underline",
+                  "inline-flex h-11 items-center rounded-pill border-2 px-3 text-small font-semibold whitespace-nowrap md:h-8",
+                  active ? "border-ink bg-ink text-cream" : "border-line bg-card text-ink hover:border-border-strong",
                 )}
               >
                 {ORDERING_LABELS[ordering]}
@@ -127,32 +148,6 @@ function SortLinks({ params }: { params: ShopParams }) {
           );
         })}
       </ul>
-    </nav>
-  );
-}
-
-function Pagination({ params, totalPages }: { params: ShopParams; totalPages: number }) {
-  const prev = params.page > 1 ? shopHref(params, { page: params.page - 1 }) : null;
-  const next = params.page < totalPages ? shopHref(params, { page: params.page + 1 }) : null;
-  return (
-    <nav aria-label="Pages" className="flex items-center justify-center gap-4">
-      {prev ? (
-        <Button asChild variant="outline">
-          <Link href={prev} rel="prev">
-            Previous page
-          </Link>
-        </Button>
-      ) : null}
-      <span className="text-small text-ink-muted">
-        Page {params.page} of {totalPages}
-      </span>
-      {next ? (
-        <Button asChild variant="outline">
-          <Link href={next} rel="next">
-            Next page
-          </Link>
-        </Button>
-      ) : null}
     </nav>
   );
 }
@@ -184,7 +179,7 @@ function NoResults({
   if (params.q) {
     return (
       <EmptyState
-        title={`No products match “${params.q}”${activeCategory ? ` in ${activeCategory.localName}` : ""}`}
+        title={`No products match “${params.q}”${activeCategory ? ` in ${activeCategory.name}` : ""}`}
         description={
           <>
             <p>Check the spelling, or try the English or Swahili name.</p>
@@ -220,7 +215,7 @@ function NoResults({
   }
   return (
     <EmptyState
-      title={activeCategory ? `Nothing in ${activeCategory.localName} right now` : "No products right now"}
+      title={activeCategory ? `Nothing in ${activeCategory.name} right now` : "No products right now"}
       description="Today’s produce may still be on its way. Check back soon."
       action={
         activeCategory ? (

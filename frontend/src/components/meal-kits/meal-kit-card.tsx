@@ -41,12 +41,12 @@ export function MealKitCard({
       aria-labelledby={headingId}
       className={cn("flex h-full flex-col gap-4 rounded-panel p-6 md:p-7", KIT_SURFACES[index % KIT_SURFACES.length])}
     >
-      <H id={headingId} className="font-display text-h2 font-extrabold">
+      <H id={headingId} className="font-display text-h2 font-extrabold wrap-anywhere">
         {kit.name}
       </H>
       {kit.image ? (
         <div className="relative aspect-[3/1] overflow-hidden rounded-card bg-card/10">
-          <Image src={kit.image.url} alt={kit.image.alt} fill sizes="(min-width: 768px) 30vw, 90vw" className="object-cover" />
+          <Image src={kit.image.url} alt={kit.image.alt} fill sizes="(min-width: 1024px) 30vw, (min-width: 768px) 45vw, 90vw" className="object-cover" />
         </div>
       ) : null}
       <ul aria-label={`In the ${kit.name} kit`} className="flex list-disc flex-col gap-1 pl-5 text-small">
@@ -74,6 +74,8 @@ export function MealKitCard({
         )}
         <div className="flex flex-wrap items-center gap-2">
           <AddToBasketButton
+            slug={kit.slug}
+            kind="meal-kit"
             itemName={`the ${kit.name} kit`}
             label="Add whole kit"
             variant="light"
@@ -88,7 +90,7 @@ export function MealKitCard({
 
 export function MealKitGrid({ kits, label, headingLevel = 3 }: { kits: readonly MealKitModel[]; label: string; headingLevel?: 2 | 3 }) {
   return (
-    <ul aria-label={label} className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <ul aria-label={label} className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
       {kits.map((kit, index) => (
         <li key={kit.slug}>
           <MealKitCard kit={kit} index={index} headingLevel={headingLevel} />

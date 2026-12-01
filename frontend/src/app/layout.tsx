@@ -1,12 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
-import { DemoDataBanner } from "@/components/common/demo-data-banner";
 import { MockDataBanner } from "@/components/common/mock-data-banner";
 import { SiteFooterWithData } from "@/components/layout/site-footer-with-data";
 import { SiteHeaderWithData } from "@/components/layout/site-header-with-data";
 import { SkipLink } from "@/components/layout/skip-link";
 import { siteUrl } from "@/config/public-env";
+import { BasketNoticeRegion } from "@/features/cart/basket-notice";
 
 import { bricolage, figtree } from "./fonts";
 import { Providers } from "./providers";
@@ -37,12 +37,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <SkipLink />
         <Providers>
           <MockDataBanner />
-          <DemoDataBanner />
           <SiteHeaderWithData />
           <main id="main-content" tabIndex={-1} className="flex flex-1 flex-col outline-none">
             {children}
           </main>
           <SiteFooterWithData />
+          <BasketNoticeRegion />
         </Providers>
       </body>
     </html>

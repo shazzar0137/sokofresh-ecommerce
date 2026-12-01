@@ -17,6 +17,8 @@ export interface SiteHeaderProps {
   deliveryArea?: ReactNode;
   /** Basket count: from the basket API in Phase 5; no number until then. */
   basketCount?: number;
+  /** Demo-data notice (F-15), shown under the store's own top bar (review UX-2). */
+  demoNotice?: ReactNode;
   /** Shown while settings and zones stream in: same size as the loaded header (no layout shift). */
   loading?: boolean;
 }
@@ -30,17 +32,18 @@ export interface SiteHeaderProps {
  * Source order follows the phone layout (logo, basket, area, search) so Tab
  * follows what people see on the most common screen (review A11Y-4).
  */
-export function SiteHeader({ announcements, notice, deliveryArea, basketCount, loading = false }: SiteHeaderProps) {
+export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, basketCount, loading = false }: SiteHeaderProps) {
   const area = loading ? <span aria-hidden="true" className="block h-11" /> : deliveryArea;
   return (
     <header className="border-b border-line bg-cream">
       <AnnouncementBar messages={announcements} reserveSpace={loading} />
+      {demoNotice}
       {notice ? (
         <p role="note" className="bg-tint px-5 py-2 text-center text-small font-semibold text-ink">
           {notice}
         </p>
       ) : null}
-      <PageContainer className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-3 py-4 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6 md:py-5 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
+      <PageContainer className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 py-4 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6 md:py-5 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
         <Logo className="justify-self-start" />
         <div className="col-start-2 row-start-1 justify-self-end md:col-start-3 lg:col-start-4">
           <BasketButton count={basketCount} />

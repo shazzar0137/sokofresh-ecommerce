@@ -4,6 +4,17 @@ import type { StoreInfo } from "@/features/catalogue/mappers";
 
 import { PageContainer } from "./page-container";
 
+/** A plain address only: no spaces, no query characters (so no "?bcc=" tricks), one @ (review SEC-3). */
+const EMAIL = /^[^\s@?&#:/]+@[^\s@?&#:/]+\.[^\s@?&#:/]+$/;
+const digits = (value: string, min: number) => value.replace(/\D/g, "").length >= min;
+
+/** A contact line, only when staff entered a value that makes a safe, working link. */
+function contact(label: string, value: string | null | undefined, toHref: (v: string) => string | false) {
+  if (!value) return null;
+  const href = toHref(value);
+  return href ? { label, value, href } : null;
+}
+
 /**
  * Footer (design: black band, cream text). Contact details come from store
  * settings; the design's sample values (WhatsApp 0700 000 000, till 000000)
@@ -11,9 +22,9 @@ import { PageContainer } from "./page-container";
  */
 export function SiteFooter({ info }: { info?: StoreInfo | null }) {
   const contacts = [
-    info?.whatsappPhone ? { label: "WhatsApp", value: info.whatsappPhone, href: `https://wa.me/${info.whatsappPhone.replace(/\D/g, "")}` } : null,
-    info?.supportPhone ? { label: "Phone", value: info.supportPhone, href: `tel:${info.supportPhone.replace(/[^\d+]/g, "")}` } : null,
-    info?.supportEmail ? { label: "Email", value: info.supportEmail, href: `mailto:${info.supportEmail}` } : null,
+    contact("WhatsApp", info?.whatsappPhone, (v) => digits(v, 9) && `https://wa.me/${v.replace(/\D/g, "")}`),
+    contact("Phone", info?.supportPhone, (v) => digits(v, 9) && `tel:${v.replace(/[^\d+]/g, "")}`),
+    contact("Email", info?.supportEmail, (v) => EMAIL.test(v) && `mailto:${v}`),
   ].filter((c) => c !== null);
   return (
     <footer className="surface-dark mt-auto bg-ink text-cream">
@@ -28,7 +39,7 @@ export function SiteFooter({ info }: { info?: StoreInfo | null }) {
               {contacts.map((c) => (
                 <li key={c.label}>
                   {c.label}:{" "}
-                  <a href={c.href} className="underline underline-offset-2 hover:no-underline">
+                  <a href={c.href} className="inline-flex min-h-11 items-center underline underline-offset-2 hover:no-underline md:min-h-6">
                     {c.value}
                   </a>
                 </li>
@@ -38,12 +49,12 @@ export function SiteFooter({ info }: { info?: StoreInfo | null }) {
           <nav aria-label="Footer">
             <ul className="mt-1 flex gap-4">
               <li>
-                <Link href="/shop" className="underline underline-offset-2 hover:no-underline">
+                <Link href="/shop" className="inline-flex min-h-11 items-center underline underline-offset-2 hover:no-underline md:min-h-6">
                   Shop
                 </Link>
               </li>
               <li>
-                <Link href="/meal-kits" className="underline underline-offset-2 hover:no-underline">
+                <Link href="/meal-kits" className="inline-flex min-h-11 items-center underline underline-offset-2 hover:no-underline md:min-h-6">
                   Meal kits
                 </Link>
               </li>

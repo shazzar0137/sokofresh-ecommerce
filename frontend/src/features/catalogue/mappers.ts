@@ -1,6 +1,6 @@
 import type { components } from "@/api/schema";
 import { isAllowedImageUrl } from "@/config/media-origins";
-import { TILE_TONES, type TileTone } from "@/components/products/tile-tones";
+import { TILE_TONES, type TileTone } from "@/features/catalogue/tile-tones";
 
 /**
  * The catalogue mapper (pending item from Phase 3, CONTRACTS.md F-10..F-19):
@@ -168,7 +168,7 @@ export function mapStock(stock: ProductSummary["stock"] | null | undefined): Sto
 export interface MapOptions {
   allowedImageOrigins: readonly string[];
   /** Called for each item left out, so the server log shows why (no customer data involved). */
-  onDrop?: (kind: "product" | "meal-kit", slug: string, reason: string) => void;
+  onDrop?: (kind: "product" | "meal-kit" | "delivery-zone", slug: string, reason: string) => void;
 }
 
 export function mapProduct(product: ProductSummary, options: MapOptions): ProductCardModel | null {
@@ -217,20 +217,25 @@ export function mapMealKit(kit: MealKit, options: MapOptions): MealKitModel | nu
   }
   const hasSaving =
     isPositiveKes(kit.saving_kes) && isWholeKes(kit.separate_total_kes) && kit.separate_total_kes > kit.price_kes;
-  const items = (kit.items ?? []).flatMap((item) => {
+  const rawItems = kit.items ?? [];
+  const items = rawItems.flatMap((item) => {
     const itemName = text(item.product?.name_en);
     if (!itemName) return [];
-    const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 ? item.quantity : 1;
     return [
       {
         slug: item.product.slug,
         name: itemName,
         localName: localNameFor(itemName, item.product.name_sw),
-        quantity,
+        quantity: item.quantity,
         isAvailable: item.is_available === true,
       },
     ];
   });
+  // An item we cannot show, or a quantity we cannot trust, means the kit's
+  // contents are unclear: it stays visible but cannot be added (review ARC-4).
+  const contentsValid =
+    items.length > 0 && items.length === rawItems.length && items.every((i) => Number.isSafeInteger(i.quantity) && i.quantity > 0);
+  if (!contentsValid) options.onDrop?.("meal-kit", kit.slug, "unclear contents: kit marked unavailable");
   return {
     slug: kit.slug,
     name,
@@ -239,9 +244,10 @@ export function mapMealKit(kit: MealKit, options: MapOptions): MealKitModel | nu
     price: kit.price_kes,
     separateTotal: hasSaving ? kit.separate_total_kes : null,
     saving: hasSaving ? kit.saving_kes : null,
-    // A kit is only offered when the backend says every item is available (F-19).
-    isAvailable: kit.is_available === true && items.every((i) => i.isAvailable),
-    items,
+    // A kit is only offered when the backend says every item is available (F-19)
+    // and its contents are clear.
+    isAvailable: contentsValid && kit.is_available === true && items.every((i) => i.isAvailable),
+    items: items.map((i) => ({ ...i, quantity: Number.isSafeInteger(i.quantity) && i.quantity > 0 ? i.quantity : 1 })),
     image: mapImage(kit.image, options.allowedImageOrigins),
     isDemo: kit.is_demo === true,
   };
@@ -254,7 +260,10 @@ export function mapMealKits(kits: readonly MealKit[], options: MapOptions): Meal
   });
 }
 
-export function mapZone(zone: DeliveryZone): ZoneModel {
+export function mapZone(zone: DeliveryZone): ZoneModel | null {
+  // An unknown delivery mode could make us promise the wrong kind of delivery: drop the zone.
+  if (zone.mode !== "fast" && zone.mode !== "slots") return null;
+  if (!Object.hasOwn(COUNTY_LABELS, zone.county) || !zone.slug) return null;
   const min = zone.eta_min_minutes;
   const max = zone.eta_max_minutes;
   const validEta =
@@ -264,13 +273,21 @@ export function mapZone(zone: DeliveryZone): ZoneModel {
     name: text(zone.name) ?? zone.slug,
     county: zone.county,
     coverage: text(zone.coverage_description),
-    mode: zone.mode === "fast" ? "fast" : "slots",
+    mode: zone.mode,
     fee: isWholeKes(zone.fee_kes) ? zone.fee_kes : null,
     freeDeliveryThreshold: isPositiveKes(zone.free_delivery_threshold_kes) ? zone.free_delivery_threshold_kes : null,
     // Fast zones only: a slot zone never shows minutes (A-12).
     eta: zone.mode === "fast" && validEta ? { min, max } : null,
     isDemo: zone.is_demo === true,
   };
+}
+
+export function mapZones(zones: readonly DeliveryZone[], options: Pick<MapOptions, "onDrop"> = {}): ZoneModel[] {
+  return zones.flatMap((zone) => {
+    const model = mapZone(zone);
+    if (!model) options.onDrop?.("delivery-zone", zone.slug, "unknown mode or county");
+    return model ? [model] : [];
+  });
 }
 
 export function mapCategory(category: Category): CategoryModel | null {

@@ -8,8 +8,9 @@ import { defineConfig, devices } from "@playwright/test";
  * for the rewrite tests. The real Django API is exercised by the Real-stack CI
  * job and by the local checks recorded in the Phase 4 completion report.
  *
- * Visual baselines (visual.spec.ts) live next to the spec, per platform; they
- * are compared in CI and updated with `npm run test:e2e -- --update-snapshots`.
+ * Visual baselines (visual.spec.ts) live in tests/e2e/__screenshots__, one set
+ * per environment (see snapshotPathTemplate). Update after an intended visual
+ * change with `npx playwright test visual --update-snapshots` and review the images.
  *
  * NEXT_PUBLIC_SHOW_DESIGN_SYSTEM=true exposes /design-system in this test build
  * only (it is a 404 in real production builds).
@@ -32,7 +33,10 @@ const backendOrigin = realBackend ?? `http://127.0.0.1:${STUB_BACKEND_PORT}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  snapshotPathTemplate: "{testDir}/__screenshots__/{testFileName}/{arg}-{projectName}-{platform}{ext}",
+  // Baselines differ by machine (font rasterisation), so CI and local runs keep their own:
+  // …-linux-ci.png (made on the GitHub runner, uploaded as the "visual-baselines-ci"
+  // artifact the first time) and …-linux-local.png (made in a developer environment).
+  snapshotPathTemplate: `{testDir}/__screenshots__/{testFileName}/{arg}-{projectName}-{platform}-${process.env.CI ? "ci" : "local"}{ext}`,
   expect: {
     // Small rendering differences between machines (anti-aliasing) are tolerated;
     // layout, colour or content changes are not.
@@ -76,6 +80,9 @@ export default defineConfig({
         NEXT_PUBLIC_SITE_URL: baseURL,
         NEXT_PUBLIC_SHOW_DESIGN_SYSTEM: "true",
         NEXT_TELEMETRY_DISABLED: "1",
+        // The fixture photo's host (never contacted: it does not resolve). Lets the e2e tests
+        // check the allow-listed image path end to end (review QA-2).
+        MEDIA_ORIGINS: "https://media.example.test",
       },
     },
   ],

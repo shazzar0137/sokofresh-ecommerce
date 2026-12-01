@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import type { StockModel } from "@/features/catalogue/mappers";
 
 import { PriceDisplay } from "./price-display";
-import { TILE_TONES, type TileTone } from "./tile-tones";
+import { TILE_TONES, type TileTone } from "@/features/catalogue/tile-tones";
 import { DiscountBadge, OriginLine, StockNote } from "./product-labels";
 
 /**
@@ -17,7 +17,7 @@ import { DiscountBadge, OriginLine, StockNote } from "./product-labels";
  * catalogue mapper) and an `action` element (the Add control).
  */
 
-export { TILE_TONES, type TileTone } from "./tile-tones";
+export { TILE_TONES, type TileTone } from "@/features/catalogue/tile-tones";
 
 export interface ProductCardProps {
   name: string;
@@ -77,7 +77,7 @@ export function ProductCard({
         {media}
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3 md:p-4">
-        <H id={headingId} lang={nameLang} className="font-display text-product font-extrabold text-ink">
+        <H id={headingId} lang={nameLang} className="font-display text-product font-extrabold wrap-anywhere text-ink">
           {name}
         </H>
         <OriginLine localName={localName} localNameLang={localNameLang} origin={origin} />
@@ -85,8 +85,9 @@ export function ProductCard({
           <p className="text-caption text-ink-muted">Per {unit}</p>
         ) : null}
         <StockNote stock={stock} />
-        {/* Wraps on narrow phones so a long price never pushes the button out of the card (review UX-7). */}
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-2 pt-2">
+        {/* Phones: price, then a full-width button, the same on every card (review UX-4; a long price
+            can never push the button out, Phase 3 UX-7). From 640 px: side by side as in the design. */}
+        <div className="mt-auto flex flex-col items-stretch gap-2 pt-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <PriceDisplay price={price} wasPrice={wasPrice} className="min-w-0" />
           {action}
         </div>

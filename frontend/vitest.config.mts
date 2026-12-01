@@ -21,7 +21,7 @@ export default defineConfig({
     environment: "jsdom",
     environmentOptions: { jsdom: { url: "http://localhost:3000/" } },
     setupFiles: ["./tests/support/setup.ts"],
-    include: ["tests/{unit,component,integration,accessibility}/**/*.test.{ts,tsx}"],
+    include: ["tests/{unit,component,integration,accessibility,contract}/**/*.test.{ts,tsx}"],
     restoreMocks: true,
     coverage: {
       provider: "v8",

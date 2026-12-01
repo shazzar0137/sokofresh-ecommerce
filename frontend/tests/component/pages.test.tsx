@@ -7,13 +7,13 @@ import NotFound, { metadata as notFoundMetadata } from "@/app/not-found";
 import { HeroDelivery, HeroView } from "@/components/home/hero";
 import { TrustStrip } from "@/components/home/trust-strip";
 import { PlaceholderTestimonial, WhyUs } from "@/components/home/why-us";
-import { mapZone } from "@/features/catalogue/mappers";
+import { mapZones } from "@/features/catalogue/mappers";
 import { deliveryZones } from "@/mocks/fixtures/catalogue";
 
 import { renderWithQuery } from "../support/render";
 
 describe("Home page sections", () => {
-  const zones = deliveryZones.map(mapZone);
+  const zones = mapZones(deliveryZones);
 
   it("hero has one h1 with the design's headline, the area question and a link to the shop", () => {
     renderWithQuery(<HeroView delivery={<HeroDelivery zones={zones} />} />);
@@ -68,10 +68,12 @@ describe("Home page sections", () => {
 });
 
 describe("Basket and not-found pages", () => {
-  it("basket placeholder links back to the shop", () => {
+  it("basket placeholder says ordering is not open yet and links to the shop (UX-1)", () => {
     render(<BasketPage />);
     expect(screen.getByRole("heading", { level: 1, name: "Your basket" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Start shopping" })).toHaveAttribute("href", "/shop");
+    expect(screen.getByRole("heading", { level: 2, name: "Online ordering opens soon" })).toBeInTheDocument();
+    expect(screen.queryByText(/Products you add will appear here/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Browse the shop" })).toHaveAttribute("href", "/shop");
   });
 
   it("404 page explains and offers a way home", () => {

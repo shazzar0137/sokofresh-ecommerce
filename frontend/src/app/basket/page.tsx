@@ -7,17 +7,20 @@ import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Your basket" };
 
-/** Basket placeholder (Phase 3). The server-side basket (D-015) is built in Phase 5. */
+/**
+ * Basket placeholder. The server-side basket (D-015) is built in Phase 5;
+ * until then this page says plainly that ordering is not open (review UX-1).
+ */
 export default function BasketPage() {
   return (
     <PageContainer className="py-12 md:py-16">
       <h1 className="mb-6 font-display text-h1 font-extrabold text-ink">Your basket</h1>
       <EmptyState
-        title="Your basket is empty"
-        description="Products you add will appear here."
+        title="Online ordering opens soon"
+        description="The basket isn’t available yet, so nothing can be added. You can already browse today’s products, prices and meal kits."
         action={
           <Button asChild>
-            <Link href="/shop">Start shopping</Link>
+            <Link href="/shop">Browse the shop</Link>
           </Button>
         }
       />

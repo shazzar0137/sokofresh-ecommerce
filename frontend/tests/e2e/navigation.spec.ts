@@ -3,7 +3,14 @@ import { expect, test } from "@playwright/test";
 test.describe("application shell and navigation", () => {
   test("home page renders the root layout", async ({ page }) => {
     const errors: string[] = [];
-    page.on("console", (msg) => msg.type() === "error" && errors.push(msg.text()));
+    page.on("console", (msg) => {
+      if (msg.type() !== "error") return;
+      // The fixture photo's host (media.example.test) does not exist on purpose (catalogue.spec.ts), so
+      // its optimised image fails to load; every other console error counts.
+      const url = decodeURIComponent(msg.location().url);
+      if (url.includes("/_next/image") && url.includes("https://media.example.test/")) return;
+      errors.push(msg.text());
+    });
     page.on("pageerror", (err) => errors.push(err.message));
 
     await page.goto("/");
@@ -46,7 +53,7 @@ test.describe("application shell and navigation", () => {
     await search.press("Enter");
     await expect(page).toHaveURL(/\/shop\?q=sukuma/);
     await expect(page.getByRole("heading", { level: 2 })).toContainText('sukuma <img src=x onerror="alert(1)">');
-    expect(await page.locator("main img").count()).toBe(0);
+    expect(await page.getByRole("heading", { level: 2 }).locator("img").count()).toBe(0);
     expect(dialogOpened).toBe(false);
   });
 

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { mapStoreSettings, mapZone } from "@/features/catalogue/mappers";
+import { mapStoreSettings, mapZones } from "@/features/catalogue/mappers";
 import { announcementsFor } from "@/features/catalogue/store-messages";
 import { deliveryEstimate, deliveryFee, zoneMatches } from "@/features/delivery/delivery-messages";
 import { deliveryZones, storeSettings } from "@/mocks/fixtures/catalogue";
 
-const [kilimani, ruaka, kitengela] = deliveryZones.map(mapZone);
+const [kilimani, ruaka, kitengela] = mapZones(deliveryZones);
 /** formatKES uses a no-break space ("KES\u00a01,500") so the amount never wraps away from "KES". */
 const plain = (s: string | null) => s?.replace(/\u00a0/g, " ") ?? null;
 
@@ -20,6 +20,10 @@ describe("deliveryEstimate (A-12: no single-number promise)", () => {
     const e = deliveryEstimate(ruaka!);
     expect(e.headline).toBe("Delivered in time slots");
     expect(`${e.headline} ${e.detail}`).not.toMatch(/minute/);
+  });
+  it("never shows minutes for a slot zone, even if an ETA slipped through (QA-5)", () => {
+    const e = deliveryEstimate({ ...ruaka!, eta: { min: 30, max: 60 } });
+    expect(`${e.headline} ${e.detail}`).not.toMatch(/\d|minute/);
   });
   it("falls back to wording without minutes when a fast zone has no ETA", () => {
     expect(deliveryEstimate({ ...kilimani!, eta: null }).headline).not.toMatch(/\d/);

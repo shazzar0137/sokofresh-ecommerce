@@ -8,4 +8,4 @@
  */
 export const BASKET_AVAILABLE = false;
 
-export const BASKET_UNAVAILABLE_MESSAGE = "Ordering opens soon. Nothing was added: the basket isn't available yet.";
+export const BASKET_UNAVAILABLE_MESSAGE = "Online ordering opens soon. For now you can browse today’s products and prices.";

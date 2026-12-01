@@ -86,6 +86,8 @@ export const products = [
   },
   {
     ...base,
+    // The only fixture with a photo, on the allowed test media host (F-14, review QA-2).
+    image: { url: "https://media.example.test/products/fresh-milk-1l.webp", alt_text: "A one-litre bottle of fresh milk", width: 800, height: 800 },
     slug: "fresh-milk-1l",
     name_en: "Fresh milk 1L",
     name_sw: null,

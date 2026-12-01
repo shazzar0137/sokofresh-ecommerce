@@ -1,11 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { MealKitCard, MealKitGrid } from "@/components/meal-kits/meal-kit-card";
 import { AddToBasketButton } from "@/components/products/add-to-basket-button";
 import { CatalogueProductCard, ProductGrid } from "@/components/products/catalogue-product-card";
 import { CategoryTabs } from "@/components/products/category-tabs";
+import { BasketNoticeRegion, __resetBasketNoticeForTests } from "@/features/cart/basket-notice";
 import { mapCategory, mapMealKits, mapProducts } from "@/features/catalogue/mappers";
 import { categories, mealKits, products } from "@/mocks/fixtures/catalogue";
 
@@ -70,24 +71,71 @@ describe("CatalogueProductCard", () => {
 });
 
 describe("AddToBasketButton until the basket exists (Phase 5)", () => {
-  it("never reports success: it says nothing was added, in a live region", async () => {
+  afterEach(() => __resetBasketNoticeForTests());
+
+  function setup() {
     const user = userEvent.setup();
-    render(<AddToBasketButton itemName="Tomatoes 1kg" />);
+    render(
+      <>
+        <AddToBasketButton slug="tomatoes-1kg" kind="product" itemName="Tomatoes 1kg" />
+        <BasketNoticeRegion />
+      </>,
+    );
+    return user;
+  }
+
+  it("never reports success: one shared live region says it was not added (UX-1, A11Y-4)", async () => {
+    const user = setup();
     const status = screen.getByRole("status");
     expect(status).toBeEmptyDOMElement();
     await user.click(screen.getByRole("button", { name: "Add Tomatoes 1kg to basket" }));
-    expect(status).toHaveTextContent("Ordering opens soon. Nothing was added");
-    expect(screen.getByRole("button", { name: "Add Tomatoes 1kg to basket" })).toHaveAccessibleDescription(/Nothing was added/);
+    await waitFor(() => expect(status).toHaveTextContent("Tomatoes 1kg: not added. Online ordering opens soon."));
+    expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(document.body).not.toHaveTextContent(/added to (your )?basket/i);
   });
 
-  it("works from the keyboard", async () => {
-    const user = userEvent.setup();
-    render(<AddToBasketButton itemName="Tomatoes 1kg" />);
+  it("re-announces on every press and can be dismissed", async () => {
+    const user = setup();
+    const button = screen.getByRole("button", { name: "Add Tomatoes 1kg to basket" });
+    await user.click(button);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("not added"));
+    await user.click(button);
+    // Cleared first, so assistive technology announces the repeated message.
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("not added"));
+    await user.click(screen.getByRole("button", { name: "Dismiss message" }));
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("clears itself after a few seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(
+        <>
+          <AddToBasketButton slug="tomatoes-1kg" kind="product" itemName="Tomatoes 1kg" />
+          <BasketNoticeRegion />
+        </>,
+      );
+      await user.click(screen.getByRole("button"));
+      await act(async () => vi.advanceTimersByTime(100));
+      expect(screen.getByRole("status")).toHaveTextContent("not added");
+      await act(async () => vi.advanceTimersByTime(8000));
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("works from the keyboard and carries the item identity for Phase 5 (ARC-8)", async () => {
+    const user = setup();
     await user.tab();
-    expect(screen.getByRole("button", { name: "Add Tomatoes 1kg to basket" })).toHaveFocus();
+    const button = screen.getByRole("button", { name: "Add Tomatoes 1kg to basket" });
+    expect(button).toHaveFocus();
+    expect(button).toHaveAttribute("data-item-slug", "tomatoes-1kg");
+    expect(button).toHaveAttribute("data-item-kind", "product");
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("status")).toHaveTextContent("Nothing was added");
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("not added"));
   });
 });
 

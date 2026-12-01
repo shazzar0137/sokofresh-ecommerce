@@ -1,41 +1,24 @@
-import { Suspense } from "react";
-
-import { HOME_MEAL_KIT_QUERY, HOME_PRODUCT_QUERY } from "@/features/catalogue/home-queries";
-import { fetchDeliveryZones, fetchMealKits, fetchProducts } from "@/features/catalogue/server/catalogue-api";
-import { load } from "@/features/catalogue/server/load";
+import type { ZoneModel } from "@/features/catalogue/mappers";
 
 /**
  * Shown when the backend returns demo records (`is_demo: true`, made by the
  * seed command): their prices, stock and fees are samples (CONTRACTS.md F-15).
- * Real records never show it.
+ *
+ * Decided from the delivery zones the header already loads, so no page makes
+ * extra catalogue calls for it (reviews ARC-3, PERF-4); the seed marks zones,
+ * products and kits alike. A store-level demo flag from the backend would be
+ * more exact (requested in CONTRACTS.md). Kept to one line on phones so it
+ * moves the page as little as possible when it streams in (PERF-2).
  */
 export function DemoDataNotice({ show }: { show: boolean }) {
   if (!show) return null;
   return (
-    <div role="note" data-demo-banner="" className="bg-gold px-4 py-2 text-center text-small font-semibold text-gold-foreground">
-      Demo data: the products, prices, stock and delivery fees shown are samples, not real SokoFresh information.
-    </div>
+    <p role="note" data-demo-banner="" className="bg-gold px-4 py-2 text-center text-small font-semibold text-gold-foreground">
+      Demo data: prices, stock and fees are samples.
+    </p>
   );
 }
 
-export function DemoDataBanner() {
-  return (
-    <Suspense fallback={null}>
-      <LoadedDemoDataBanner />
-    </Suspense>
-  );
-}
-
-/** Exported for tests. */
-export async function LoadedDemoDataBanner() {
-  const [products, kits, zones] = await Promise.all([
-    load(() => fetchProducts(HOME_PRODUCT_QUERY)),
-    load(() => fetchMealKits(HOME_MEAL_KIT_QUERY)),
-    load(fetchDeliveryZones),
-  ]);
-  const show =
-    (products.ok && products.data.results.some((p) => p.is_demo)) ||
-    (kits.ok && kits.data.results.some((k) => k.is_demo)) ||
-    (zones.ok && zones.data.some((z) => z.is_demo));
-  return <DemoDataNotice show={show} />;
+export function hasDemoZones(zones: readonly ZoneModel[] | null): boolean {
+  return zones?.some((z) => z.isDemo) ?? false;
 }

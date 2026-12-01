@@ -1,4 +1,4 @@
-import { Apple, Coffee, Fish, Leaf, Milk, ShoppingBasket, Wheat, type LucideIcon } from "lucide-react";
+import { Apple, Coffee, Leaf, ShoppingBasket, Wheat, type LucideIcon } from "lucide-react";
 import Image from "next/image";
 
 import type { ImageModel } from "@/features/catalogue/mappers";
@@ -9,8 +9,8 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   mboga: Leaf,
   matunda: Apple,
   unga: Wheat,
-  "maziwa-mayai": Milk,
-  "nyama-samaki": Fish,
+  // Mixed categories (milk and eggs; meat and fish) get the neutral basket, so a
+  // chicken never shows a fish (review UX-5).
   vinywaji: Coffee,
 };
 
@@ -25,7 +25,7 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
 export function ProductImage({
   image,
   categorySlug,
-  sizes = "(min-width: 1280px) 240px, (min-width: 768px) 30vw, 50vw",
+  sizes = "(min-width: 1280px) 240px, (min-width: 1024px) 22vw, (min-width: 768px) 30vw, 50vw",
   priority = false,
   className,
 }: {

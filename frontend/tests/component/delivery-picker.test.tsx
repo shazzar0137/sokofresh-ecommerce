@@ -2,12 +2,12 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { mapZone } from "@/features/catalogue/mappers";
+import { mapZones } from "@/features/catalogue/mappers";
 import { DeliveryAreaPicker, DeliveryEstimate } from "@/features/delivery/delivery-area-picker";
 import { __deliveryAreaStorageKey, __resetDeliveryAreaForTests } from "@/features/delivery/delivery-area-store";
 import { deliveryZones } from "@/mocks/fixtures/catalogue";
 
-const zones = deliveryZones.map(mapZone);
+const zones = mapZones(deliveryZones);
 
 afterEach(() => {
   window.localStorage.clear();
@@ -91,10 +91,26 @@ describe("DeliveryAreaPicker (FE-30, A-8, A-12)", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("ignores a stored value that is not a known zone or not a slug", () => {
-    window.localStorage.setItem(__deliveryAreaStorageKey, "<img src=x>");
+  it.each([["<img src=x>"], ["kilimani; drop"], ["Kilimani"], ["k".repeat(61)], [""]])(
+    "ignores a stored value that is not a valid slug: %j (QA-6)",
+    (stored) => {
+      window.localStorage.setItem(__deliveryAreaStorageKey, stored);
+      setup();
+      expect(screen.getByRole("button", { name: /Choose your area/ })).toBeInTheDocument();
+    },
+  );
+
+  it("ignores a valid slug that is no longer a delivery zone", () => {
+    window.localStorage.setItem(__deliveryAreaStorageKey, "westlands");
     setup();
     expect(screen.getByRole("button", { name: /Choose your area/ })).toBeInTheDocument();
+  });
+
+  it("picks up a choice made in another tab (storage event)", async () => {
+    setup();
+    window.localStorage.setItem(__deliveryAreaStorageKey, "ruaka");
+    window.dispatchEvent(new StorageEvent("storage", { key: __deliveryAreaStorageKey }));
+    expect(await screen.findByText("Delivered in time slots")).toBeInTheDocument();
   });
 
   it("still works when storage is blocked (private mode)", async () => {

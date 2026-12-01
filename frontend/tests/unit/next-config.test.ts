@@ -45,8 +45,25 @@ describe("security headers on every route (reviewed literal, QA-7)", () => {
     });
   });
 
-  it("hides the framework and keeps no remote image hosts", () => {
+  it("hides the framework and keeps no remote image hosts unless configured", () => {
     expect(prod.poweredByHeader).toBe(false);
     expect(prod.images?.remotePatterns).toEqual([]);
+  });
+
+  it("optimises images only from the configured media origins, never local paths (F-14, SEC-2)", () => {
+    const withMedia = buildNextConfig({
+      backendOrigin: "https://backend.internal:8000",
+      isDev: false,
+      isHttps: true,
+      mediaOrigins: ["https://media.example.com"],
+    });
+    expect(withMedia.images?.remotePatterns).toEqual([{ protocol: "https", hostname: "media.example.com", port: "", pathname: "/**" }]);
+    expect(withMedia.images?.localPatterns).toEqual([]);
+    expect(withMedia.images?.dangerouslyAllowLocalIP).toBe(false);
+    expect(dev.images?.dangerouslyAllowLocalIP).toBe(true);
+  });
+
+  it("redirects /search to the shop, keeping the query", async () => {
+    expect(await prod.redirects?.()).toEqual([{ source: "/search", destination: "/shop", permanent: false }]);
   });
 });

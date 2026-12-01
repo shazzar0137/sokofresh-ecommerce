@@ -22,7 +22,7 @@ export function HomeMealKits() {
             </h2>
             <p className="mt-2 text-sub text-ink-muted">Pick the meal. We pack everything for it, and the kit costs less than buying each item.</p>
           </div>
-          <Link href="/meal-kits" className="font-semibold text-brand underline underline-offset-4 hover:no-underline">
+          <Link href="/meal-kits" className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-4 hover:no-underline">
             All meal kits
           </Link>
         </div>

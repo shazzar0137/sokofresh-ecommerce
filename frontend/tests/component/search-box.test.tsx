@@ -70,29 +70,106 @@ describe("SearchBox (FE-06)", () => {
     expect(screen.getByRole("combobox")).toHaveValue("nyanya");
   });
 
-  it("does not call the API for a single character", async () => {
-    let calls = 0;
+  it("does not call the API for a single character (checked after a real call, so it cannot pass by timing, QA-7)", async () => {
+    const terms: string[] = [];
     server.use(
-      http.get("*/api/v1/products", () => {
-        calls += 1;
+      http.get("*/api/v1/products", ({ request }) => {
+        terms.push(new URL(request.url).searchParams.get("q") ?? "");
         return HttpResponse.json({ count: 0, next: null, previous: null, results: [] });
       }),
     );
     const user = userEvent.setup();
     renderWithQuery(<SearchBox />);
-    await user.type(screen.getByRole("combobox"), "m");
+    const box = screen.getByRole("combobox");
+    await user.type(box, "ma");
+    await waitFor(() => expect(terms).toEqual(["ma"]));
+    await user.clear(box);
+    await user.type(box, "m");
     await new Promise((r) => setTimeout(r, 400));
-    expect(calls).toBe(0);
+    expect(terms).toEqual(["ma"]);
   });
 
   it("if suggestions fail, the box still searches normally", async () => {
-    server.use(http.get("*/api/v1/products", () => HttpResponse.json({}, { status: 503 })));
+    let calls = 0;
+    server.use(
+      http.get("*/api/v1/products", () => {
+        calls += 1;
+        return HttpResponse.json({}, { status: 503 });
+      }),
+    );
     const user = userEvent.setup();
     renderWithQuery(<SearchBox />);
     await user.type(screen.getByRole("combobox"), "sukuma");
-    await new Promise((r) => setTimeout(r, 400));
+    await waitFor(() => expect(calls).toBeGreaterThan(0));
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No product names match/)).not.toBeInTheDocument();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/shop?q=sukuma"));
+  });
+
+  it("clicking a suggestion searches for it, and the pointer does not steal focus", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SearchBox />);
+    const box = screen.getByRole("combobox");
+    await user.type(box, "sukuma");
+    const option = within(await screen.findByRole("listbox")).getAllByRole("option")[0]!;
+    await user.click(option);
+    expect(navigation.push).toHaveBeenCalledWith("/shop?q=Sukuma%20wiki%20bunch");
+    expect(box).toHaveValue("Sukuma wiki bunch");
+  });
+
+  it("ArrowUp from the top wraps to the last suggestion", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SearchBox />);
+    const box = screen.getByRole("combobox");
+    await user.type(box, "ma");
+    const options = within(await screen.findByRole("listbox")).getAllByRole("option");
+    await user.keyboard("{ArrowUp}");
+    expect(box).toHaveAttribute("aria-activedescendant", options[options.length - 1]!.id);
+    await user.keyboard("{ArrowDown}");
+    expect(box).toHaveAttribute("aria-activedescendant", options[0]!.id);
+  });
+
+  it("leaving the box closes the list; Enter without a highlighted option submits what was typed", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SearchBox />);
+    const box = screen.getByRole("combobox");
+    await user.type(box, "ma");
+    await screen.findByRole("listbox");
+    await user.tab();
+    expect(box).toHaveAttribute("aria-expanded", "false");
+    await user.click(box);
+    await user.keyboard("{Enter}");
+    expect(navigation.push).toHaveBeenCalledWith("/shop?q=ma");
+  });
+
+  it("the highlighted suggestion has a visible ink bar, not only a pale background (A11Y-2)", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SearchBox />);
+    await user.type(screen.getByRole("combobox"), "ma");
+    const options = within(await screen.findByRole("listbox")).getAllByRole("option");
+    await user.keyboard("{ArrowDown}");
+    expect(options[0]).toHaveClass("border-ink");
+    expect(options[1]).toHaveClass("border-transparent");
+  });
+
+  it("says when no product names match, and still searches on Enter (UX-6)", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SearchBox />);
+    await user.type(screen.getByRole("combobox"), "zzqq");
+    expect(await screen.findByText("No product names match. Press Enter to search anyway.")).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(navigation.push).toHaveBeenCalledWith("/shop?q=zzqq");
+  });
+
+  it("clearing the box hides old suggestions at once (A11Y-7)", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SearchBox />);
+    const box = screen.getByRole("combobox");
+    await user.type(box, "ma");
+    await screen.findByRole("listbox");
+    await user.clear(box);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(box).toHaveAttribute("aria-expanded", "false");
   });
 });

@@ -1,8 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw/http";
+import { cacheLife } from "next/cache";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LoadedDemoDataBanner } from "@/components/common/demo-data-banner";
 import { LoadedHero } from "@/components/home/hero";
 import { LoadedMealKits } from "@/components/home/home-meal-kits";
 import { LoadedHomeProducts } from "@/components/home/home-products";
@@ -78,6 +78,28 @@ describe("catalogue-api + load", () => {
   });
 });
 
+describe("cache policy (F-9, review ARC-2)", () => {
+  it("shares a success for 30 s and keeps a failure for about a second only", async () => {
+    const spy = vi.mocked(cacheLife);
+    spy.mockClear();
+    await fetchStoreSettings();
+    expect(spy).toHaveBeenLastCalledWith({ stale: 30, revalidate: 30, expire: 300 });
+    server.use(http.get(`${BACKEND}/api/v1/store-settings`, () => problem(503, "service_unavailable")));
+    await fetchStoreSettings();
+    expect(spy).toHaveBeenLastCalledWith({ stale: 0, revalidate: 1, expire: 1 });
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("every cached fetcher applies the policy", async () => {
+    const spy = vi.mocked(cacheLife);
+    spy.mockClear();
+    const { fetchCategories, fetchDeliveryZones, fetchMealKits } = await import("@/features/catalogue/server/catalogue-api");
+    await Promise.all([fetchProducts({}), fetchCategories(), fetchMealKits({}), fetchDeliveryZones(), fetchStoreSettings()]);
+    expect(spy).toHaveBeenCalledTimes(5);
+    for (const call of spy.mock.calls) expect(call[0]).toEqual({ stale: 30, revalidate: 30, expire: 300 });
+  });
+});
+
 describe("ShopResults (FE-03..FE-06)", () => {
   it("lists the API's products, leaving out the one with an invalid price", async () => {
     render(await ShopResults({ searchParams: sp() }));
@@ -91,6 +113,11 @@ describe("ShopResults (FE-03..FE-06)", () => {
     render(await ShopResults({ searchParams: sp({ q: "nyanya" }) }));
     expect(screen.getByRole("list", { name: "Search results for nyanya" })).toHaveTextContent("Tomatoes 1kg");
     expect(summary()).toHaveTextContent("1 product for “nyanya”");
+  });
+
+  it("marks the Swahili category name in the summary (A11Y-5)", async () => {
+    render(await ShopResults({ searchParams: sp({ category: "matunda" }) }));
+    expect(within(summary()).getByText("Matunda")).toHaveAttribute("lang", "sw");
   });
 
   it("filters by the category in the address, marking the tab", async () => {
@@ -127,9 +154,26 @@ describe("ShopResults (FE-03..FE-06)", () => {
     expect(screen.getByRole("link", { name: "Clear search" })).toHaveAttribute("href", "/shop");
   });
 
-  it("an unknown category says so", async () => {
-    render(await ShopResults({ searchParams: sp({ category: "spaceships" }) }));
+  it("an unknown category says so, without asking the products API (SEC-1)", async () => {
+    let productCalls = 0;
+    server.events.on("request:start", ({ request }) => {
+      if (new URL(request.url).pathname === "/api/v1/products") productCalls += 1;
+    });
+    render(await ShopResults({ searchParams: sp({ category: "spaceships", q: "anything" }) }));
+    server.events.removeAllListeners();
     expect(screen.getByRole("heading", { name: "We couldn’t find that category" })).toBeInTheDocument();
+    expect(productCalls).toBe(0);
+  });
+
+  it("a page whose items were all dropped keeps its page links (ARC-5)", async () => {
+    server.use(
+      http.get(`${BACKEND}/api/v1/products`, () =>
+        HttpResponse.json({ count: 30, next: null, previous: "/api/v1/products?page=1", results: [{ ...products[5]! }] }),
+      ),
+    );
+    render(await ShopResults({ searchParams: sp({ page: "2" }) }));
+    expect(screen.getByText("The products on this page can’t be shown right now.")).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Pages" })).getByRole("link", { name: "Previous page" })).toHaveAttribute("href", "/shop");
   });
 
   it("a page past the end (404) offers the first page", async () => {
@@ -195,6 +239,13 @@ describe("MealKitResults", () => {
 });
 
 describe("Home sections with data", () => {
+  it("hero: staff heading streams into the same h1 (no fallback swap)", async () => {
+    server.use(http.get(`${BACKEND}/api/v1/store-settings`, () => HttpResponse.json({ ...storeSettings, hero_subheading: "Sub" })));
+    const { HeroText } = await import("@/components/home/hero");
+    expect(await HeroText({ field: "subheading" })).toBe("Sub");
+    expect(await HeroText({ field: "heading" })).toBe("Picked at dawn. At your gate by evening.");
+  });
+
   it("hero: design copy by default, staff copy when set; zones in the picker", async () => {
     const { unmount } = renderWithQuery(await LoadedHero());
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Picked at dawn. At your gate by evening.");
@@ -242,6 +293,15 @@ describe("Home sections with data", () => {
     expect(screen.getByRole("button", { name: /Delivery area/ })).toBeInTheDocument();
   });
 
+  it("header: the demo-data notice comes with the header, under the store's top bar (UX-2, PERF-2)", async () => {
+    server.use(http.get(`${BACKEND}/api/v1/delivery-zones`, () => HttpResponse.json([{ ...deliveryZones[0]!, is_demo: true }])));
+    renderWithQuery(await LoadedHeader());
+    const banner = screen.getByRole("banner");
+    const bar = within(banner).getByRole("list", { name: "Store announcements" });
+    const demo = within(banner).getByText("Demo data: prices, stock and fees are samples.");
+    expect(bar.compareDocumentPosition(demo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("header: API down keeps logo, search and basket", async () => {
     server.use(
       http.get(`${BACKEND}/api/v1/store-settings`, () => HttpResponse.error()),
@@ -261,12 +321,8 @@ describe("Home sections with data", () => {
     expect(within(contacts).getByRole("link", { name: "help@example.test" })).toHaveAttribute("href", "mailto:help@example.test");
   });
 
-  it("demo banner only when the API marks records as demo (F-15)", async () => {
-    const { container, unmount } = render(await LoadedDemoDataBanner());
-    expect(container).toBeEmptyDOMElement();
-    unmount();
-    server.use(http.get(`${BACKEND}/api/v1/delivery-zones`, () => HttpResponse.json([{ ...deliveryZones[0]!, is_demo: true }])));
-    render(await LoadedDemoDataBanner());
-    expect(screen.getByRole("note")).toHaveTextContent("Demo data");
+  it("no demo notice for real records (F-15)", async () => {
+    renderWithQuery(await LoadedHeader());
+    expect(document.querySelector("[data-demo-banner]")).toBeNull();
   });
 });

@@ -63,3 +63,20 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 | F-20 | Errors to handle | 503 `service_unavailable` (with `Retry-After`) when the database is briefly unavailable; 429 `rate_limited` with `Retry-After` |
 | F-18 | Free delivery per zone | `delivery-zones[].free_delivery_threshold_kes` is already the effective value (zone's own, else the store default, else `null` = none) |
 
+
+## Frontend response (2026-11-30, Phase 4 frontend)
+
+| # | Response | Where |
+|---|---|---|
+| F-9 | **Agreed and implemented.** Every server-side catalogue read is a Next.js cache function shared by all visitors for 30 s (`cacheLife` stale/revalidate 30 s); a failed call is kept for about 1 s only, so the next request retries. The server client sends no cookies. **Still open (KI-022):** with production Django settings, server-to-server calls to an `http://` `BACKEND_ORIGIN` are redirected to HTTPS and fail; the browser path (rewrite with `X-Forwarded-Proto` from the edge) works. Needs the Architect/owner decision with KI-014 | `frontend/src/features/catalogue/server/catalogue-api.ts` |
+| F-10 | **Agreed and implemented** by status: `out_of_stock` → "Sold out", Add disabled; `low` → "Only N left" (or "Only a few left" when `quantity_left` is null); `in_stock` → no note. An unknown status is treated as out of stock | `features/catalogue/mappers.ts` (`mapStock`), `components/products/product-labels.tsx` |
+| F-11 | **Agreed.** Prices, discounts, `separate_total_kes` and `saving_kes` are shown as sent, never recalculated. The mapper drops what would mislead: a product or kit with a non-positive or non-integer price is not listed; an old price not higher than the price, or a discount outside 1–99, is not shown; a kit comparison is shown only when `saving_kes` is positive | `mappers.ts` |
+| F-12 | **Agreed.** `null` and blank strings are treated the same | `mappers.ts` (`text()`) |
+| F-13 | **Agreed.** Unknown or null tones fall back to a per-category default | `mappers.ts`, `components/products/tile-tones.ts` |
+| F-14 | **Agreed.** Images go through `next/image`; allowed origins come from `MEDIA_ORIGINS` (production, KI-023) plus the local backend in development; any other URL is dropped (tile shown instead). Kit images with null sizes use `fill` | `src/config/media-origins.ts`, `next.config.ts` |
+| F-15 | **Agreed.** A site-wide "Demo data" note appears when products, kits or zones on the home page carry `is_demo: true` | `components/common/demo-data-banner.tsx` |
+| F-16 | **Agreed.** `page`/`page_size` are validated before sending; a 404 for a page past the end shows "That page doesn't exist" with a first-page link. `next`/`previous` are not used (page links are built from the shop's own address) | `features/catalogue/shop-params.ts`, `shop-results.tsx` |
+| F-17 | **Agreed.** `q` is cleaned (control characters removed, 100-character limit) and sent only from 2 characters; a 1-character search shows a hint and all products. Category slugs and `ordering` are validated; unknown categories show "We couldn't find that category" | `shop-params.ts` |
+| F-18 | **Agreed.** The zone's value is shown as is ("Delivery KES 150, free over KES 1,500") | `features/delivery/delivery-messages.ts` |
+| F-19 | **Agreed.** An item with `is_available: false` is named in the kit ("Ripe bananas is sold out") and the kit cannot be added | `components/meal-kits/meal-kit-card.tsx` |
+| F-20 | **Agreed.** 503, 429 and network failures show the shared friendly wording per section; the rest of the page keeps working (status 200) | `features/catalogue/server/load.ts` |

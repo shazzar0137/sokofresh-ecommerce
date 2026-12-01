@@ -1,8 +1,9 @@
 import { Suspense } from "react";
 
-import { mapStoreSettings, mapZone } from "@/features/catalogue/mappers";
+import { DemoDataNotice, hasDemoZones } from "@/components/common/demo-data-banner";
+import { mapStoreSettings, mapZones } from "@/features/catalogue/mappers";
 import { fetchDeliveryZones, fetchStoreSettings } from "@/features/catalogue/server/catalogue-api";
-import { load } from "@/features/catalogue/server/load";
+import { load, serverMapOptions } from "@/features/catalogue/server/load";
 import { announcementsFor } from "@/features/catalogue/store-messages";
 import { DeliveryAreaPicker } from "@/features/delivery/delivery-area-picker";
 
@@ -21,13 +22,16 @@ export function SiteHeaderWithData() {
 export async function LoadedHeader() {
   const [settings, zones] = await Promise.all([load(fetchStoreSettings), load(fetchDeliveryZones)]);
   const info = settings.ok ? mapStoreSettings(settings.data) : null;
+  const zoneModels = zones.ok ? mapZones(zones.data, serverMapOptions()) : null;
+  // Everything above <main> arrives in one piece, so the page moves at most once (PERF-2).
   return (
     <SiteHeader
+      demoNotice={<DemoDataNotice show={hasDemoZones(zoneModels)} />}
       announcements={info ? announcementsFor(info) : undefined}
       notice={info?.announcement}
       deliveryArea={
-        zones.ok && zones.data.length > 0 ? (
-          <DeliveryAreaPicker zones={zones.data.map(mapZone)} />
+        zoneModels && zoneModels.length > 0 ? (
+          <DeliveryAreaPicker zones={zoneModels} />
         ) : (
           <p className="px-2 text-small text-ink-muted">Delivery areas are unavailable right now.</p>
         )

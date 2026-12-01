@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { ErrorState } from "@/components/common/error-state";
+import { Pagination, readPage } from "@/components/common/pagination";
 import { EmptyState } from "@/components/common/states";
 import { MealKitGrid } from "@/components/meal-kits/meal-kit-card";
 import { Button } from "@/components/ui/button";
@@ -10,12 +11,6 @@ import { load, serverMapOptions } from "@/features/catalogue/server/load";
 import type { RawSearchParams } from "@/features/catalogue/shop-params";
 
 export const MEAL_KIT_PAGE_SIZE = 12;
-
-function readPage(value: string | string[] | undefined): number {
-  const raw = Array.isArray(value) ? value[0] : value;
-  const n = raw && /^\d{1,4}$/.test(raw) ? Number(raw) : 1;
-  return n >= 1 ? n : 1;
-}
 
 function pageHref(page: number): string {
   return page > 1 ? `/meal-kits?page=${page}` : "/meal-kits";
@@ -68,27 +63,7 @@ export async function MealKitResults({ searchParams }: { searchParams: Promise<R
   return (
     <div className="flex flex-col gap-6">
       <MealKitGrid kits={kits} label="Meal kits" headingLevel={2} />
-      {totalPages > 1 ? (
-        <nav aria-label="Pages" className="flex items-center justify-center gap-4">
-          {page > 1 ? (
-            <Button asChild variant="outline">
-              <Link href={pageHref(page - 1)} rel="prev">
-                Previous page
-              </Link>
-            </Button>
-          ) : null}
-          <span className="text-small text-ink-muted">
-            Page {page} of {totalPages}
-          </span>
-          {page < totalPages ? (
-            <Button asChild variant="outline">
-              <Link href={pageHref(page + 1)} rel="next">
-                Next page
-              </Link>
-            </Button>
-          ) : null}
-        </nav>
-      ) : null}
+      <Pagination page={page} totalPages={totalPages} hrefFor={pageHref} />
     </div>
   );
 }

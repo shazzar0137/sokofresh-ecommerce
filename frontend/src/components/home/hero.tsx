@@ -3,9 +3,9 @@ import { Suspense, type ComponentProps, type ReactNode } from "react";
 
 import { PageContainer } from "@/components/layout/page-container";
 import { Button } from "@/components/ui/button";
-import { mapStoreSettings, mapZone } from "@/features/catalogue/mappers";
+import { mapStoreSettings, mapZones } from "@/features/catalogue/mappers";
 import { fetchDeliveryZones, fetchStoreSettings } from "@/features/catalogue/server/catalogue-api";
-import { load } from "@/features/catalogue/server/load";
+import { load, serverMapOptions } from "@/features/catalogue/server/load";
 import { DeliveryAreaPicker, DeliveryEstimate } from "@/features/delivery/delivery-area-picker";
 
 import { HeroIllustration } from "./hero-illustration";
@@ -21,15 +21,17 @@ export function HeroView({
   subheading = DEFAULT_HERO_SUBHEADING,
   delivery,
 }: {
-  heading?: string;
-  subheading?: string;
+  heading?: ReactNode;
+  subheading?: ReactNode;
   delivery: ReactNode;
 }) {
   return (
     <section aria-labelledby="hero-title" className="bg-cream py-10 md:py-16 lg:py-20">
       <PageContainer className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
-        <div className="max-w-[47rem]">
-          <h1 id="hero-title" className="font-display text-display font-extrabold text-ink">
+        {/* min-w-0 and wrap-anywhere: with very large text a long word may break rather than
+            push the page sideways (WCAG 1.4.4, review A11Y-3). */}
+        <div className="min-w-0 max-w-[47rem]">
+          <h1 id="hero-title" className="font-display text-display font-extrabold wrap-anywhere text-ink">
             {heading}
           </h1>
           <p className="mt-5 text-lead text-ink-muted">{subheading}</p>
@@ -72,23 +74,48 @@ function HeroDeliveryPlaceholder() {
   );
 }
 
+/**
+ * The hero itself is never inside a Suspense fallback: the <h1> is the largest
+ * element on first paint (LCP), and swapping a fallback copy for the loaded one
+ * made the browser record a second, later LCP (performance review). Only the
+ * heading text, subheading text and delivery area stream in.
+ */
 export function Hero() {
   return (
-    <Suspense fallback={<HeroView delivery={<HeroDeliveryPlaceholder />} />}>
-      <LoadedHero />
-    </Suspense>
+    <HeroView
+      heading={
+        <Suspense fallback={DEFAULT_HERO_HEADING}>
+          <HeroText field="heading" />
+        </Suspense>
+      }
+      subheading={
+        <Suspense fallback={DEFAULT_HERO_SUBHEADING}>
+          <HeroText field="subheading" />
+        </Suspense>
+      }
+      delivery={
+        <Suspense fallback={<HeroDeliveryPlaceholder />}>
+          <LoadedHeroDelivery />
+        </Suspense>
+      }
+    />
   );
 }
 
-/** Exported for tests. */
-export async function LoadedHero() {
-  const [settings, zones] = await Promise.all([load(fetchStoreSettings), load(fetchDeliveryZones)]);
+/** Staff's hero text from store settings, or the design's copy. */
+export async function HeroText({ field }: { field: "heading" | "subheading" }) {
+  const settings = await load(fetchStoreSettings);
   const info = settings.ok ? mapStoreSettings(settings.data) : null;
-  return (
-    <HeroView
-      heading={info?.heroHeading ?? undefined}
-      subheading={info?.heroSubheading ?? undefined}
-      delivery={<HeroDelivery zones={zones.ok ? zones.data.map(mapZone) : null} />}
-    />
-  );
+  return field === "heading" ? (info?.heroHeading ?? DEFAULT_HERO_HEADING) : (info?.heroSubheading ?? DEFAULT_HERO_SUBHEADING);
+}
+
+/** Exported for tests. */
+export async function LoadedHeroDelivery() {
+  const zones = await load(fetchDeliveryZones);
+  return <HeroDelivery zones={zones.ok ? mapZones(zones.data, serverMapOptions()) : null} />;
+}
+
+/** Exported for tests: the whole hero with its data resolved. */
+export async function LoadedHero() {
+  return <HeroView heading={await HeroText({ field: "heading" })} subheading={await HeroText({ field: "subheading" })} delivery={await LoadedHeroDelivery()} />;
 }

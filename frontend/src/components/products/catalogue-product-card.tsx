@@ -28,12 +28,25 @@ export function CatalogueProductCard({
       tone={product.tone}
       headingLevel={headingLevel}
       media={<ProductImage image={product.image} categorySlug={product.categorySlug} priority={priorityImage} />}
-      action={<AddToBasketButton itemName={product.name} soldOut={product.stock.status === "out_of_stock"} />}
+      action={
+        <AddToBasketButton
+          slug={product.slug}
+          kind="product"
+          itemName={product.name}
+          soldOut={product.stock.status === "out_of_stock"}
+          className="w-full sm:w-auto"
+        />
+      }
     />
   );
 }
 
-/** Responsive grid: 2 columns on phones, 3 on tablets, 5 on desktop (design p1/p2). */
+/**
+ * Responsive grid: 2 columns on phones, 3 on tablets, 4–5 on desktop (design
+ * p1/p2). On phones the column width is in rem, so with large system text
+ * (e.g. Android font size 200%) the grid falls back to one column instead of
+ * clipping product names (WCAG 1.4.4, review A11Y-3).
+ */
 export function ProductGrid({
   products,
   label,
@@ -46,7 +59,10 @@ export function ProductGrid({
   prioritiseFirst?: number;
 }) {
   return (
-    <ul aria-label={label} className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+    <ul
+      aria-label={label}
+      className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+    >
       {products.map((product, index) => (
         <li key={product.slug}>
           <CatalogueProductCard product={product} headingLevel={headingLevel} priorityImage={index < prioritiseFirst} />

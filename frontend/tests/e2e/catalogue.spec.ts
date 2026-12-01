@@ -74,7 +74,8 @@ test.describe("shop: filters, search and URL state", () => {
     });
     await page.goto('/shop?q=sukuma <img src=x onerror="alert(1)">');
     await expect(page.getByRole("heading", { level: 2 })).toContainText('<img src=x onerror="alert(1)">');
-    expect(await page.locator("main img").count()).toBe(0);
+    // The term is text inside the heading, never an element.
+    expect(await page.getByRole("heading", { level: 2 }).locator("img").count()).toBe(0);
     expect(dialogOpened).toBe(false);
   });
 
@@ -125,6 +126,18 @@ test.describe("shop: filters, search and URL state", () => {
   });
 });
 
+test.describe("loading states (QA-9)", () => {
+  test("a slow API shows the loading placeholder, then the results, without breaking the page", async ({ page }) => {
+    // A unique term per run, so the 30-second shared cache never answers instantly.
+    const term = `slow${Date.now()}`;
+    await page.goto(`/shop?q=${term}`, { waitUntil: "commit" });
+    await expect(page.getByRole("main").getByText("Loading products…")).toBeVisible();
+    await expect(page.getByRole("banner")).toBeVisible();
+    await expect(page.getByRole("heading", { name: `No products match “${term}”` })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("main").getByText("Loading products…")).toHaveCount(0);
+  });
+});
+
 test.describe("API failures are handled per section", () => {
   test("503 from the backend: friendly message, the rest of the page works", async ({ page }) => {
     const response = await page.goto("/shop?q=fail-503");
@@ -149,8 +162,7 @@ test.describe("product cards and the Add control (basket is Phase 5)", () => {
     await page.goto("/shop");
     const add = page.getByRole("button", { name: "Add Tomatoes 1kg to basket" });
     await add.click();
-    const card = page.getByRole("article", { name: "Tomatoes 1kg" });
-    await expect(card.getByRole("status")).toHaveText(/Nothing was added/);
+    await expect(page.getByRole("status").filter({ hasText: "not added" })).toHaveText(/Tomatoes 1kg: not added\. Online ordering opens soon/);
     await expect(page.getByRole("link", { name: "Basket" })).toBeVisible(); // still no invented count
     await expect(page.getByText(/added to (your )?basket/i)).toHaveCount(0);
   });
@@ -159,6 +171,22 @@ test.describe("product cards and the Add control (basket is Phase 5)", () => {
     await page.goto("/shop?category=matunda");
     const card = page.getByRole("article", { name: "Ripe bananas" });
     await expect(card.getByRole("button", { name: "Ripe bananas is sold out" })).toBeDisabled();
+  });
+
+  test("a product photo from the allowed media host goes through the image optimiser (F-14, QA-2)", async ({ page, request }) => {
+    await page.goto("/shop?category=maziwa-mayai");
+    const photo = page.getByRole("article", { name: "Fresh milk 1L" }).getByRole("img", { name: "A one-litre bottle of fresh milk" });
+    await expect(photo).toBeAttached();
+    const src = (await photo.getAttribute("src"))!;
+    expect(src).toMatch(/^\/_next\/image\?url=https%3A%2F%2Fmedia\.example\.test%2F/);
+    // Allowed host: the optimiser accepts the URL (it then fails to reach the made-up host,
+    // which is fine). A host that is not allowed is refused with 400.
+    expect((await request.get(src)).status()).not.toBe(400);
+    const notAllowed = src.replace("media.example.test", "evil.example.test");
+    expect((await request.get(notAllowed)).status()).toBe(400);
+    // Cards without a photo show the decorative drawing, not a broken image.
+    await page.goto("/shop?category=mboga");
+    expect(await page.getByRole("list", { name: "Products" }).getByRole("img").count()).toBe(0);
   });
 
   test("prices: old price only when higher, discount from the API", async ({ page }) => {

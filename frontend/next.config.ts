@@ -62,6 +62,10 @@ export function buildNextConfig({
     // Product images will come from Cloudflare R2; the host is added when the
     // bucket exists (ADR-0007). Until then no remote images are allowed.
     remotePatterns: toRemotePatterns(mediaOrigins),
+    // No local images are optimised: without this, /_next/image?url=/api/v1/…
+    // would make the server fetch any same-origin path through the rewrites
+    // (review SEC-2). Add a pattern here if local images are ever needed.
+    localPatterns: [],
     // Development only: Django serves uploads from a local address, which the
     // image optimiser refuses by default (SSRF protection). Never in production.
     dangerouslyAllowLocalIP: isDev,

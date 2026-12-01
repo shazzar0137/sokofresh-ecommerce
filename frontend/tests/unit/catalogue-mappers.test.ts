@@ -10,6 +10,7 @@ import {
   mapStock,
   mapStoreSettings,
   mapZone,
+  mapZones,
   text,
 } from "@/features/catalogue/mappers";
 import { deliveryZones, mealKits, products, storeSettings } from "@/mocks/fixtures/catalogue";
@@ -148,10 +149,18 @@ describe("mapMealKit (F-11, F-19)", () => {
     expect(mapMealKit({ ...ugali!, price_kes: 0 }, options)).toBeNull();
   });
 
-  it("keeps quantities, defaulting a bad one to 1", () => {
-    const kit = mapMealKit({ ...ugali!, items: [{ ...ugali!.items[1]!, quantity: -2 }] }, options);
-    expect(kit?.items[0]?.quantity).toBe(1);
+  it("keeps quantities; a bad quantity makes the kit unavailable (contents unclear, ARC-4)", () => {
+    const onDrop = vi.fn();
+    const kit = mapMealKit({ ...ugali!, items: [{ ...ugali!.items[1]!, quantity: -2 }] }, { ...options, onDrop });
+    expect(kit).toMatchObject({ isAvailable: false, items: [{ quantity: 1 }] });
+    expect(onDrop).toHaveBeenCalledWith("meal-kit", "ugali-na-sukuma", "unclear contents: kit marked unavailable");
     expect(mapMealKit(ugali!, options)?.items[1]?.quantity).toBe(3);
+  });
+
+  it("a kit with an unreadable or no item cannot be added (ARC-4)", () => {
+    const nameless = { ...ugali!.items[0]!, product: { ...ugali!.items[0]!.product, name_en: "  " } };
+    expect(mapMealKit({ ...ugali!, items: [nameless, ugali!.items[1]!] }, options)).toMatchObject({ isAvailable: false });
+    expect(mapMealKit({ ...ugali!, items: [] }, options)).toMatchObject({ isAvailable: false });
   });
 });
 
@@ -163,13 +172,24 @@ describe("mapZone (A-12)", () => {
   });
 
   it("never gives a slot zone minutes, even if the API sent some", () => {
-    expect(mapZone({ ...ruaka!, eta_min_minutes: 30, eta_max_minutes: 60 }).eta).toBeNull();
+    expect(mapZone({ ...ruaka!, eta_min_minutes: 30, eta_max_minutes: 60 })?.eta).toBeNull();
+  });
+
+  it("drops a zone with an unknown mode or county, and says why (ARC-4)", () => {
+    const onDrop = vi.fn();
+    const zones = mapZones(
+      [kilimani!, { ...ruaka!, mode: "drone" as never }, { ...kitengela!, county: "mombasa" as never }],
+      { onDrop },
+    );
+    expect(zones.map((z) => z.slug)).toEqual(["kilimani"]);
+    expect(onDrop).toHaveBeenCalledTimes(2);
+    expect(onDrop).toHaveBeenCalledWith("delivery-zone", "ruaka", "unknown mode or county");
   });
 
   it("drops inconsistent ETAs and invalid fees", () => {
-    expect(mapZone({ ...kilimani!, eta_min_minutes: 90, eta_max_minutes: 45 }).eta).toBeNull();
-    expect(mapZone({ ...kilimani!, eta_min_minutes: 0 }).eta).toBeNull();
-    expect(mapZone({ ...kilimani!, fee_kes: -10 }).fee).toBeNull();
+    expect(mapZone({ ...kilimani!, eta_min_minutes: 90, eta_max_minutes: 45 })?.eta).toBeNull();
+    expect(mapZone({ ...kilimani!, eta_min_minutes: 0 })?.eta).toBeNull();
+    expect(mapZone({ ...kilimani!, fee_kes: -10 })?.fee).toBeNull();
     expect(mapZone(kitengela!)).toMatchObject({ fee: 0, coverage: null });
   });
 });
@@ -186,6 +206,11 @@ describe("store settings and categories", () => {
       freeDeliveryThreshold: null,
       storeName: "SokoFresh",
     });
+  });
+
+  it("a free-delivery threshold of 0 or less means none (QA-10)", () => {
+    expect(mapZone({ ...deliveryZones[0]!, free_delivery_threshold_kes: 0 })?.freeDeliveryThreshold).toBeNull();
+    expect(mapStoreSettings({ ...storeSettings, free_delivery_threshold_kes: -5 }).freeDeliveryThreshold).toBeNull();
   });
 
   it("drops a nameless category", () => {

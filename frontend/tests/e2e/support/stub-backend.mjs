@@ -5,6 +5,7 @@
 //   following the backend's documented rules (CONTRACTS.md F-16, F-17).
 // - Two search terms trigger failures, so error states can be tested end to
 //   end: q=fail-503 → 503 with Retry-After, q=fail-network → connection reset.
+// - q=slow… answers after 1.5 s, so loading states can be seen (review QA-9).
 // - Any other path echoes what the Next.js rewrite forwarded and sets a CSRF
 //   cookie like Django does (rewrite tests, review QA-6).
 import { createServer } from "node:http";
@@ -56,6 +57,10 @@ function catalogue(req, res, url) {
       }
       if (q === "fail-network") {
         req.socket.destroy();
+        return true;
+      }
+      if (q?.startsWith("slow")) {
+        setTimeout(() => json(res, 200, paginate([], 1, 24, "/api/v1/products")), 1500);
         return true;
       }
       if (q !== null && (q.trim().length < 2 || q.length > 100)) {

@@ -14,7 +14,7 @@ export function WhyUs({ payOnDelivery }: { payOnDelivery: boolean }) {
       : []),
     { icon: Wheat, title: "Named farms", text: "Every product shows where it grew, so you can see who to thank." },
     // Slot cut-off times are not set yet (pending owner decision), so no "order by 2pm" promise.
-    { icon: Clock, title: "Evening slots", text: "Further out? Pick a delivery slot and it reaches you before you start cooking." },
+    { icon: Clock, title: "Delivery slots", text: "Further out? Pick a delivery slot that suits you, and we bring your order then." },
     // The design's "Fresh guarantee" (refunds) waits for the written refund policy (D-16, FR-33).
     { icon: Sunrise, title: "Picked this morning", text: "We buy what the farmers harvested at dawn, so stock is limited and fresh." },
   ];

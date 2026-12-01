@@ -18,7 +18,7 @@ import { MealKitGrid } from "@/components/meal-kits/meal-kit-card";
 import { ProductGrid } from "@/components/products/catalogue-product-card";
 import { CategoryTabs } from "@/components/products/category-tabs";
 import { DemoDataNotice } from "@/components/common/demo-data-banner";
-import { mapCategory, mapMealKits, mapProducts, mapZone } from "@/features/catalogue/mappers";
+import { mapCategory, mapMealKits, mapProducts, mapZones } from "@/features/catalogue/mappers";
 import { DeliveryAreaPicker } from "@/features/delivery/delivery-area-picker";
 import { categories, deliveryZones, mealKits, products } from "@/mocks/fixtures/catalogue";
 import { ProductCard } from "@/components/products/product-card";
@@ -28,7 +28,7 @@ import { axeViolations, describeViolations } from "../support/axe";
 import { renderWithQuery } from "../support/render";
 
 const opts = { allowedImageOrigins: [] };
-const zones = deliveryZones.map(mapZone);
+const zones = mapZones(deliveryZones);
 
 const cases: [string, React.ReactElement][] = [
   ["SiteHeader", <SiteHeader key="h" announcements={["Free delivery over KES 1,500"]} basketCount={2} />],

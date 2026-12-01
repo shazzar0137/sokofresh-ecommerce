@@ -30,10 +30,11 @@ describe("resolveMediaOrigins (F-14)", () => {
     expect(() => resolveMediaOrigins({ MEDIA_ORIGINS: value }, { isDev: false, backendOrigin: "https://x" })).toThrow(message);
   });
 
-  it("accepts plain http only for a local address", () => {
-    expect(resolveMediaOrigins({ MEDIA_ORIGINS: "http://localhost:9000" }, { isDev: false, backendOrigin: "https://x" })).toEqual([
+  it("accepts plain http only for a local address, and only in development (SEC-5)", () => {
+    expect(resolveMediaOrigins({ MEDIA_ORIGINS: "http://localhost:9000" }, { isDev: true, backendOrigin: "http://127.0.0.1:8000" })).toContain(
       "http://localhost:9000",
-    ]);
+    );
+    expect(() => resolveMediaOrigins({ MEDIA_ORIGINS: "http://localhost:9000" }, { isDev: false, backendOrigin: "https://x" })).toThrow(/https/);
   });
 });
 

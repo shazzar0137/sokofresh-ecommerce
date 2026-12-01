@@ -26,9 +26,10 @@ export default function SearchSuggestionSource({
 }: {
   term: string;
   enabled: boolean;
-  onResults: (suggestions: Suggestion[]) => void;
+  /** Results for `term`, or null while none are loaded (or on failure). */
+  onResults: (term: string, suggestions: Suggestion[] | null) => void;
 }) {
-  const { data } = useQuery({
+  const { data, isError } = useQuery({
     queryKey: ["product-suggestions", term],
     enabled,
     staleTime: 30_000,
@@ -41,7 +42,8 @@ export default function SearchSuggestionSource({
     },
   });
   useEffect(() => {
-    onResults(enabled ? (data ?? []) : []);
-  }, [data, enabled, onResults]);
+    // A failure shows nothing (the box still searches normally), not "no matches".
+    onResults(term, enabled && data && !isError ? data : null);
+  }, [term, data, enabled, isError, onResults]);
   return null;
 }
