@@ -90,6 +90,9 @@ test.describe("application shell and navigation", () => {
   test("the first Tab focuses the skip link, which moves focus to main content", async ({ page, isMobile }) => {
     test.skip(isMobile, "Keyboard navigation is checked on desktop");
     await page.goto("/");
+    // Wait for the streamed header to settle: pressing Tab while React replaces the
+    // header's placeholder could land focus before the swap (flaky once in CI).
+    await expect(page.getByRole("banner").getByRole("button", { name: /Delivery area/ })).toBeVisible();
     await page.keyboard.press("Tab");
     const skip = page.getByRole("link", { name: "Skip to main content" });
     await expect(skip).toBeFocused();

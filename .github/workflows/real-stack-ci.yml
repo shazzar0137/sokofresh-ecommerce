@@ -85,9 +85,10 @@ jobs:
           export DJANGO_PHONE_HASH_KEY
           (cd backend && uv run python manage.py migrate --noinput)
           # Sample catalogue for the Phase 4 checks (demo records, never real data).
-          # The seed refuses production settings unless explicitly allowed; this is a
-          # throw-away CI database, so it is allowed for this one command only.
-          (cd backend && DJANGO_ALLOW_DEMO_SEED=true uv run python manage.py seed_demo_catalogue --with-store-settings)
+          # The seed refuses production settings by design (backend SEC-6); as the backend
+          # documents, it runs with development settings against the same throw-away CI
+          # database. The server itself still runs with production settings.
+          (cd backend && DJANGO_SETTINGS_MODULE=config.settings.dev uv run python manage.py seed_demo_catalogue --with-store-settings)
           # Each server's own output goes to its log, so nothing keeps this step's
           # output open (re-review RR-6).
           (cd backend && exec nohup uv run python manage.py runserver 127.0.0.1:8000 --noreload) > "$RUNNER_TEMP/django.log" 2>&1 &
