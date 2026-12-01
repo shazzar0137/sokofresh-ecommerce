@@ -111,7 +111,7 @@ Medium:
 | ARC-4 | Fast/slots by per-zone mode vs the 42 km rule | Decided by D-062; demo zones corrected |
 | ARC-5 | PROJECT_STATE contradictions (merge states, `main` hash) | Fixed in this update |
 | PERF-1 | No stale-while-revalidate in the production cache handler; comments overstated it | Documented (CONTRACTS F-9); planned change in Phase 5 |
-| PERF-2 | One shared bucket for all server-rendered traffic (DoS) | Fixed by D-061 |
+| PERF-2 | One shared bucket for all server-rendered traffic (DoS) | Partly fixed by D-061 (own bucket, 10× limit); the rest is KI-027 (RR-1) |
 | QA-3 | Real-backend spec did not compare prices | Fixed |
 
 Low (fixed): ARC-6/API-3/PERF-3 slug length 80; FSEC-1 cross-spawn 7.1.2; FSEC-2 bidi controls stripped; A11Y-2 wa.me link; BSEC-5 audit-log search 500; BSEC-6/INT-4/ARC-7 https media URL required; BSEC-7 weak hash-key values refused; API-10 trust-strip fallback; QA-4/6/7 tests; INT-9 test regex; PERF-10 contract path; API-15 ADR-0004 version.
@@ -173,7 +173,7 @@ The re-review fix commit is re-checked on PR #6.
   - The key is server-only, enforced by the production build check.
   - Production refuses weak keys.
   - Trusting `X-Forwarded-Proto` remains safe only if Django is reachable solely from the Next.js server and the edge overwrites the header. This is a KI-014 deployment blocker.
-  - Still blocking deployment: KI-007 (admin MFA), KI-013 (admin static files), KI-014 (client IP and proxy topology), KI-023 (media storage).
+  - Still blocking deployment: KI-007 (admin MFA), KI-013 (admin static files), KI-014 (client IP and proxy topology), KI-023 (media storage), KI-027 (per-visitor limit for storefront pages; private backend hop).
 - **Accessibility:** axe has 0 violations. The 200% text issue is fixed. WebKit, real-device and screen-reader checks are still open (KI-016).
 - **Risks:**
   - The first-load JS budget has about 2 KB left for Phase 5 (KI-018).
