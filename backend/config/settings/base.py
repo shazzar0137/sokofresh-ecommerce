@@ -32,7 +32,8 @@ PHONE_HASH_KEY = env("DJANGO_PHONE_HASH_KEY", default=SECRET_KEY)
 # Shared secret the storefront's server sends on its server-to-server calls
 # (header X-SokoFresh-Storefront-Key), so Django can give them their own rate
 # limit (D-061). Empty: no request is treated as the storefront server.
-STOREFRONT_SERVER_KEY = env("DJANGO_STOREFRONT_SERVER_KEY", default="")
+# Stripped like the frontend does, so stray spaces cannot silently break the match (review RR-2).
+STOREFRONT_SERVER_KEY = env("DJANGO_STOREFRONT_SERVER_KEY", default="").strip()
 DEBUG = False
 ALLOWED_HOSTS: list[str] = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 

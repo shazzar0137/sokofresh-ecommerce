@@ -1,6 +1,6 @@
 # System Architecture (Current, Approved)
 
-_Status: **Approved baseline, 2026-11-26.** Decision record and full reasoning: `TECHNICAL_ARCHITECTURE_PROPOSAL_2026-11.md`. Decisions: ADR-0001 to ADR-0014. Implemented so far: the Phase 3 foundations (both applications, the shared contract, CI); the business features below start in Phase 4. What exists is recorded in `PROJECT_STATE/01_CURRENT_STATE.md`._
+_Status: **Approved baseline, 2026-11-26.** Decision record and full reasoning: `TECHNICAL_ARCHITECTURE_PROPOSAL_2026-11.md`. Decisions: ADR-0001 to ADR-0014. Implemented so far: the Phase 3 foundations (both applications, the shared contract, CI) and the Phase 4 catalogue slice (catalogue, inventory, store settings, delivery zones, Django admin, public read API, storefront pages); basket and later features start in Phase 5. What exists is recorded in `PROJECT_STATE/01_CURRENT_STATE.md`._
 
 ## 1. Big picture
 
@@ -30,11 +30,13 @@ flowchart LR
 
 The browser sees one website. Next.js serves pages and forwards `/api/*` and `/_allauth/*` to Django, so login cookies are first-party and no cross-origin setup is needed. Django owns every business rule, the database and the staff admin ("Django admin is king").
 
+Server-rendered pages also call Django directly from the Next.js server (`BACKEND_ORIGIN`), cached for 30 s and shared by all visitors. These calls send `X-Forwarded-Proto: https` and a shared server-only key (`X-SokoFresh-Storefront-Key`), which gives them their own rate limit instead of all visitors sharing one IP's limit (D-061). The key never reaches the browser. In production `BACKEND_ORIGIN` must be reachable only from the Next.js server (KI-014).
+
 ## 2. Responsibilities
 
 | Part | Owns | Must not |
 |---|---|---|
-| Frontend (Next.js) | Pages, rider screens, calling the API, showing server-calculated prices/stock/status | Calculate authoritative prices, stock or payment status; hold secrets |
+| Frontend (Next.js) | Pages, rider screens, calling the API, showing server-calculated prices/stock/status | Calculate authoritative prices, stock or payment status; send secrets to the browser (its server holds only the storefront key, D-061) |
 | Backend (Django) | Business rules, prices, stock, basket, orders, payments, delivery, auth, admin | Render the storefront |
 | Database | Persistent data; only Django connects | Be reached by the browser |
 | `shared/contracts/` | Generated OpenAPI contract (drift-checked in CI) | Be hand-edited |

@@ -16,6 +16,7 @@
 """
 
 import hmac
+import logging
 from datetime import timedelta
 
 from django.conf import settings
@@ -27,6 +28,7 @@ from rest_framework.throttling import BaseThrottle, SimpleRateThrottle
 from .models import RateLimitCounter
 
 CACHE_SECONDS = 30
+logger = logging.getLogger(__name__)
 STOREFRONT_KEY_HEADER = "HTTP_X_SOKOFRESH_STOREFRONT_KEY"
 
 
@@ -34,7 +36,13 @@ def is_storefront_server(request) -> bool:
     """True when the request carries the storefront server's key (D-061)."""
     expected = settings.STOREFRONT_SERVER_KEY
     sent = request.META.get(STOREFRONT_KEY_HEADER, "")
-    return bool(expected) and hmac.compare_digest(sent.encode(), expected.encode())
+    matched = bool(expected) and hmac.compare_digest(sent.encode(), expected.encode())
+    if sent and not matched:
+        # A key that is sent but does not match means the two sides are out of
+        # step (e.g. rotated on one side only): the storefront then shares the
+        # visitor limit. Log it (never the value) so it is visible (review RR-2).
+        logger.warning("storefront key header present but not accepted")
+    return matched
 
 
 _INCREMENT_SQL = (

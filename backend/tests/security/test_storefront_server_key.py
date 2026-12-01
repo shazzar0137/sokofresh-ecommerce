@@ -60,3 +60,12 @@ def test_a_wrong_key_counts_as_a_visitor(client, low_rates, sent):
 @override_settings(STOREFRONT_SERVER_KEY="")
 def test_without_a_configured_key_nobody_is_the_storefront_server(client, low_rates):
     assert _statuses(client, 3, **{HEADER: ""}) == [200, 200, 429]
+
+
+def test_wrong_key_is_logged_without_its_value(client, settings, caplog):
+    """A mismatched key is visible in the logs, but its value never is (RR-2)."""
+    settings.STOREFRONT_SERVER_KEY = "x" * 40
+    with caplog.at_level("WARNING", logger="apps.core.public_api"):
+        client.get("/api/v1/categories", HTTP_X_SOKOFRESH_STOREFRONT_KEY="wrong-key-value")
+    assert "storefront key header present but not accepted" in caplog.text
+    assert "wrong-key-value" not in caplog.text
