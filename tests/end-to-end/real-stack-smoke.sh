@@ -6,7 +6,8 @@
 # checks the things only the two together can show: the same-origin rewrite,
 # the CSRF bootstrap and token flow, the trusted storefront origin, first-party
 # cookies, and the allauth paths, cookie and header names the frontend relies on
-# (frontend/src/api/csrf.ts), which are not in openapi.yaml.
+# (frontend/src/api/csrf.ts), which are not in openapi.yaml; and (Phase 4) that
+# server-rendered pages show the real catalogue at the API's prices.
 #
 # Usage: STOREFRONT_URL=http://127.0.0.1:3999 SITE_ORIGIN=https://www.sokofresh.example \
 #        tests/end-to-end/real-stack-smoke.sh
@@ -93,9 +94,7 @@ check "auth/login 404 comes from Django" yes \
   "$(grep -qi '^content-type: application/problem+json' "$WORK/headers" && echo yes || echo no)"
 
 # 7. Phase 4 catalogue through the rewrite (the browser's path; requires the demo
-#    seed, see real-stack-ci.yml). Server-rendered pages call Django directly and
-#    are covered by the frontend's real-backend Playwright spec; with production
-#    Django settings those direct calls are redirected to HTTPS (KI-022, open).
+#    seed, see real-stack-ci.yml).
 code=$(status "${EDGE[@]}" "$STOREFRONT_URL/api/v1/products?q=sukma&page_size=5")
 check "GET products search (typo-tolerant) through Next.js" 200 "$code"
 check "search finds sukuma" yes "$(grep -qi '"slug": *"sukuma-wiki"' "$WORK/body" && echo yes || echo no)"
@@ -104,8 +103,53 @@ code=$(status "${EDGE[@]}" "$STOREFRONT_URL/api/v1/delivery-zones")
 check "GET delivery-zones through Next.js" 200 "$code"
 code=$(status "${EDGE[@]}" "$STOREFRONT_URL/api/v1/products?q=x")
 check "1-letter search is rejected by Django (422)" 422 "$code"
-code=$(status "${EDGE[@]}" "$STOREFRONT_URL/shop")
-check "GET /shop renders (200) even if a section cannot load" 200 "$code"
+
+# 8. What a customer actually sees (Phase 4 integration review QA-1 / ARC-1):
+#    server-rendered pages call Django directly (D-061). A 200 alone proved
+#    nothing: with production settings every section showed an error and this
+#    script still passed. Now the HTML must hold real catalogue content, the
+#    same price the API gives, and no section error.
+code=$(status "${EDGE[@]}" "$STOREFRONT_URL/api/v1/products?ordering=price&page_size=1")
+check "GET the cheapest product from the API" 200 "$code"
+api_price=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["results"][0]["price_kes"])' "$WORK/body")
+api_name=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["results"][0]["name_en"])' "$WORK/body")
+rendered() {  # rendered <path> <label>: page HTML into $WORK/page
+  code=$(status "${EDGE[@]}" "$STOREFRONT_URL$1")
+  cp "$WORK/body" "$WORK/page"
+  check "GET $1 ($2)" 200 "$code"
+}
+no_section_errors() {  # no_section_errors <path>
+  check "$1 shows no section error" none "$(python3 -c '
+import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+for phrase in ("couldn\u2019t load", "couldn\u2019t reach", "unavailable right now", "briefly unavailable",
+               "Too many attempts", "Something went wrong on our side", "taking too long"):
+    if re.search(phrase.replace("\u2019", "[\u2019\x27]"), html):
+        print(phrase); break
+else:
+    print("none")' "$WORK/page")"
+}
+has_price() {  # has_price <name> <price>: the product name and "KES <price>" are in the page
+  python3 -c '
+import sys
+html = open(sys.argv[1], encoding="utf-8").read().replace("\u00a0", " ").replace("&nbsp;", " ")
+name, price = sys.argv[2], int(sys.argv[3])
+print("yes" if name in html and f"KES {price:,}" in html else "no")' "$WORK/page" "$1" "$2"
+}
+rendered "/shop?ordering=price" "shop, cheapest first"
+no_section_errors "/shop"
+check "/shop lists the cheapest product at the API's price (KES $api_price)" yes "$(has_price "$api_name" "$api_price")"
+rendered "/" "home"
+no_section_errors "/"
+check "home lists featured products with KES prices" yes \
+  "$(grep -q 'aria-label="Featured products"' "$WORK/page" && grep -q 'KES' "$WORK/page" && echo yes || echo no)"
+check "home lists meal kits" yes "$(grep -q 'aria-label="Meal kits"' "$WORK/page" && echo yes || echo no)"
+code=$(status "${EDGE[@]}" "$STOREFRONT_URL/api/v1/delivery-zones")
+zone_name=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[0]["name"])' "$WORK/body")
+check "home header offers the API's delivery area ($zone_name)" yes \
+  "$(grep -qF "$zone_name" "$WORK/page" && echo yes || echo no)"
+rendered "/meal-kits" "meal kits"
+no_section_errors "/meal-kits"
 
 rm -rf "$WORK"
 if ((FAILURES > 0)); then

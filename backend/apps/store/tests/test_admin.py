@@ -512,6 +512,13 @@ def test_mark_as_real_removes_the_demo_flag(boss):
     assert product.is_demo is False
 
 
+def test_audit_log_search_works(staff, data):
+    """BSEC-5: any search used to give HTTP 500 (unknown first_name/last_name)."""
+    for term in ["Tomatoes", "0712", "anything"]:
+        response = staff.get(f"{ADMIN}auditlog/logentry/", {"q": term})
+        assert response.status_code == 200, term
+
+
 def test_audit_log_shows_staff_only_models_they_may_view(staff, staff_user, data):
     """SEC-7: history of a model Staff cannot view is hidden from them."""
     from auditlog.models import LogEntry

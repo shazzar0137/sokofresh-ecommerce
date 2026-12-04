@@ -44,7 +44,7 @@ describe("SiteHeader", () => {
   it("shows announcements only when given (store settings, Phase 4)", () => {
     const { rerender } = renderWithQuery(<SiteHeader />);
     expect(screen.queryByRole("list", { name: "Store announcements" })).not.toBeInTheDocument();
-    rerender(<SiteHeader announcements={["Free delivery over KES 1,500", "Pay on delivery with M-Pesa"]} />);
+    rerender(<SiteHeader announcements={["Free delivery from KES 1,500", "Pay on delivery with M-Pesa"]} />);
     expect(within(screen.getByRole("list", { name: "Store announcements" })).getAllByRole("listitem")).toHaveLength(2);
   });
 });
@@ -135,6 +135,17 @@ describe("SiteFooter", () => {
     render(<SiteFooter info={{ ...base, whatsappPhone: "call us!", supportPhone: "javascript:alert(1)", supportEmail: "a@b.co?bcc=x@evil.test" }} />);
     expect(screen.queryByRole("list", { name: "Contact us" })).not.toBeInTheDocument();
     expect(document.querySelector('a[href^="javascript"], a[href*="bcc"], a[href="https://wa.me/"]')).toBeNull();
+  });
+
+  it("links WhatsApp with the international number wa.me needs, whatever the format staff typed (A11Y-2)", () => {
+    const base = {
+      storeName: "SokoFresh", tagline: null, openingHours: null, announcement: null, heroHeading: null, heroSubheading: null,
+      freeDeliveryThreshold: null, allowPayNow: true, allowPayOnDelivery: true, supportPhone: null, supportEmail: null,
+    };
+    const { rerender } = render(<SiteFooter info={{ ...base, whatsappPhone: "0712 345 678" }} />);
+    expect(screen.getByRole("link", { name: "0712 345 678" })).toHaveAttribute("href", "https://wa.me/254712345678");
+    rerender(<SiteFooter info={{ ...base, whatsappPhone: "020 123 4567" }} />);
+    expect(screen.queryByRole("list", { name: "Contact us" })).not.toBeInTheDocument();
   });
 
   it("does not publish the design's placeholder contact details (D-7)", () => {

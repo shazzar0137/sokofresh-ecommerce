@@ -30,6 +30,10 @@ const baseURL = `http://localhost:${PORT}`;
 // E2E_BACKEND_ORIGIN=http://127.0.0.1:8000 after `manage.py seed_demo_catalogue --with-store-settings`.
 const realBackend = process.env.E2E_BACKEND_ORIGIN || undefined;
 const backendOrigin = realBackend ?? `http://127.0.0.1:${STUB_BACKEND_PORT}`;
+// Real-stack CI runs Django with its production settings, which expect the TLS
+// edge's X-Forwarded-Proto on browser requests: E2E_SIMULATE_TLS_EDGE=1 adds it
+// to every browser request, as Cloudflare / the host proxy will (D-061, KI-014).
+const simulateTlsEdge = process.env.E2E_SIMULATE_TLS_EDGE === "1";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -57,6 +61,7 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     launchOptions: { executablePath },
+    ...(simulateTlsEdge ? { extraHTTPHeaders: { "X-Forwarded-Proto": "https" } } : {}),
   },
   projects: [
     { name: "chromium-desktop", use: { ...devices["Desktop Chrome"] } },
@@ -86,6 +91,8 @@ export default defineConfig({
         // The fixture photo's host (never contacted: it does not resolve). Lets the e2e tests
         // check the allow-listed image path end to end (review QA-2).
         MEDIA_ORIGINS: "https://media.example.test",
+        // The storefront server key (D-061), when the real backend expects one.
+        ...(process.env.STOREFRONT_SERVER_KEY ? { STOREFRONT_SERVER_KEY: process.env.STOREFRONT_SERVER_KEY } : {}),
       },
     },
   ],

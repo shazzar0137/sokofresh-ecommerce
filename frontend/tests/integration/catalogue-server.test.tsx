@@ -298,7 +298,7 @@ describe("Home sections with data", () => {
     server.use(http.get(`${BACKEND}/api/v1/store-settings`, () => HttpResponse.json({ ...storeSettings, announcement: "Closed on Madaraka Day" })));
     renderWithQuery(await LoadedHeader());
     expect(within(screen.getByRole("list", { name: "Store announcements" })).getAllByRole("listitem").map((li) => li.textContent?.replace(/\u00a0/g, " "))).toEqual([
-      "Free delivery over KES 1,500",
+      "Free delivery from KES 1,500",
       "Pay on delivery with M-Pesa",
     ]);
     expect(screen.getByRole("note")).toHaveTextContent("Closed on Madaraka Day");

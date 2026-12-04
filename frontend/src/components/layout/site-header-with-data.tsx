@@ -27,7 +27,7 @@ export async function LoadedHeader() {
   return (
     <SiteHeader
       demoNotice={<DemoDataNotice show={hasDemoZones(zoneModels)} />}
-      announcements={info ? announcementsFor(info) : undefined}
+      announcements={info ? announcementsFor(info, zoneModels) : undefined}
       notice={info?.announcement}
       deliveryArea={
         zoneModels && zoneModels.length > 0 ? (

@@ -51,6 +51,8 @@ jobs:
       DJANGO_TRUSTED_PROXY_COUNT: "0"
       DJANGO_CSRF_TRUSTED_ORIGINS: https://www.sokofresh.example
       DJANGO_ACCEPT_ADMIN_WITHOUT_MFA: "true"
+      # Image links must be absolute https in production (KI-023); nothing is fetched from it here.
+      DJANGO_MEDIA_URL: https://media.sokofresh.example/
     steps:
       # Actions are pinned to full commit SHAs (supply-chain safety); the tag is in the comment.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +85,12 @@ jobs:
           DJANGO_PHONE_HASH_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(60))')"
           echo "::add-mask::$DJANGO_PHONE_HASH_KEY"
           export DJANGO_PHONE_HASH_KEY
+          # D-061: one shared key for Django and the storefront server, kept for the
+          # Playwright step below (GITHUB_ENV is private to this job and run).
+          STOREFRONT_SERVER_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+          echo "::add-mask::$STOREFRONT_SERVER_KEY"
+          export STOREFRONT_SERVER_KEY DJANGO_STOREFRONT_SERVER_KEY="$STOREFRONT_SERVER_KEY"
+          echo "STOREFRONT_SERVER_KEY=$STOREFRONT_SERVER_KEY" >> "$GITHUB_ENV"
           (cd backend && uv run python manage.py migrate --noinput)
           # Sample catalogue for the Phase 4 checks (demo records, never real data).
           # The seed refuses production settings by design (backend SEC-6); as the backend
@@ -107,6 +115,20 @@ jobs:
           STOREFRONT_URL: http://127.0.0.1:3999
           SITE_ORIGIN: https://www.sokofresh.example
         run: tests/end-to-end/real-stack-smoke.sh
+      # The frontend's real-backend browser tests against the same production-settings
+      # Django (integration review QA-2): prices, stock, search, categories, kits and
+      # delivery areas from the real API, in Chrome. Playwright builds and starts its
+      # own storefront (port 3100) pointed at this Django.
+      - name: Install the Chromium browser for Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Real-backend browser tests
+        working-directory: frontend
+        env:
+          CI: "1"
+          E2E_BACKEND_ORIGIN: http://127.0.0.1:8000
+          E2E_SIMULATE_TLS_EDGE: "1"
+        run: npx playwright test real-backend --project=chromium-desktop
       - name: Server logs
         if: always()
         run: cat "$RUNNER_TEMP/django.log" "$RUNNER_TEMP/next.log" || true

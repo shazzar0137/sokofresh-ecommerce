@@ -143,6 +143,8 @@ describe("mapMealKit (F-11, F-19)", () => {
     expect(kit?.isAvailable).toBe(false);
     expect(kit?.items.find((i) => !i.isAvailable)?.name).toBe("Ripe bananas");
     expect(mapMealKit({ ...ugali!, is_available: true, items: [{ ...ugali!.items[0]!, is_available: false }] }, options)?.isAvailable).toBe(false);
+    // F-19: the backend's kit flag decides, even when every item looks available (integration review QA-7).
+    expect(mapMealKit({ ...ugali!, is_available: false, items: ugali!.items.map((i) => ({ ...i, is_available: true })) }, options)?.isAvailable).toBe(false);
   });
 
   it("drops a kit with an invalid price", () => {

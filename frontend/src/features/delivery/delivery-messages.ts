@@ -26,7 +26,7 @@ export function deliveryFee(zone: ZoneModel): string | null {
   if (zone.fee === null) return null;
   if (zone.fee === 0) return "Free delivery";
   const fee = `Delivery ${formatKES(zone.fee)}`;
-  return zone.freeDeliveryThreshold ? `${fee}, free over ${formatKES(zone.freeDeliveryThreshold)}` : fee;
+  return zone.freeDeliveryThreshold ? `${fee}, free from ${formatKES(zone.freeDeliveryThreshold)}` : fee;
 }
 
 /** Case- and accent-insensitive match on the name, the areas covered and the county. */

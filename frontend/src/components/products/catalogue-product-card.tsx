@@ -27,6 +27,7 @@ export function CatalogueProductCard({
       stock={product.stock}
       tone={product.tone}
       headingLevel={headingLevel}
+      isDemo={product.isDemo}
       media={<ProductImage image={product.image} categorySlug={product.categorySlug} priority={priorityImage} />}
       action={
         <AddToBasketButton
@@ -61,7 +62,11 @@ export function ProductGrid({
   return (
     <ul
       aria-label={label}
-      className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5"
+      // Columns are sized in rem, not fixed counts per width, so enlarged text
+      // gets fewer, wider cards instead of clipped prices (WCAG 1.4.4; Phase 4
+      // integration review A11Y-1). At default text size this gives the design's
+      // 3 / 4 / 5 columns at 768 / 1024 / 1280 px.
+      className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9rem),1fr))] gap-3 sm:gap-4 md:grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]"
     >
       {products.map((product, index) => (
         <li key={product.slug}>

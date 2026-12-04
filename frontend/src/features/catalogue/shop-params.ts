@@ -11,6 +11,8 @@
 
 export const SEARCH_MIN_LENGTH = 2;
 export const SEARCH_MAX_LENGTH = 100;
+/** The backend's slug length (catalogue models, `maxLength` in the contract); checked by tests/contract (review ARC-6). */
+export const SLUG_MAX_LENGTH = 80;
 export const SHOP_PAGE_SIZE = 24;
 const MAX_PAGE = 9999;
 
@@ -43,10 +45,18 @@ function first(value: RawParam): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
-/** Removes control characters (the API rejects NUL), collapses spaces, trims, limits length. */
+/**
+ * Removes control characters (the API rejects NUL) and bidirectional-text
+ * controls (a crafted link could make the title and "results for …" text read
+ * reversed; review FSEC-2), collapses spaces, trims, limits length.
+ */
 export function cleanSearchText(value: string | undefined | null): string | null {
   if (!value) return null;
-  const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  const cleaned = value
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
   const limited = Array.from(cleaned).slice(0, SEARCH_MAX_LENGTH).join("").trim();
   return limited || null;
 }
@@ -58,7 +68,7 @@ export function parseShopParams(params: RawSearchParams): ShopParams {
   const longEnough = typed !== null && Array.from(typed).length >= SEARCH_MIN_LENGTH;
 
   const rawCategory = first(params.category)?.trim().toLowerCase();
-  const category = rawCategory && rawCategory.length <= 50 && SLUG.test(rawCategory) ? rawCategory : null;
+  const category = rawCategory && rawCategory.length <= SLUG_MAX_LENGTH && SLUG.test(rawCategory) ? rawCategory : null;
 
   const rawOrdering = first(params.ordering);
   const ordering = (ORDERINGS as readonly string[]).includes(rawOrdering ?? "") ? (rawOrdering as Ordering) : "featured";

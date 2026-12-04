@@ -1,6 +1,6 @@
 # 01 Current State
 
-_Last verified: 2026-12-01 (Phase 4 frontend on `feature/phase-4-catalogue-slice`, PR #5 (draft, not merged); Frontend CI, Backend CI, Real-stack CI and Secret scan green on `1dc09d3`; `main` has the Phase 4 backend (PR #4))_
+_Last verified: 2026-12-02 (`origin/main` = `e9c9183` with the Phase 4 backend (PR #4); PR #5 (storefront, `353a92d`) and PR #6 (integration corrections, into PR #5's branch) open, not merged; all CI checks green on PR #6)_
 
 ## Verified on disk
 
@@ -16,7 +16,7 @@ _Last verified: 2026-12-01 (Phase 4 frontend on `feature/phase-4-catalogue-slice
 | Backend design | `backend/documentation/architecture/BACKEND_ANALYSIS_2026-11.md` (accepted, amendments B-1 to B-16) |
 | Testing | `docs/testing/TESTING_STRATEGY.md` (approved) |
 | Roadmap | `docs/IMPLEMENTATION_ROADMAP.md` (approved) |
-| Git | `origin/main` = `809964b`: PR #1 (Phase 3) merged 2026-11-27 06:16 and PR #2 (integration-review corrections) merged 2026-11-27 15:13 by the owner. Ruleset "Protect main" active: no deletion, no force push, PR required (0 approvals), required check *Secret scan (gitleaks)* only (KI-020: seven more to add). The owner's local folder was updated to `0e6c91d` with `git pull` on 2026-11-27 (KI-021 resolved; some empty old folders remain, harmless) |
+| Git | `origin/main` = `e9c9183`: PR #1 and PR #2 (Phase 3, merged 2026-11-27) and PR #4 (Phase 4 backend, merged 2026-11-30). Open: PR #5 (Phase 4 frontend) and PR #6 (Phase 4 integration corrections, base `feature/phase-4-catalogue-slice`). Ruleset "Protect main" active: no deletion, no force push, PR required (0 approvals), required check *Secret scan (gitleaks)* only (KI-020: seven more to add). The owner's local folder was updated to `0e6c91d` with `git pull` on 2026-11-27 (KI-021 resolved; some empty old folders remain, harmless) |
 
 ## Phase 3 as merged to `main` (PR #1; integration review: `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`)
 
@@ -27,17 +27,26 @@ _Last verified: 2026-12-01 (Phase 4 frontend on `feature/phase-4-catalogue-slice
 | Custom user model | `accounts.User` (phone login, E.164 CHECK, optional unique email); migrations `accounts.0001`, `0002` (role groups) |
 | Sign-in | allauth headless phone + code for existing **customer** accounts; sign-up closed; staff refused code sign-in; admin requires password sign-in on the admin page; unused allauth routes shadowed; SMS: console (dev), in-memory (tests), refusing (prod) |
 | API | `GET /api/v1/health`; RFC 9457 errors; contract `shared/contracts/openapi.yaml` generated, drift-checked |
-| Tests | **272** pytest tests passing on `main` (PostgreSQL 16.15 (2026-11-27); branch coverage 96% including the subprocess-run production settings (CI minimum 85%); ruff clean; pip-audit: no known vulnerabilities |
+| Tests | **272** pytest tests at the Phase 3 merge (PostgreSQL 16.15, 2026-11-27; 633 after PR #4); branch coverage 96% including the subprocess-run production settings (CI minimum 85%); ruff clean; pip-audit: no known vulnerabilities |
 | Independent review | Done 2026-11-27: `backend/documentation/quality/BACKEND_REVIEW_REPORT.md`. All High findings fixed and re-reviewed; 4 Medium items open (KI-011, KI-012, KI-013, API-4) |
 | Backend CI | `.github/workflows/backend-ci.yml` and `secret-scan.yml`: passed on GitHub 2026-11-27 |
 | Docs | backend README, developer guide, API, database, security docs; ADR-0014; `PHASE_3_BACKEND_COMPLETION_REPORT.md` |
 | Frontend app | `frontend/`: Next.js 16.4.6 (App Router, `cacheComponents`), React 19.3.1, TypeScript 5.9.3, Tailwind 4.3.3, radix-ui, TanStack Query 5, openapi-fetch 0.17 + generated `src/api/schema.d.ts`, React Hook Form + Zod 4, MSW 3 (dev only); npm, Node 24; `src/pages/` and `src/routes/` removed (KI-003 resolved) |
 | Frontend routes | `/` (home: hero with delivery area, trust strip, meal kits, categories and products, reasons, placeholder testimonial in development only), `/shop` (search, category, sort, pagination in the address), `/meal-kits`, `/search` → `/shop` redirect, `/basket` (placeholder: ordering opens in Phase 5), `/design-system` (404 in production), 404, error boundaries. All catalogue data from the real API (server-rendered, 30 s shared cache); no product detail page yet |
 | Frontend tests | **570** Vitest (unit, component, integration with MSW incl. Server Components, runtime contract validation of mocks, jsdom axe; coverage 97.2% / 93.6% branches) + Playwright **244 passed over two runs** (catalogue, accessibility, responsive incl. 200% text and CLS, visual baselines, rewrites, production build) + opt-in real-backend spec (passed locally against seeded Django). Production check 167.7 KB / 170 KB |
-| CI | Backend CI, Frontend CI, Secret scan and **Real-stack CI** (real Django with production settings behind `next start`, `tests/end-to-end/real-stack-smoke.sh`) all green on `main` at `809964b`; no path filters on pull requests |
+| CI | Backend CI, Frontend CI, Secret scan and **Real-stack CI** (real Django with production settings behind `next start`, `tests/end-to-end/real-stack-smoke.sh`) all green (Phase 3 at `809964b`; PR #6 at `0b9e419`); no path filters on pull requests |
 | Frontend review | Phase 3: `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md`; Phase 4: `PHASE_4_FRONTEND_REVIEW.md` (6 reviews + re-review, no Critical/High open) and `PHASE_4_FRONTEND_COMPLETION_REPORT.md` |
 
-## Phase 4 backend on `feature/phase-4-catalogue-slice` (not merged; report: `backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md`)
+## Phase 4 integration corrections (PR #6, `fix/phase-4-integration-review`, not merged; report `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`)
+
+| Item | State |
+|---|---|
+| D-061 | Server calls send `X-Forwarded-Proto: https` + `X-SokoFresh-Storefront-Key`; Django `catalogue_storefront` bucket 6000/min; production refuses weak key and non-https media URL |
+| Fixes | Admin save with photo (KI-026), 200% text, free-delivery promise, demo-price marks, slug 80, bidi, wa.me, audit-log search, cross-spawn 7.1.2, demo zones (D-062) |
+| Tests | Backend **664** passed, 97% coverage; frontend **584** Vitest, Playwright 116 passed / 34 skipped (stub) + 7 real-backend (production settings); smoke all PASS; npm audit 0 |
+| CI | Frontend, Backend, Secret scan and Real-stack CI (now with rendered-content checks and real-backend Playwright) green on `0b9e419` |
+
+## Phase 4 backend (merged to `main` in PR #4; report: `backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md`)
 
 | Item | State |
 |---|---|

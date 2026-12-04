@@ -87,6 +87,7 @@ def test_configured_limits():
         "anon": "120/min",
         "user": "240/min",
         "catalogue": "600/min",  # Phase 4 public reads (KI-022)
+        "catalogue_storefront": "6000/min",  # the storefront server's own bucket (D-061)
     }
     assert settings.REST_FRAMEWORK["NUM_PROXIES"] == settings.ALLAUTH_TRUSTED_PROXY_COUNT == 0
     assert (

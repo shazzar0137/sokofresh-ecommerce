@@ -22,7 +22,7 @@ let memoryValue: string | null = null;
 function read(): string | null {
   try {
     const value = window.localStorage.getItem(STORAGE_KEY);
-    return value && value.length <= 60 && SLUG.test(value) ? value : null;
+    return value && value.length <= 80 /* the backend slug length */ && SLUG.test(value) ? value : null;
   } catch {
     return memoryValue;
   }
