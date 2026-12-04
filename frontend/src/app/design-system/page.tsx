@@ -139,8 +139,8 @@ export default function DesignSystemPage() {
             <Badge variant="neutral">From Kirinyaga</Badge>
             <PriceDisplay price={30} wasPrice={50} />
             <PriceDisplay price={414} wasPrice={450} wasStyle="full" size="lg" />
-            <StockNote remaining={9} isLow />
-            <StockNote remaining={0} isLow />
+            <StockNote stock={{ status: "low", quantityLeft: 9 }} />
+            <StockNote stock={{ status: "out_of_stock", quantityLeft: null }} />
             <OriginLine localName="Nyanya" origin="Kirinyaga" />
           </div>
           <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 xl:grid-cols-5">
@@ -154,8 +154,7 @@ export default function DesignSystemPage() {
                 price={30}
                 wasPrice={50}
                 discountPercent={40}
-                stockRemaining={40}
-                stockIsLow={false}
+                stock={{ status: "in_stock", quantityLeft: null }}
                 tone="green"
                 media={<Emoji>🥬</Emoji>}
                 action={
@@ -173,8 +172,7 @@ export default function DesignSystemPage() {
                 price={120}
                 wasPrice={150}
                 discountPercent={20}
-                stockRemaining={9}
-                stockIsLow
+                stock={{ status: "low", quantityLeft: 9 }}
                 tone="rose"
                 media={<Emoji>🍅</Emoji>}
                 action={
@@ -192,8 +190,7 @@ export default function DesignSystemPage() {
                 price={1250}
                 wasPrice={1400}
                 discountPercent={11}
-                stockRemaining={4}
-                stockIsLow
+                stock={{ status: "low", quantityLeft: 4 }}
                 tone="peach"
                 media={<Emoji>🍗</Emoji>}
                 action={
@@ -209,8 +206,7 @@ export default function DesignSystemPage() {
                 localName="Majani ya chai"
                 origin="Kericho"
                 price={140}
-                stockRemaining={0}
-                stockIsLow
+                stock={{ status: "out_of_stock", quantityLeft: null }}
                 tone="mint"
                 media={<Emoji>🍵</Emoji>}
                 action={

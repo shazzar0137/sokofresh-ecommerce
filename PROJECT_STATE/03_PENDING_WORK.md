@@ -1,6 +1,6 @@
 # 03 Pending Work
 
-_Updated 2026-11-30. Phase 4 backend done on `feature/phase-4-catalogue-slice` (PR open, awaiting the owner). Phase 4 frontend not started._
+_Updated 2026-12-02. Phase 4 backend merged (PR #4). Phase 4 frontend in PR #5; integration-review corrections in PR #6 (into PR #5's branch); both await the owner. Phase 5 not started._
 
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).
@@ -19,7 +19,8 @@ _Updated 2026-11-30. Phase 4 backend done on `feature/phase-4-catalogue-slice` (
 - [x] Phase 4, first backend task: D-055 implemented (2026-11-30, D-057).
 - [ ] Decide KI-013 (admin static files in production; recommended WhiteNoise) — deployment blocker.
 - [ ] Decide KI-023 (media storage: Cloudflare R2 via django-storages; owner account) — deployment blocker.
-- [ ] KI-022 remainder (server-to-server rate-limit scope; HTTPS between Next.js and Django), with KI-014. Partly mitigated in Phase 4.
+- [x] KI-022 decided (D-061, 2026-12-02) and implemented (PR #6).
+- [ ] Deployment (Phase 8): set `DJANGO_STOREFRONT_SERVER_KEY` = `STOREFRONT_SERVER_KEY` (same random value, ≥32 characters) and an https `DJANGO_MEDIA_URL`; per-visitor edge limit and private `BACKEND_ORIGIN` (KI-027).
 - [x] Independent backend review and corrections (2026-11-27, `backend/documentation/quality/BACKEND_REVIEW_REPORT.md`).
 - [ ] Create the Neon development project and set `DATABASE_URL` locally (guide §2).
 - [ ] KRA PIN and ODPC registration (owner: coming soon).
@@ -45,7 +46,7 @@ _Updated 2026-11-30. Phase 4 backend done on `feature/phase-4-catalogue-slice` (
 - [x] openapi-typescript generation + drift check; contract points F-1 to F-7 answered, F-8 raised (2026-11-27).
 - [x] Backend CI workflow with PostgreSQL service, pip-audit and gitleaks (passed on GitHub 2026-11-27).
 - [x] Frontend CI workflow (passed on GitHub 2026-11-27).
-- [ ] Phase 4 frontend: catalogue mapper (generated types → card props; drop bad prices), search box keeps `q` (UX-5), add-to-basket names the product (A11Y-3), visual-regression baselines in CI (KI-016), MSW response validation (QA-15), Bricolage single-weight font (PERF-5).
+- [x] (2026-12-01) Phase 4 frontend: catalogue mapper (generated types → card props; drop bad prices), search box keeps `q` (UX-5), add-to-basket names the product (A11Y-3), visual-regression baselines in CI (KI-016), MSW response validation (QA-15), Bricolage single-weight font (PERF-5).
 - [x] Shared phone-number test list `shared/test-fixtures/phone-numbers.json` (used by backend and frontend tests; extended with the mobile-range boundaries, API-4, 2026-11-27).
 - [x] Real-stack CI: real Django (production settings) behind `next start` (PR #2).
 - [ ] Phase 5: frontend parsing of allauth error and 401-flow responses (API-3) before the sign-in screens.
@@ -55,8 +56,14 @@ _Updated 2026-11-30. Phase 4 backend done on `feature/phase-4-catalogue-slice` (
 
 ## Phase 4: Catalogue slice
 - [x] Backend: D-055; catalogue, inventory, store settings, zones; admin + audit log; 7 public read endpoints; contract v0.2.0; demo seed; Schemathesis; 6 reviews + re-review (2026-11-30, branch).
-- [ ] Frontend: header, home, shop, search, meal kits, zone list picker against the real API (CONTRACTS.md F-9..F-20); cache server fetches 30 s; acceptance at 360/768/1280 px, axe clean.
+- [x] Frontend: header, home, shop, search, meal kits, zone list picker against the real API (CONTRACTS.md F-9..F-20); cache server fetches 30 s; acceptance at 360/768/1280 px, axe clean (2026-12-01, PR #5; `frontend/documentation/quality/PHASE_4_FRONTEND_COMPLETION_REPORT.md`).
+- [ ] **Owner:** commit the CI visual baselines from the `visual-baselines-ci` artifact (KI-016).
+- [ ] Backend: answer FB-1 to FB-5 (CONTRACTS.md): price minimums in the contract, store-level demo flag, seed announcement duplicate, suggestion ranking, kit-name language.
+- [ ] Frontend follow-ups (Low, reviews): header links to Shop / Meal kits and account entry (UX-7, D-13); product detail page (FE-07); image load failure fallback; WebKit project.
 - [ ] Backend later: `/sources/{slug}` farm profile (priority S).
+- [x] Phase 4 integration and quality gate (2026-12-02): `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`; corrections in PR #6.
+- [ ] **Owner:** merge PR #6 into `feature/phase-4-catalogue-slice`, then PR #5 into `main` (after reading the review).
+- [ ] Integration-review Low items left open (report §7): BSEC-2/3/4/8/9, A11Y-3, A11Y-4/API-9, INT-3/5/6/7/8, API-4..8, QA-5/11/12, PERF-4..8; PERF-1 stale-while-revalidate (Phase 5).
 
 ## Later phases
 See `docs/IMPLEMENTATION_ROADMAP.md` (Phases 4–10): catalogue slice; accounts and basket; checkout and orders; Pochi manual payments + payment-timing switch + rider + notifications (Daraja sandbox adapter for development); hardening and staging (choose production host); go-live; future updates (Pesapal, WhatsApp, Swahili UI, live tracking).

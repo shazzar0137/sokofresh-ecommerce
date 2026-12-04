@@ -1,6 +1,10 @@
 # 00 Handover
 
-_Last updated: 2026-11-30 (Phase 4 backend catalogue slice done on `feature/phase-4-catalogue-slice`, PR open, not merged; `main` = `c0a2047`)_
+_Last updated: 2026-12-02 (Phase 4 integration and quality gate done; corrections in PR #6 into PR #5's branch; nothing merged to `main` since PR #4; Phase 5 not started)_
+
+> **Phase 4 integration gate (2026-12-02): passed for development, pending the owner's merge** (`docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`). Under production settings the storefront was empty (KI-022) and admin returned 500 when saving a product with a photo (KI-026); both fixed in PR #6 with regression tests, and Real-stack CI now checks rendered pages and runs the real-backend browser tests. Owner decisions D-061 (storefront key + own limit) and D-062 (per-zone fast/slots) recorded. 7 independent reviews + Architect E2E (13 flows + negatives) + re-review; no Critical/High open. All CI green on PR #6. **Owner next:** merge PR #6 into `feature/phase-4-catalogue-slice`, then PR #5 into `main`; confirm D-056; give the Phase 5 go-ahead. **Not for deployment:** KI-007, KI-013, KI-014, KI-023, KI-027.
+
+> **Phase 4 frontend: quality gate passed for development** (`frontend/documentation/quality/PHASE_4_FRONTEND_COMPLETION_REPORT.md`, review `PHASE_4_FRONTEND_REVIEW.md`). Header, home, shop, search, meal kits and the delivery-area picker run on the real API (30 s shared server cache). 570 Vitest and 244 Playwright passes; production check 167.7 / 170 KB; six independent reviews and a re-review with no Critical/High left open. The Add buttons say ordering opens soon (basket is Phase 5). **Owner next:** review and merge PR #5; commit the CI visual baselines (KI-016). **Not for deployment:** KI-007, KI-012 to KI-015 and KI-022 stay open.
 
 > **Phase 4 backend: quality gate passed for development** (`backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md`, review `PHASE_4_BACKEND_REVIEW.md`): D-055 implemented; catalogue, inventory, store settings, zones, Django admin, 7 public read endpoints, demo seed; 633 tests, 97% coverage; 6 independent reviews + re-review, no open Critical/High. **Owner to:** review and merge the PR; confirm D-056 (ADR-0014 items 22–34); decide KI-013 (admin static files) and KI-023 (media storage) before deployment; KI-022 remainder with KI-014. Frontend Phase 4 (catalogue screens) can start from CONTRACTS.md F-9..F-20.
 
@@ -24,7 +28,7 @@ Goal: a complete, secure, maintainable, production-ready application.
 
 ## Current phase
 
-Phases 1–3 complete (Phase 3 merged by PR #1 and #2). **Phase 4 (catalogue slice): backend done** on `feature/phase-4-catalogue-slice` (PR open, awaiting the owner); **frontend catalogue screens not started** (Frontend session, using the Phase 4 contract).
+Phases 1–3 complete (PR #1, #2). **Phase 4 (catalogue slice):** backend merged (PR #4); storefront in PR #5 with integration corrections in PR #6; integration gate passed for development; awaiting the owner's merges. Phase 5 not started.
 
 ## Approved architecture (summary)
 
@@ -68,7 +72,7 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 
 ## Next action
 
-1. Owner: review PR "Phase 4 backend: catalogue slice" and merge if satisfied; confirm D-056 (ADR-0014 items 22–34, incl. `tile_tone`).
-2. Owner: decide KI-013 (recommended WhiteNoise) and KI-023 (Cloudflare R2) before Phase 8; KI-022 remainder with KI-014.
-3. Frontend session: Phase 4 catalogue screens (header, home, shop, search, meal kits, zone list picker) against the real API — CONTRACTS.md F-9..F-20, seed with `seed_demo_catalogue --with-store-settings`; acceptance: home/shop show seeded data at 360/768/1280 px, axe clean.
-4. Backend Phase 5 (after go-ahead): accounts and basket; move remaining throttles to the atomic counter (KI-024); staff MFA (KI-007).
+1. Owner: read `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`; merge PR #6 into `feature/phase-4-catalogue-slice`, then PR #5 into `main`; add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016). D-056 confirmation still open.
+2. Owner: decide KI-013 (recommended WhiteNoise) and KI-023 (Cloudflare R2) before Phase 8; KI-014 and KI-027 (edge per-visitor limit, private backend hop) in Phase 8. Production needs `DJANGO_STOREFRONT_SERVER_KEY` / `STOREFRONT_SERVER_KEY` and an https `DJANGO_MEDIA_URL`.
+3. Backend session: answer FB-1 to FB-5 in CONTRACTS.md (price minimums in the contract, store-level demo flag, seed announcement duplicate, suggestion ranking, kit-name language).
+4. Phase 5 (after go-ahead): basket API and frontend basket (`BASKET_AVAILABLE` switch, `AddToBasketButton` already carries `slug`/`kind`; plan first-load JS against the 170 KB budget, KI-018). Backend: accounts and basket; move remaining throttles to the atomic counter (KI-024); staff MFA (KI-007).

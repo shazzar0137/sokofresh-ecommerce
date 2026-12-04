@@ -8,6 +8,8 @@
  */
 export interface AnnouncementBarProps {
   messages?: readonly string[];
+  /** While store settings load: keep the bar's height so the page does not jump (layout shift). */
+  reserveSpace?: boolean;
 }
 
 export function FlagStripe() {
@@ -20,7 +22,7 @@ export function FlagStripe() {
   );
 }
 
-export function AnnouncementBar({ messages = [] }: AnnouncementBarProps) {
+export function AnnouncementBar({ messages = [], reserveSpace = false }: AnnouncementBarProps) {
   return (
     <div className="surface-dark bg-ink text-cream">
       <FlagStripe />
@@ -36,6 +38,8 @@ export function AnnouncementBar({ messages = [] }: AnnouncementBarProps) {
             </li>
           ))}
         </ul>
+      ) : reserveSpace ? (
+        <div aria-hidden="true" className="h-9" />
       ) : null}
     </div>
   );

@@ -26,7 +26,15 @@ validate_image_extension = FileExtensionValidator(allowed_extensions=ALLOWED_EXT
 
 
 def validate_image_file(file) -> None:
-    """Refuse files that are too large, too many pixels, or not JPEG/PNG/WebP."""
+    """Refuse files that are too large, too many pixels, or not JPEG/PNG/WebP.
+
+    Only new uploads are checked. A file already in storage was checked when it
+    was uploaded; Django has closed it by the time model validation runs, so
+    reading it again failed every save of a product with a photo (Phase 4
+    integration review BSEC-1).
+    """
+    if getattr(file, "_committed", False):
+        return
     if file.size is not None and file.size > MAX_IMAGE_BYTES:
         raise ValidationError("Images must be 5 MB or smaller.", code="image_too_large")
     position = file.tell() if hasattr(file, "tell") else None

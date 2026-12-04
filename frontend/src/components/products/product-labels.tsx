@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import type { StockModel } from "@/features/catalogue/mappers";
 import { cn } from "@/lib/utils";
 
 /** "Save 40%": the percentage comes from the API (FR-03), never computed here. */
@@ -12,24 +13,22 @@ export function DiscountBadge({ percent, className }: { percent: number; classNa
 }
 
 /**
- * Daily stock note (FR-04). Shows "Only N left today" when the backend marks
- * stock as low, and "Sold out today" at zero. Colour is not the only signal:
- * the words carry the meaning.
+ * Stock note (FR-04, CONTRACTS.md F-10). Driven by the backend's status, never
+ * by a number alone: "Only 9 left" when low (or "Only a few left" when the
+ * backend gives no number) and "Sold out" when out of stock. Prices and stock
+ * change during the day, so the wording does not say "today" (amendment A-7).
+ * Colour is not the only signal: the words carry the meaning.
  */
-export function StockNote({
-  remaining,
-  isLow,
-  className,
-}: {
-  remaining: number;
-  isLow: boolean;
-  className?: string;
-}) {
-  if (remaining <= 0) {
-    return <p className={cn("text-caption font-bold text-ink-muted", className)}>Sold out today</p>;
+export function StockNote({ stock, className }: { stock: StockModel; className?: string }) {
+  if (stock.status === "out_of_stock") {
+    return <p className={cn("text-caption font-bold text-ink-muted", className)}>Sold out</p>;
   }
-  if (!isLow) return null;
-  return <p className={cn("text-caption font-bold text-stock-low", className)}>Only {remaining} left today</p>;
+  if (stock.status !== "low") return null;
+  return (
+    <p className={cn("text-caption font-bold text-stock-low", className)}>
+      {stock.quantityLeft ? `Only ${stock.quantityLeft} left` : "Only a few left"}
+    </p>
+  );
 }
 
 /**

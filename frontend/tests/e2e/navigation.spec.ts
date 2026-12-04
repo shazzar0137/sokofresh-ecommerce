@@ -3,7 +3,14 @@ import { expect, test } from "@playwright/test";
 test.describe("application shell and navigation", () => {
   test("home page renders the root layout", async ({ page }) => {
     const errors: string[] = [];
-    page.on("console", (msg) => msg.type() === "error" && errors.push(msg.text()));
+    page.on("console", (msg) => {
+      if (msg.type() !== "error") return;
+      // The fixture photo's host (media.example.test) does not exist on purpose (catalogue.spec.ts), so
+      // its optimised image fails to load; every other console error counts.
+      const url = decodeURIComponent(msg.location().url);
+      if (url.includes("/_next/image") && url.includes("https://media.example.test/")) return;
+      errors.push(msg.text());
+    });
     page.on("pageerror", (err) => errors.push(err.message));
 
     await page.goto("/");
@@ -41,13 +48,26 @@ test.describe("application shell and navigation", () => {
       void d.dismiss();
     });
     await page.goto("/");
-    const search = page.getByRole("searchbox", { name: "Search products" });
+    const search = page.getByRole("combobox", { name: "Search products" });
     await search.fill('sukuma <img src=x onerror="alert(1)">');
     await search.press("Enter");
     await expect(page).toHaveURL(/\/shop\?q=sukuma/);
-    await expect(page.getByText(/You searched for/)).toContainText('sukuma <img src=x onerror="alert(1)">');
-    expect(await page.locator("main img").count()).toBe(0);
+    await expect(page.getByRole("heading", { level: 2 })).toContainText('sukuma <img src=x onerror="alert(1)">');
+    expect(await page.getByRole("heading", { level: 2 }).locator("img").count()).toBe(0);
     expect(dialogOpened).toBe(false);
+  });
+
+  test("search and results work before the app's JavaScript loads (progressive enhancement)", async ({ page }) => {
+    // Block the app bundles; the HTML and Next.js's small inline streaming scripts still arrive.
+    await page.route(/\/_next\/static\/.*\.js$/, (route) => route.abort());
+    await page.goto("/");
+    // Server-rendered as the combobox input (its role does not matter here: it is a plain form field).
+    const box = page.getByLabel("Search products");
+    await box.fill("nyanya");
+    await box.press("Enter");
+    await expect(page).toHaveURL(/\/shop\?q=nyanya$/);
+    await expect(page.getByRole("article", { name: "Tomatoes 1kg" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Mboga/ })).toHaveAttribute("href", "/shop?q=nyanya&category=mboga");
   });
 
   test("basket link and logo link work", async ({ page }) => {
@@ -70,6 +90,9 @@ test.describe("application shell and navigation", () => {
   test("the first Tab focuses the skip link, which moves focus to main content", async ({ page, isMobile }) => {
     test.skip(isMobile, "Keyboard navigation is checked on desktop");
     await page.goto("/");
+    // Wait for the streamed header to settle: pressing Tab while React replaces the
+    // header's placeholder could land focus before the swap (flaky once in CI).
+    await expect(page.getByRole("banner").getByRole("button", { name: /Delivery area/ })).toBeVisible();
     await page.keyboard.press("Tab");
     const skip = page.getByRole("link", { name: "Skip to main content" });
     await expect(skip).toBeFocused();

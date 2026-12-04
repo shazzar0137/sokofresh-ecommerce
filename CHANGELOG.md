@@ -2,7 +2,39 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
-## [Phase 3 integration review] - 2026-11-27 (branch `fix/phase-3-integration-review`, PR #2, not merged)
+## [Phase 4 integration review] - 2026-12-02 (branch `fix/phase-4-integration-review`, PR #6, not merged)
+
+### Fixed
+- Storefront empty under production Django settings: server calls now send `X-Forwarded-Proto: https` and the shared storefront key (D-061), with their own rate limit.
+- Django admin 500 when saving a product that already had a photo (KI-026).
+- Prices clipped at 200% text size; free-delivery promise when zones differ; demo prices now marked on cards; slug length 80; bidi controls removed from search; WhatsApp link; audit-log search.
+
+### Added
+- Production refuses a missing/weak storefront key, a weak phone-hash key and a non-https media URL.
+- Real-stack CI renders the pages, compares prices with the API and runs the real-backend browser tests.
+- Demo zones follow the per-zone fast/slots choice (D-062). cross-spawn 7.1.2.
+
+## [Phase 4 backend] - 2026-11-30 (PR #4, merged)
+
+### Added
+- D-055 phone deletion design; catalogue, inventory, store settings, delivery zones; Django admin with audit log; 7 public read endpoints with English/Swahili search; demo seed; contract v0.2.0 (`backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md`).
+
+## [Phase 4 frontend] - 2026-12-01 (branch `feature/phase-4-catalogue-slice`, PR #5, not merged)
+
+### Added
+- Customer storefront against the real API: header (store-settings messages, delivery-area picker from the zones API, search with suggestions keeping `?q=`), home page in design order, `/shop` with URL state (search, category, sort, page), `/meal-kits`, `/search` redirect, demo-data notice, footer from store settings.
+- Catalogue data layer: 30-second shared server cache (F-9), catalogue mapper that drops misleading data, image origin allow-list (`MEDIA_ORIGINS`).
+- Tests: 570 Vitest (incl. runtime contract validation of mock responses), Playwright catalogue/accessibility/responsive/visual specs (244 passing over two runs), opt-in real-backend spec; Real-stack CI seeds and checks the catalogue.
+- Docs: `frontend/documentation/accessibility/ACCESSIBILITY.md`, Phase 4 review and completion reports.
+
+### Changed
+- Add controls never claim success until the Phase 5 basket exists (one shared notice); basket page says ordering opens soon.
+- Bricolage heading font fixed at weight 800 (41 → 22 KB). `js-yaml` pinned as a direct dev dependency (version already in the lockfile).
+
+### Fixed
+- `npm run dev` could not compile MSW for server rendering.
+
+## [Phase 3 integration review] - 2026-11-27 (branch `fix/phase-3-integration-review`, PR #2, merged 2026-11-27)
 
 ### Fixed
 - Production settings require `DJANGO_CSRF_TRUSTED_ORIGINS` (sign-in through the Next.js rewrite failed CSRF, KI-019), validated with `urllib`; `ALLOWED_HOSTS` refuses wildcards.

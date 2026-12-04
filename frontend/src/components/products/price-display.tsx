@@ -53,7 +53,7 @@ export function PriceDisplay({ price, wasPrice, wasStyle = "card", size = "md", 
             aria-hidden="true"
             className={cn(
               "text-small",
-              onDark ? "text-current/80" : "text-price-was",
+              onDark ? "text-current/90" : "text-price-was",
               wasStyle === "card" && "hidden sm:inline",
             )}
           >

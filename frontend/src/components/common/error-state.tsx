@@ -1,4 +1,5 @@
 import { AlertTriangle, RotateCw } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { userMessageFor } from "@/api/errors";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,8 @@ export interface ErrorStateProps {
   message?: string;
   onRetry?: () => void;
   retryLabel?: string;
+  /** Extra actions, e.g. a "Try again" link on server-rendered pages (no onRetry there). */
+  action?: ReactNode;
   className?: string;
   headingLevel?: 2 | 3;
 }
@@ -26,6 +29,7 @@ export function ErrorState({
   message,
   onRetry,
   retryLabel = "Try again",
+  action,
   className,
   headingLevel = 2,
 }: ErrorStateProps) {
@@ -49,6 +53,7 @@ export function ErrorState({
           {retryLabel}
         </Button>
       ) : null}
+      {action ? <div className="mt-2">{action}</div> : null}
     </div>
   );
 }

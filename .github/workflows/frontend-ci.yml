@@ -100,8 +100,15 @@ jobs:
       - name: Install the Chromium browser for Playwright
         run: npx playwright install --with-deps chromium
       # Builds and starts the production server itself (playwright.config.ts webServer).
+      # Never writes snapshots: committed baselines are compared; a missing one is a
+      # labelled skip, never a silent pass (re-review of KI-016).
       - name: Run Playwright tests
         run: npm run test:e2e
+      # Only while no CI baselines are committed: make them on this runner and upload them
+      # (artifact "visual-baselines-ci") for review and commit. Not a check.
+      - name: Generate CI visual baselines (until they are committed)
+        if: ${{ always() && hashFiles('frontend/tests/e2e/__screenshots__/**/*-ci.png') == '' }}
+        run: npx playwright test visual --project=chromium-desktop --update-snapshots=missing
       - name: Upload the Playwright report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -109,3 +116,11 @@ jobs:
           name: playwright-report
           path: frontend/playwright-report/
           retention-days: 7
+      - name: Upload the CI visual baselines (commit them to start comparing)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-baselines-ci
+          path: frontend/tests/e2e/__screenshots__/**/*-ci.png
+          if-no-files-found: ignore
+          retention-days: 30

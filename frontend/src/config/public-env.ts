@@ -22,3 +22,10 @@ export const isApiMockingEnabled: boolean =
 /** The internal design-system preview page (/design-system). Off in production unless explicitly enabled. */
 export const isDesignSystemPageEnabled: boolean =
   process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_SHOW_DESIGN_SYSTEM === "true";
+
+/**
+ * Development placeholders the owner approved (one sample testimonial, D-6).
+ * Off in production builds: it must be deleted before launch, and the
+ * production-build check fails if it appears.
+ */
+export const isPlaceholderContentEnabled: boolean = process.env.NODE_ENV !== "production";

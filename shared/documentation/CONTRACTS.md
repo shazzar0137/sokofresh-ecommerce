@@ -56,10 +56,37 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 | F-12 | Optional text is `null`, not `""` | e.g. `name_sw`, `origin_label`, `tile_tone`, `image`, `source`, store contacts, `announcement` (null when switched off) |
 | F-13 | `tile_tone` | One of the 15 design tile colours (same names as `TILE_TONES` in `product-card.tsx`) or `null` (use your default) |
 | F-14 | Images | `image` / `images[]`: `{url, alt_text, width, height}`. `url` is absolute. In development it is `http://localhost:8000/media/...` (add it to `next/image` remote patterns); production URLs come from object storage (KI-023). Meal-kit images have `width`/`height` null |
-| F-15 | Demo data | `is_demo: true` on products, meal kits and zones made by the demo seed command: their prices, stock and fees are samples. Show a "demo data" note when any is present (`mock-data-banner.tsx`) |
+| F-15 | Demo data | `is_demo: true` on products, meal kits and zones made by the demo seed command: their prices, stock and fees are samples. Show a "demo data" note when any is present (`demo-data-banner.tsx`) |
 | F-16 | Lists | `categories` and `delivery-zones` return plain arrays (short lists, not paginated). `products` and `meal-kits` are paginated: `page` (whole number ≥ 1) and `page_size` (1–100); malformed values are **422**, a page past the end is **404**. `next`/`previous` are **relative** links (`/api/v1/products?page=3`) or `null` |
 | F-17 | Search and filters | `GET /products?q=&category=&ordering=`: `q` (2–100 characters; send nothing, not 1 letter, while the box is nearly empty) searches English and Swahili product **and category** names; words of 4+ letters tolerate small typos ("sukma"); `category` is a slug (unknown → empty list); `ordering` is `featured` (default; best match first when searching), `price`, `-price`, `name`. Bad values → 422 with the field in `errors` |
 | F-19 | Kits never show hidden products | A kit that contains a hidden product is not returned at all (404 on its detail). `items[].is_available: false` therefore always means "not enough stock now" |
 | F-20 | Errors to handle | 503 `service_unavailable` (with `Retry-After`) when the database is briefly unavailable; 429 `rate_limited` with `Retry-After` |
 | F-18 | Free delivery per zone | `delivery-zones[].free_delivery_threshold_kes` is already the effective value (zone's own, else the store default, else `null` = none) |
 
+
+## Frontend response (2026-11-30, Phase 4 frontend)
+
+| # | Response | Where |
+|---|---|---|
+| F-9 | **Agreed and implemented.** Every server-side catalogue read is a Next.js cache function shared by all visitors for 30 s (`cacheLife` stale/revalidate 30 s); a failed call is kept for about 1 s only, so the next request retries. The server client sends no cookies. **Still open (KI-022):** with production Django settings, server-to-server calls to an `http://` `BACKEND_ORIGIN` are redirected to HTTPS and fail; the browser path works only behind an edge that sets `X-Forwarded-Proto`. **Resolved 2026-12-02 (D-061):** the server client sends `X-Forwarded-Proto: https` and the shared `X-SokoFresh-Storefront-Key` header (server-only `STOREFRONT_SERVER_KEY` = Django `DJANGO_STOREFRONT_SERVER_KEY`); Django gives keyed calls their own `catalogue_storefront` limit (default 6000/min). Note (review PERF-1): Next.js's built-in production cache handler does not serve stale entries while it refreshes, so after 30 s the next visitor waits for Django | `frontend/src/features/catalogue/server/catalogue-api.ts` |
+| F-10 | **Agreed and implemented** by status: `out_of_stock` → "Sold out", Add disabled; `low` → "Only N left" (or "Only a few left" when `quantity_left` is null); `in_stock` → no note. An unknown status is treated as out of stock | `features/catalogue/mappers.ts` (`mapStock`), `components/products/product-labels.tsx` |
+| F-11 | **Agreed.** Prices, discounts, `separate_total_kes` and `saving_kes` are shown as sent, never recalculated. The mapper drops what would mislead: a product or kit with a non-positive or non-integer price is not listed; an old price not higher than the price, or a discount outside 1–99, is not shown; a kit comparison is shown only when `saving_kes` is positive | `mappers.ts` |
+| F-12 | **Agreed.** `null` and blank strings are treated the same | `mappers.ts` (`text()`) |
+| F-13 | **Agreed.** Unknown or null tones fall back to a per-category default | `mappers.ts`, `frontend/src/features/catalogue/tile-tones.ts` (path corrected 2026-12-02, review PERF-10) |
+| F-14 | **Agreed.** Images go through `next/image`; allowed origins come from `MEDIA_ORIGINS` (production, KI-023) plus the local backend in development; any other URL is dropped (tile shown instead). Kit images with null sizes use `fill` | `src/config/media-origins.ts`, `next.config.ts` |
+| F-15 | **Agreed.** A site-wide "Demo data" note appears when products, kits or zones on the home page carry `is_demo: true`; since 2026-12-02 each demo product and kit card also says "Sample price (demo data)" (review ARC-3/API-1) | `components/common/demo-data-banner.tsx` |
+| F-16 | **Agreed.** `page`/`page_size` are validated before sending; a 404 for a page past the end shows "That page doesn't exist" with a first-page link. `next`/`previous` are not used (page links are built from the shop's own address) | `features/catalogue/shop-params.ts`, `shop-results.tsx` |
+| F-17 | **Agreed.** `q` is cleaned (control characters removed, 100-character limit) and sent only from 2 characters; a 1-character search shows a hint and all products. Category slugs and `ordering` are validated; unknown categories show "We couldn't find that category" | `shop-params.ts` |
+| F-18 | **Agreed.** The zone's value is shown as is ("Delivery KES 150, free from KES 1,500"). The header promises the store-wide threshold only when every paid zone has that same threshold (review ARC-2/API-2, 2026-12-02) | `features/delivery/delivery-messages.ts` |
+| F-19 | **Agreed.** An item with `is_available: false` is named in the kit ("Ripe bananas is sold out") and the kit cannot be added | `components/meal-kits/meal-kit-card.tsx` |
+| F-20 | **Agreed.** 503, 429 and network failures show the shared friendly wording per section; the rest of the page keeps working (status 200) | `features/catalogue/server/load.ts` |
+
+### Frontend requests to the backend (Phase 4 reviews; proposals, not changes)
+
+| # | Request | Why |
+|---|---|---|
+| FB-1 | Declare `minimum: 1` (or 0) on `price_kes`, `compare_at_price_kes`, `separate_total_kes`, `saving_kes`, `fee_kes` in the contract, if the model already enforces it | The contract currently allows negative prices; the frontend mapper is the only guard (found by the runtime contract test, QA-4) |
+| FB-2 | A store-level demo flag (e.g. `store-settings.is_demo` or a count of demo records) | The frontend now infers demo data from delivery zones only (ARC-3, PERF-4) |
+| FB-3 | The seed's staff announcement ("Demo data: prices and stock are samples.") duplicates the frontend's demo notice | Two demo lines in the header (UX-2) |
+| FB-4 | For search suggestions, rank name matches above category matches (or a `fields=name` option) | "nya" suggests tea and fish via "Kenya" and "Nyama" (UX-6) |
+| FB-5 | A language for kit names, or `name_sw` filled when the name is Swahili | Screen readers read "Ugali na sukuma" with English pronunciation (A11Y-5) |

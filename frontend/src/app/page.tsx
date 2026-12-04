@@ -1,30 +1,39 @@
-import Link from "next/link";
+import { Suspense } from "react";
 
-import { PageContainer } from "@/components/layout/page-container";
-import { Button } from "@/components/ui/button";
+import { Hero } from "@/components/home/hero";
+import { HomeMealKits } from "@/components/home/home-meal-kits";
+import { HomeProducts } from "@/components/home/home-products";
+import { TrustStrip } from "@/components/home/trust-strip";
+import { WhyUs } from "@/components/home/why-us";
+import { mapStoreSettings } from "@/features/catalogue/mappers";
+import { fetchStoreSettings } from "@/features/catalogue/server/catalogue-api";
+import { load } from "@/features/catalogue/server/load";
 
 /**
- * Home page: Phase 3 shows only the hero copy from the design. Meal kits,
- * the product grid, the delivery-area picker and trust messages need the
- * catalogue and store-settings APIs (Phase 4) and are not faked here.
+ * Home page (FE-02), sections in the design's order: hero with delivery area
+ * and estimate, trust strip, meal kits, categories and products, reasons,
+ * testimonial. Every catalogue section streams in on its own, so a slow or
+ * failing API call affects only that section.
  */
 export default function HomePage() {
   return (
-    <section aria-labelledby="hero-title" className="bg-cream py-12 md:py-20">
-      <PageContainer>
-        <div className="max-w-[47rem]">
-          <h1 id="hero-title" className="font-display text-display font-extrabold text-ink">
-            Picked at dawn. At your gate by evening.
-          </h1>
-          <p className="mt-5 text-lead text-ink-muted">
-            Vegetables from Kinangop, mangoes from Kitui, tilapia from Lake Victoria. Order from the farmers you
-            already trust, without the trip to the market.
-          </p>
-          <Button asChild size="lg" className="mt-8 w-full sm:w-auto">
-            <Link href="/shop">Start shopping</Link>
-          </Button>
-        </div>
-      </PageContainer>
-    </section>
+    <>
+      <Hero />
+      {/* Placeholders never promise pay on delivery before the settings arrive (review API-10); this may shift the strip slightly when it is on (trade-off over ARC-9). */}
+      <Suspense fallback={<TrustStrip payOnDelivery={false} />}>
+        <SettingsDependent part="trust" />
+      </Suspense>
+      <HomeMealKits />
+      <HomeProducts />
+      <Suspense fallback={<WhyUs payOnDelivery={false} />}>
+        <SettingsDependent part="why" />
+      </Suspense>
+    </>
   );
+}
+
+async function SettingsDependent({ part }: { part: "trust" | "why" }) {
+  const settings = await load(fetchStoreSettings);
+  const payOnDelivery = settings.ok ? mapStoreSettings(settings.data).allowPayOnDelivery : false;
+  return part === "trust" ? <TrustStrip payOnDelivery={payOnDelivery} /> : <WhyUs payOnDelivery={payOnDelivery} />;
 }

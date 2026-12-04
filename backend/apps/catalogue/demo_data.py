@@ -203,6 +203,8 @@ MEAL_KITS = [
 ]
 
 # slug, name, county, coverage, mode, sample fee, ETA min, ETA max
+# Modes follow D-033's fast satellite towns (Ruaka, Mlolongo); fast or slots is
+# set per zone by staff (D-062, Phase 4 integration review ARC-4).
 ZONES = [
     ("kilimani", "Kilimani", "nairobi", "Kilimani, Kileleshwa, Lavington", "fast", 150, 45, 75),
     (
@@ -215,7 +217,7 @@ ZONES = [
         45,
         90,
     ),
-    ("ruaka", "Ruaka", "kiambu", "Ruaka, Banana, Ndenderu", "slots", 250, None, None),
+    ("ruaka", "Ruaka", "kiambu", "Ruaka, Banana, Ndenderu", "fast", 250, 60, 120),
     (
         "kitengela",
         "Kitengela",
@@ -226,7 +228,7 @@ ZONES = [
         None,
         None,
     ),
-    ("syokimau", "Syokimau", "machakos", "Syokimau, Mlolongo", "slots", 300, None, None),
+    ("syokimau", "Syokimau", "machakos", "Syokimau, Mlolongo", "fast", 300, 60, 120),
 ]
 
 # Used only with --with-store-settings, and only where the setting is still empty.

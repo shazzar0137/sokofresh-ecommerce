@@ -60,12 +60,12 @@ The green "Soko" and red "Fresh" wordmark do **not** have enough contrast on the
 | `sub` | 15 → 17 px | Section subtitles | Figtree 400 |
 | `body` | 16 px | Text, inputs | Figtree 400 |
 | `small` | 14 px | Origins, top bar, footer | Figtree 400 |
-| `caption` | 13 px | "Only 9 left today" (bold) | Figtree 700 |
+| `caption` | 13 px | "Only 9 left" (bold) | Figtree 700 |
 | `micro` | 12 px | Discount badge (bold) | Figtree 700 |
 
 Sizes between the two frames scale smoothly with `clamp()`. Prices: Figtree 700 at 18 px on cards, 28 px on kits. Button labels: Figtree 600.
 
-Fonts: Latin variable files from Fontsource (`src/app/fonts/`, SIL Open Font License 1.1, licences alongside), loaded with `next/font/local`, `font-display: swap`, preloaded. Bricolage ≈ 41 KB, Figtree ≈ 20 KB.
+Fonts: Latin files from Fontsource (`src/app/fonts/`, SIL Open Font License 1.1, licences alongside), loaded with `next/font/local`, `font-display: swap`, preloaded. Figtree is the variable file (≈ 20 KB). Bricolage is used only at 800, so its variable file was fixed at that weight with fontTools (`varLib.instancer wght=800`): ≈ 22 KB instead of 41 KB (Phase 4, review PERF-6; the OFL allows modified versions and the font declares no Reserved Font Name). To use another heading weight, re-create the file from the Fontsource variable font.
 
 > Naming note: `text-h1` is the *section-title size*, not "the h1 element". A page's `<h1>` may use `text-display` (home hero) or `text-h1`; a section's `<h2>` uses `text-h1`.
 
@@ -91,3 +91,18 @@ The visual check corrected four points in `FRONTEND_ANALYSIS_2026-11.md` §9 tha
 - **D-2** Mobile origins are **not** swapped; the two-column text order confused the extraction.
 - **D-8** The basket **does** have minus buttons (− 1 +). Unit prices are still missing (line totals only).
 - **D-11** The eggs card **does** have an Add button.
+
+## Phase 4 applications and deliberate deviations
+
+How the tokens are applied on the real storefront, and where it differs from the PDF/Figma on purpose:
+
+| Where | As implemented | Why |
+|---|---|---|
+| Kit panels | Brand green, ink, accent red in order (design), cream focus ring inside; "was" price at 90% opacity on the panel colour (4.5:1 limit on red, review A11Y-8) | Design; contrast |
+| Product images | Category drawings (lucide, decorative) on the pastel tile instead of emoji; neutral basket for mixed categories | D-14 (no emoji: rendering differs per phone); UX-5 |
+| Trust strip / reasons | "Track your order" (not "Live delivery tracking"); no "Not fresh? Money back" / "Fresh guarantee" until a written refund policy exists ("Delivered across Nairobi and nearby counties", "Picked this morning" instead); "Delivery slots" without "order by 2pm" | D-5, D-16; slot cut-offs not decided |
+| Hero badges | "Picked at dawn", "From named farms" (not "Picked 5am today", "From Kirinyaga") | No daily claim the system cannot back |
+| Delivery time | The zone's range ("Usually arrives 45–75 minutes after you order … confirmed at checkout"); slot zones show no minutes | A-12 / D-4 (no single "45 minutes" promise) |
+| Product card on phones | Price on its own line, full-width Add below (design: side by side) | Same layout on every card at 360 px, larger touch target, works with large text (review UX-4) |
+| Sort control | One row of chips ("Sort by"), scrolling sideways on phones | Not in the design; review UX-3 |
+| Area picker, notices | Area button in the header; one-line gold demo notice under the top bar; dark toast for "not added" | Not in the design (FE-01, F-15, Phase 5 basket) |

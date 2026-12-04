@@ -44,6 +44,7 @@ Paths are relative to the project root. Update this index whenever a document is
 | `backend/documentation/api/API.md` | API conventions as implemented, error format, endpoints, sign-in flow, contract regeneration |
 | `backend/documentation/database/DATABASE.md` | Database configuration, tables, custom user model, migrations |
 | `backend/documentation/security/SECURITY.md` | Backend security controls with their tests, and known gaps |
+| `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md` | Phase 4 integration and quality gate (Architect): architecture checks, real-stack E2E, test evidence, 7 independent reviews + re-review, findings and corrections, CI, risks, recommendation |
 | `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md` | Phase 3 integration review (Architect): agents, findings, test results, corrections, risks, approval status |
 | `backend/documentation/quality/BACKEND_REVIEW_REPORT.md` | Independent post-implementation review of the Phase 3 backend: agents, findings, tests, coverage, corrections, outstanding issues, assessment |
 | `backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md` | Phase 4 backend (catalogue slice): modules, models, migrations, endpoints, admin, seed, dependencies, tests, reviews, commits, outstanding issues, frontend integration instructions |
@@ -52,9 +53,12 @@ Paths are relative to the project root. Update this index whenever a document is
 | `shared/documentation/CONTRACTS.md` | How the generated OpenAPI contract is shared; points F-1 to F-7 and the Frontend's response (F-8) |
 | `PHASE_3_FRONTEND_COMPLETION_REPORT.md` | Phase 3 frontend: files, dependencies, configuration, tokens, API readiness, tests, security, Git, remaining issues |
 | `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md` | Independent frontend review: agents, findings, corrections, re-reviews, test evidence |
-| `frontend/documentation/architecture/FRONTEND_ARCHITECTURE.md` | Frontend architecture as implemented, and Phase 3 decisions P3-F1 to P3-F8 |
-| `frontend/documentation/design-system/DESIGN_TOKENS.md` | Design tokens extracted from the PDF/Figma, with contrast ratios |
-| `frontend/documentation/components/COMPONENTS.md` | Foundation components and their props |
+| `frontend/documentation/architecture/FRONTEND_ARCHITECTURE.md` | Frontend architecture as implemented (server catalogue cache, mapper, URL state), decisions P3-F1 to P3-F8 and P4-F1 to P4-F9 |
+| `frontend/documentation/quality/PHASE_4_FRONTEND_REVIEW.md` | Phase 4 frontend: six independent reviews and the re-review, every finding with severity and action |
+| `frontend/documentation/quality/PHASE_4_FRONTEND_COMPLETION_REPORT.md` | Phase 4 frontend: pages, components, API integration, design fidelity, responsive, accessibility, tests, build, security, commits, open issues |
+| `frontend/documentation/accessibility/ACCESSIBILITY.md` | How accessibility is checked, the patterns used (combobox, dialog, announcements), known gaps |
+| `frontend/documentation/design-system/DESIGN_TOKENS.md` | Design tokens extracted from the PDF/Figma, with contrast ratios, and Phase 4 deliberate deviations |
+| `frontend/documentation/components/COMPONENTS.md` | Components and their props (foundation and Phase 4 storefront) |
 | `frontend/documentation/testing/TESTING.md` | Frontend test layers, how to run them, gaps |
 | `frontend/documentation/security/SECURITY.md` | Frontend security controls, interim CSP risk, notes for the backend |
 | `docs/FUTURE_UPDATES.md` | Register of ideas deliberately left for later (FU-n) |
