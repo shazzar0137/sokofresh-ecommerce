@@ -1,0 +1,22 @@
+import type { BasketLine } from "./basket-query";
+
+/** The API's limit on one item (F-26). */
+export const MAX_LINE_QUANTITY = 99;
+
+/**
+ * Why one more of this line cannot be added, from what the API reported
+ * (F-26, F-28), or null if it may be tried. The API still decides: a press
+ * can be refused with `insufficient_stock` when stock fell in the meantime.
+ */
+export function increaseBlockedReason(line: BasketLine): string | null {
+  const unavailable = line.warnings.find((w) => w.code === "unavailable");
+  if (unavailable || !line.is_available) {
+    return unavailable?.reason === "not_sold" ? "No longer on sale" : "Sold out right now";
+  }
+  const limited = line.warnings.find((w) => w.code === "limited_stock");
+  if (limited && typeof limited.available_quantity === "number" && line.quantity >= limited.available_quantity) {
+    return `Only ${limited.available_quantity} available`;
+  }
+  if (line.quantity >= MAX_LINE_QUANTITY) return `Up to ${MAX_LINE_QUANTITY} per item`;
+  return null;
+}

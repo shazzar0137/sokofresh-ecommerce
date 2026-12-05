@@ -1,0 +1,63 @@
+import type { QueryClient } from "@tanstack/react-query";
+
+import { addLine, removeLine, reviewPrices, setLineQuantity, setZone } from "./basket-api";
+import { basketErrorMessage, itemCount, lineName } from "./basket-messages";
+import { announceBasket } from "./basket-notice";
+import { BASKET_QUERY_KEY, type Basket, type BasketItemKind, type BasketLine } from "./basket-query";
+
+/**
+ * Basket changes (F-3, F-4). Loaded on the first press, not with the page
+ * (JS budget, KI-018).
+ *
+ * Every change waits for the API before anything is shown as done: the
+ * response is the whole new basket (F-22), so the cache is replaced with it
+ * and the visible counts, prices and totals always match the server. The
+ * button shows a busy state meanwhile. Nothing is optimistic here, because a
+ * guessed quantity would sit next to totals the server has not confirmed
+ * (D-071). On failure the basket is unchanged and the reason is announced.
+ *
+ * Each function resolves to true on success, false on failure (already announced).
+ */
+
+async function run(queryClient: QueryClient, itemName: string, call: () => Promise<Basket>, success: (basket: Basket) => string | null): Promise<boolean> {
+  try {
+    const basket = await call();
+    queryClient.setQueryData(BASKET_QUERY_KEY, basket);
+    const message = success(basket);
+    if (message) announceBasket(message);
+    return true;
+  } catch (error) {
+    announceBasket(basketErrorMessage(error, itemName), "error");
+    // The basket may have changed elsewhere (another tab, stock): show the server's view.
+    void queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
+    return false;
+  }
+}
+
+export function addToBasket(queryClient: QueryClient, kind: BasketItemKind, slug: string, itemName: string): Promise<boolean> {
+  return run(queryClient, itemName, () => addLine(kind, slug), (basket) => `Added ${itemName}. Your basket has ${itemCount(basket.item_count)}.`);
+}
+
+export function changeQuantity(queryClient: QueryClient, line: BasketLine, quantity: number): Promise<boolean> {
+  const name = lineName(line);
+  return run(queryClient, name, () => setLineQuantity(line.id, quantity), (basket) => `${capitalise(name)}: ${quantity} in your basket. Basket total ${itemCount(basket.item_count)}.`);
+}
+
+export function removeFromBasket(queryClient: QueryClient, line: BasketLine): Promise<boolean> {
+  const name = lineName(line);
+  return run(queryClient, name, () => removeLine(line.id), (basket) => `Removed ${name}. Your basket has ${itemCount(basket.item_count)}.`);
+}
+
+/** Sends the chosen delivery area to the basket (F-6, F-31). Quiet on success: the fee updates in place. */
+export function syncZone(queryClient: QueryClient, slug: string | null): Promise<boolean> {
+  return run(queryClient, "your delivery area", () => setZone(slug), () => null);
+}
+
+/** The customer has seen the changed prices (F-32). */
+export function acknowledgePriceChanges(queryClient: QueryClient): Promise<boolean> {
+  return run(queryClient, "your basket", reviewPrices, () => "Thanks. The new prices are now shown in your basket.");
+}
+
+function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

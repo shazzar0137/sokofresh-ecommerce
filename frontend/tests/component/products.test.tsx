@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
+import { renderWithQuery } from "../support/render";
 import { describe, expect, it, vi } from "vitest";
 
 import { PriceDisplay } from "@/components/products/price-display";
@@ -9,7 +10,7 @@ const NBSP = " ";
 
 describe("PriceDisplay", () => {
   it("tells screen readers the old price with its currency, and hides the visual duplicate", () => {
-    const { container } = render(<PriceDisplay price={30} wasPrice={50} />);
+    const { container } = renderWithQuery(<PriceDisplay price={30} wasPrice={50} />);
     expect(container.querySelector(".sr-only")?.textContent).toBe(`, was KES${NBSP}50`);
     const del = container.querySelector("del");
     expect(del).toHaveTextContent("50");
@@ -20,75 +21,75 @@ describe("PriceDisplay", () => {
   });
 
   it("uses the full currency for meal-kit style old prices", () => {
-    const { container } = render(<PriceDisplay price={1472} wasPrice={1600} wasStyle="full" />);
+    const { container } = renderWithQuery(<PriceDisplay price={1472} wasPrice={1600} wasStyle="full" />);
     expect(container.querySelector("del")?.textContent).toBe(`KES${NBSP}1,600`);
   });
 
   it.each([null, undefined, 30, 25])("hides the old price when it is %s (not higher than the price)", (was) => {
-    const { container } = render(<PriceDisplay price={30} wasPrice={was} />);
+    const { container } = renderWithQuery(<PriceDisplay price={30} wasPrice={was} />);
     expect(container.querySelector("del")).toBeNull();
   });
 
   it.each([-30, 12.5, Number.NaN])("shows 'Price unavailable' for an invalid price %s instead of crashing the page", (bad) => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { container } = render(<PriceDisplay price={bad} wasPrice={50} />);
+    const { container } = renderWithQuery(<PriceDisplay price={bad} wasPrice={50} />);
     expect(container).toHaveTextContent("Price unavailable");
     expect(container).not.toHaveTextContent("KES");
     expect(consoleError).toHaveBeenCalled();
   });
 
   it("ignores an invalid old price", () => {
-    const { container } = render(<PriceDisplay price={30} wasPrice={12.5} />);
+    const { container } = renderWithQuery(<PriceDisplay price={30} wasPrice={12.5} />);
     expect(container.querySelector("del")).toBeNull();
   });
 });
 
 describe("DiscountBadge", () => {
   it("shows the API's percentage", () => {
-    render(<DiscountBadge percent={40} />);
+    renderWithQuery(<DiscountBadge percent={40} />);
     expect(screen.getByText("Save 40%")).toBeInTheDocument();
   });
 
   it.each([0, -5, Number.NaN])("renders nothing for %s", (percent) => {
-    const { container } = render(<DiscountBadge percent={percent} />);
+    const { container } = renderWithQuery(<DiscountBadge percent={percent} />);
     expect(container).toBeEmptyDOMElement();
   });
 });
 
 describe("StockNote", () => {
   it("warns with the number when stock is low", () => {
-    render(<StockNote stock={{ status: "low", quantityLeft: 9 }} />);
+    renderWithQuery(<StockNote stock={{ status: "low", quantityLeft: 9 }} />);
     expect(screen.getByText("Only 9 left")).toBeInTheDocument();
   });
   it("still warns when low without a number", () => {
-    render(<StockNote stock={{ status: "low", quantityLeft: null }} />);
+    renderWithQuery(<StockNote stock={{ status: "low", quantityLeft: null }} />);
     expect(screen.getByText("Only a few left")).toBeInTheDocument();
   });
   it("says sold out when out of stock", () => {
-    render(<StockNote stock={{ status: "out_of_stock", quantityLeft: null }} />);
+    renderWithQuery(<StockNote stock={{ status: "out_of_stock", quantityLeft: null }} />);
     expect(screen.getByText("Sold out")).toBeInTheDocument();
   });
   it("stays quiet when in stock", () => {
-    const { container } = render(<StockNote stock={{ status: "in_stock", quantityLeft: null }} />);
+    const { container } = renderWithQuery(<StockNote stock={{ status: "in_stock", quantityLeft: null }} />);
     expect(container).toBeEmptyDOMElement();
   });
 });
 
 describe("OriginLine", () => {
   it("marks the Swahili name for correct pronunciation", () => {
-    render(<OriginLine localName="Nyanya" origin="Kirinyaga" />);
+    renderWithQuery(<OriginLine localName="Nyanya" origin="Kirinyaga" />);
     expect(screen.getByText("Nyanya")).toHaveAttribute("lang", "sw");
     expect(screen.getByText("from Kirinyaga")).toBeInTheDocument();
   });
   it("renders nothing without data", () => {
-    const { container } = render(<OriginLine />);
+    const { container } = renderWithQuery(<OriginLine />);
     expect(container).toBeEmptyDOMElement();
   });
 });
 
 describe("ProductCard", () => {
   it("lays out the design's card content in reading order", () => {
-    render(
+    renderWithQuery(
       <ProductCard
         name="Tomatoes 1kg"
         localName="Nyanya"
@@ -112,7 +113,7 @@ describe("ProductCard", () => {
 
 describe("ProductCard language", () => {
   it("marks a Swahili product name", () => {
-    render(
+    renderWithQuery(
       <ProductCard
         name="Sukuma wiki bunch"
         nameLang="sw"

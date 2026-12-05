@@ -77,6 +77,12 @@ export function buildNextConfig({
         source: "/:path*",
         headers: buildSecurityHeaders({ isDev, isHttps }),
       },
+      // Later rules override earlier ones for the same header: only the sign-in
+      // page may load Cloudflare Turnstile (D-070, KI-015).
+      {
+        source: "/sign-in",
+        headers: buildSecurityHeaders({ isDev, isHttps, allowTurnstile: true }),
+      },
     ];
   },
 

@@ -1,0 +1,366 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { delay, http, HttpResponse } from "msw";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { AddToBasketButton } from "@/components/products/add-to-basket-button";
+import { BasketNoticeRegion } from "@/features/cart/basket-notice";
+import { BasketView } from "@/features/cart/basket-view";
+import { LiveBasketButton } from "@/features/cart/live-basket-button";
+import { mapZones } from "@/features/catalogue/mappers";
+import { useDeliveryArea } from "@/features/delivery/delivery-area-store";
+import { deliveryZones } from "@/mocks/fixtures/catalogue";
+import { mockStore } from "@/mocks/handlers";
+import { server } from "@/mocks/node";
+
+import { renderWithQuery, setCsrfCookie } from "../support/render";
+
+const zones = mapZones(deliveryZones);
+const status = () => screen.getByRole("status");
+
+function Card({ slug = "sukuma-wiki", name = "Sukuma wiki bunch", kind = "product" as const, soldOut = false }) {
+  return (
+    <>
+      <AddToBasketButton slug={slug} kind={kind} itemName={name} soldOut={soldOut} />
+      <BasketNoticeRegion />
+    </>
+  );
+}
+
+beforeEach(setCsrfCookie);
+
+describe("AddToBasketButton with the server basket (F-3)", () => {
+  it("adds only after the API confirms, then shows the stepper with focus on +", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post("*/api/v1/basket/lines", async () => {
+        await delay(80);
+        return undefined; // fall through to the normal mock after the delay
+      }),
+    );
+    renderWithQuery(<Card />);
+    const add = await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" });
+    await user.click(add);
+    // While waiting: busy, no success yet.
+    expect(add).toHaveAttribute("aria-busy", "true");
+    expect(add).toHaveTextContent("Adding…");
+    expect(status()).not.toHaveTextContent(/Added/);
+
+    const plus = await screen.findByRole("button", { name: "One more Sukuma wiki bunch" });
+    expect(within(screen.getByRole("group", { name: "Sukuma wiki bunch in your basket" })).getByText("1")).toBeInTheDocument();
+    await waitFor(() => expect(plus).toHaveFocus());
+    await waitFor(() => expect(status()).toHaveTextContent("Added Sukuma wiki bunch. Your basket has 1 item."));
+  });
+
+  it("changes the quantity and removes at 1, returning focus to Add", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<Card />);
+    await user.click(await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" }));
+    await user.click(await screen.findByRole("button", { name: "One more Sukuma wiki bunch" }));
+    await waitFor(() => expect(within(screen.getByRole("group")).getByText("2")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "One fewer Sukuma wiki bunch" }));
+    await waitFor(() => expect(within(screen.getByRole("group")).getByText("1")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Remove Sukuma wiki bunch from basket" }));
+    const add = await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" });
+    await waitFor(() => expect(add).toHaveFocus());
+    await waitFor(() => expect(status()).toHaveTextContent("Removed Sukuma wiki bunch. Your basket has 0 items."));
+  });
+
+  it("refused for stock: says how many are possible and keeps the basket as it was", async () => {
+    mockStore().setStock("tomatoes-1kg", 1);
+    const user = userEvent.setup();
+    renderWithQuery(<Card slug="tomatoes-1kg" name="Tomatoes 1kg" />);
+    await user.click(await screen.findByRole("button", { name: "Add Tomatoes 1kg to basket" }));
+    await user.click(await screen.findByRole("button", { name: "One more Tomatoes 1kg" }));
+    await waitFor(() => expect(status()).toHaveTextContent("Only 1 of Tomatoes 1kg can be in your basket right now. Your basket was not changed."));
+    expect(within(screen.getByRole("group")).getByText("1")).toBeInTheDocument();
+  });
+
+  it("disables + with the reason once the basket holds all the stock", async () => {
+    mockStore().setStock("tomatoes-1kg", 1);
+    const user = userEvent.setup();
+    renderWithQuery(<Card slug="tomatoes-1kg" name="Tomatoes 1kg" />);
+    await user.click(await screen.findByRole("button", { name: "Add Tomatoes 1kg to basket" }));
+    mockStore().setStock("tomatoes-1kg", 0);
+    await user.click(await screen.findByRole("button", { name: "One more Tomatoes 1kg" }));
+    // The refusal makes the basket reload: the line is now sold out, and + says why.
+    const plus = await screen.findByRole("button", { name: "One more Tomatoes 1kg" });
+    await waitFor(() => expect(plus).toHaveAttribute("aria-disabled", "true"));
+    expect(plus).toHaveAccessibleDescription("Sold out right now");
+  });
+
+  it("an item no longer on sale is refused with a clear message", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<Card slug="tilapia-1kg" name="Tilapia 1kg" />);
+    await user.click(await screen.findByRole("button", { name: "Add Tilapia 1kg to basket" }));
+    await waitFor(() => expect(status()).toHaveTextContent("Tilapia 1kg isn't on sale right now. Nothing was added."));
+    expect(screen.getByRole("button", { name: "Add Tilapia 1kg to basket" })).toBeInTheDocument();
+  });
+
+  it("a network failure is announced and nothing is shown as added", async () => {
+    server.use(http.post("*/api/v1/basket/lines", () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderWithQuery(<Card />);
+    await user.click(await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" }));
+    await waitFor(() => expect(status()).toHaveTextContent("We couldn't reach SokoFresh. Check your connection and try again. Your basket was not changed."));
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
+  });
+
+  it("adds a whole meal kit", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<Card slug="ugali-na-sukuma" name="the Ugali na sukuma kit" kind={"meal-kit" as never} />);
+    await user.click(await screen.findByRole("button", { name: "Add the Ugali na sukuma kit to basket" }));
+    expect(await screen.findByRole("group", { name: "the Ugali na sukuma kit in your basket" })).toBeInTheDocument();
+  });
+
+  it("sold out: disabled, no request", async () => {
+    renderWithQuery(<Card slug="ripe-bananas" name="Ripe bananas" soldOut />);
+    expect(await screen.findByRole("button", { name: "Ripe bananas is sold out" })).toBeDisabled();
+  });
+
+  it("ignores a second press while the first is on its way (one request)", async () => {
+    let posts = 0;
+    server.use(
+      http.post("*/api/v1/basket/lines", async () => {
+        posts += 1;
+        await delay(60);
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<Card />);
+    const add = await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" });
+    await user.click(add);
+    await user.click(add);
+    await screen.findByRole("group");
+    expect(posts).toBe(1);
+  });
+});
+
+describe("Header basket button (F-5)", () => {
+  it("shows the server's count and keeps it live after a change", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <Card />
+      </>,
+    );
+    expect(await screen.findByRole("button", { name: "Basket, 0 items" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" }));
+    expect(await screen.findByRole("button", { name: "Basket, 1 item" })).toBeInTheDocument();
+  });
+
+  it("opens the slide-over basket and returns focus on close", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<LiveBasketButton zones={zones} mediaOrigins={[]} />);
+    const button = await screen.findByRole("button", { name: "Basket, 0 items" });
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "Your basket" });
+    expect(await within(dialog).findByRole("heading", { name: "Your basket is empty" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Close basket" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(button).toHaveFocus());
+  });
+
+  it("shows no number while the basket is unknown (API down)", async () => {
+    server.use(http.get("*/api/v1/basket", () => HttpResponse.json({}, { status: 500 })));
+    renderWithQuery(<LiveBasketButton zones={zones} mediaOrigins={[]} />);
+    expect(await screen.findByRole("button", { name: "Basket" })).toBeInTheDocument();
+  });
+});
+
+describe("BasketView (F-4)", () => {
+  async function addThroughApi(body: object) {
+    // Same mock store as the UI uses; writes need the CSRF header like the real API.
+    const response = await fetch(new URL("/api/v1/basket/lines", document.baseURI), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t" },
+      body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(200);
+  }
+
+  it("empty basket: says so and links to the shop", async () => {
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    expect(await screen.findByRole("heading", { name: "Your basket is empty" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Browse the shop" })).toHaveAttribute("href", "/shop");
+  });
+
+  it("shows lines, unit prices, line totals and totals exactly as the API sent them", async () => {
+    await addThroughApi({ product: "sukuma-wiki", quantity: 3 });
+    await addThroughApi({ meal_kit: "ugali-na-sukuma" });
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    const list = await screen.findByRole("list", { name: "Basket items, 4 items" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("KES 30 each");
+    expect(rows[0]).toHaveTextContent("Line total: KES 90");
+    // Kit: its contents are one click away (FE-12), with the API's saving.
+    expect(within(rows[1]!).getByText("What’s in this kit")).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent("3 × Sukuma wiki bunch");
+    const summary = screen.getByRole("region", { name: "Basket summary" });
+    expect(summary).toHaveTextContent("SubtotalKES 450");
+    expect(summary).toHaveTextContent("Choose your delivery area to see the delivery fee and total.");
+    expect(summary).toHaveTextContent("Total—");
+  });
+
+  it("delivery fee and free-delivery progress come from the basket's zone", async () => {
+    await addThroughApi({ product: "sukuma-wiki", quantity: 2 });
+    await fetch(new URL("/api/v1/basket/zone", document.baseURI), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t" },
+      body: JSON.stringify({ zone: "kilimani" }),
+    });
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    const summary = await screen.findByRole("region", { name: "Basket summary" });
+    const zone = deliveryZones.find((z) => z.slug === "kilimani")!;
+    expect(summary).toHaveTextContent(`Delivery to Kilimani`);
+    expect(summary).toHaveTextContent(`Add KES ${(zone.free_delivery_threshold_kes! - 60).toLocaleString("en-KE")} more for free delivery`);
+  });
+
+  it("flags changed prices and clears them once the customer has seen them (F-32)", async () => {
+    await addThroughApi({ product: "sukuma-wiki" });
+    mockStore().setPrice("sukuma-wiki", 35);
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <BasketView zones={zones} mediaOrigins={[]} />
+        <BasketNoticeRegion />
+      </>,
+    );
+    expect(await screen.findByText("Price changed from KES 30 to KES 35.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "OK, got it" }));
+    await waitFor(() => expect(screen.queryByText("Price changed from KES 30 to KES 35.")).not.toBeInTheDocument());
+  });
+
+  it("limited and sold-out lines stay visible with the reason; nothing is dropped silently (F-28)", async () => {
+    await addThroughApi({ product: "tomatoes-1kg", quantity: 5 });
+    await addThroughApi({ product: "sukuma-wiki" });
+    mockStore().setStock("tomatoes-1kg", 2);
+    mockStore().setStock("sukuma-wiki", 0);
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    expect(await screen.findByText("Only 2 available now: 2 counted in your total.")).toBeInTheDocument();
+    expect(screen.getByText("Sold out right now. It is not counted in your total.")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.getByText("Not counted")).toBeInTheDocument();
+  });
+
+  it("Remove keeps keyboard focus inside the basket", async () => {
+    await addThroughApi({ product: "sukuma-wiki" });
+    const user = userEvent.setup();
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    await user.click(await screen.findByRole("button", { name: "Remove Sukuma wiki bunch" }));
+    await screen.findByRole("heading", { name: "Your basket is empty" });
+    await waitFor(() => expect(screen.getByLabelText("Your basket")).toHaveFocus());
+  });
+
+  it("Checkout explains that ordering opens soon (F-7) and creates nothing", async () => {
+    await addThroughApi({ product: "sukuma-wiki" });
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <BasketView zones={zones} mediaOrigins={[]} />
+        <BasketNoticeRegion />
+      </>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Checkout" }));
+    expect(screen.getByRole("button", { name: "Checkout" })).toHaveAccessibleDescription(/Checkout opens soon/);
+    await waitFor(() => expect(status()).toHaveTextContent(/Checkout opens soon/));
+  });
+
+  it("an API error offers to try again", async () => {
+    server.use(http.get("*/api/v1/basket", () => HttpResponse.json({}, { status: 503 })));
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    expect(await screen.findByRole("heading", { name: "We couldn't load your basket" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+  });
+
+  it("shows a photo only from an allowed media origin", async () => {
+    await addThroughApi({ product: "fresh-milk-1l" });
+    const { unmount } = renderWithQuery(<BasketView zones={zones} mediaOrigins={["https://media.example.test"]} />);
+    await screen.findByRole("list");
+    expect(document.querySelector("img")).not.toBeNull();
+    unmount();
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    await screen.findByRole("list");
+    expect(document.querySelector("img")).toBeNull();
+  });
+});
+
+describe("Delivery area ↔ basket zone (F-6)", () => {
+  function AreaSetter() {
+    const [, set] = useDeliveryArea();
+    return (
+      <button type="button" onClick={() => set("ruaka")}>
+        choose Ruaka
+      </button>
+    );
+  }
+
+  it("a chosen area is sent to an existing basket, which then decides the fee", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <Card />
+        <AreaSetter />
+      </>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" }));
+    await screen.findByRole("button", { name: "Basket, 1 item" });
+    let zonePut: unknown = null;
+    server.use(
+      http.put("*/api/v1/basket/zone", async ({ request }) => {
+        zonePut = await request.clone().json();
+        return undefined;
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "choose Ruaka" }));
+    await waitFor(() => expect(zonePut).toEqual({ zone: "ruaka" }));
+  });
+
+  it("does not create a basket just because a visitor browsing picks an area", async () => {
+    let writes = 0;
+    server.use(
+      http.put("*/api/v1/basket/zone", () => {
+        writes += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <AreaSetter />
+      </>,
+    );
+    await screen.findByRole("button", { name: "Basket, 0 items" });
+    await user.click(screen.getByRole("button", { name: "choose Ruaka" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(writes).toBe(0);
+  });
+
+  it("the basket's zone from the server replaces the browser's (e.g. after signing in elsewhere)", async () => {
+    await fetch(new URL("/api/v1/basket/lines", document.baseURI), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t" },
+      body: JSON.stringify({ product: "sukuma-wiki" }),
+    });
+    await fetch(new URL("/api/v1/basket/zone", document.baseURI), {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t" },
+      body: JSON.stringify({ zone: "kitengela" }),
+    });
+    function Shown() {
+      const [slug] = useDeliveryArea();
+      return <p>area: {slug ?? "none"}</p>;
+    }
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <Shown />
+      </>,
+    );
+    expect(await screen.findByText("area: kitengela")).toBeInTheDocument();
+  });
+});

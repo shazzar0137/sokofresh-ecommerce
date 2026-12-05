@@ -1,0 +1,78 @@
+"use client";
+
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+
+import { Button } from "@/components/ui/button";
+
+import { announceBasket } from "./basket-notice";
+import { itemKey, requestFocus, takeFocus } from "./focus-intent";
+
+export interface AddButtonProps {
+  slug: string;
+  kind: "product" | "meal-kit";
+  itemName: string;
+  soldOut?: boolean;
+  label?: string;
+  variant?: "primary" | "light";
+  className?: string;
+}
+
+export const loadBasketActions = () => import("./basket-actions");
+
+/**
+ * The Add button itself, without reading the basket: part of the first page
+ * load (JS budget, D-072), so it works as soon as the page is interactive.
+ * A press waits for the API (busy state) and only then reports success; the
+ * change code loads on first intent. The stepper appears when the basket
+ * reader (basket-control.tsx) sees the item.
+ */
+export function PlainAddButton({ slug, kind, itemName, soldOut = false, label = "Add", variant = "primary", className }: AddButtonProps) {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  const key = itemKey(kind, slug);
+
+  useEffect(() => {
+    if (takeFocus(key, "add")) ref.current?.focus();
+  }, [key]);
+
+  if (soldOut) {
+    return (
+      <Button size="sm" variant={variant} disabled aria-label={`${itemName} is sold out`} className={className}>
+        Sold out
+      </Button>
+    );
+  }
+  return (
+    <Button
+      ref={ref}
+      size="sm"
+      variant={variant}
+      aria-label={`${label} ${itemName} to basket`}
+      aria-disabled={busy || undefined}
+      aria-busy={busy || undefined}
+      data-item-kind={kind}
+      data-item-slug={slug}
+      className={className}
+      onPointerEnter={() => void loadBasketActions()}
+      onFocus={() => void loadBasketActions()}
+      onClick={async () => {
+        if (busy) return;
+        setBusy(true);
+        try {
+          const actions = await loadBasketActions();
+          if (await actions.addToBasket(queryClient, kind === "meal-kit" ? "meal_kit" : "product", slug, itemName)) {
+            requestFocus(key, "increase");
+          }
+        } catch {
+          announceBasket(`${itemName}: not added. We couldn't reach SokoFresh. Check your connection and try again.`, "error");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      {busy ? "Adding…" : label}
+    </Button>
+  );
+}

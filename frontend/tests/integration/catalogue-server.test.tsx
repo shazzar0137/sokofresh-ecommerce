@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw/http";
 import { cacheLife } from "next/cache";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,7 +102,7 @@ describe("cache policy (F-9, review ARC-2)", () => {
 
 describe("ShopResults (FE-03..FE-06)", () => {
   it("lists the API's products, leaving out the one with an invalid price", async () => {
-    render(await ShopResults({ searchParams: sp() }));
+    renderWithQuery(await ShopResults({ searchParams: sp() }));
     const list = screen.getByRole("list", { name: "Products" });
     expect(within(list).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(visibleProductNames);
     expect(screen.queryByText("Tilapia 1kg")).not.toBeInTheDocument();
@@ -110,25 +110,25 @@ describe("ShopResults (FE-03..FE-06)", () => {
   });
 
   it("searches in Swahili and English through the API", async () => {
-    render(await ShopResults({ searchParams: sp({ q: "nyanya" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ q: "nyanya" }) }));
     expect(screen.getByRole("list", { name: "Search results for nyanya" })).toHaveTextContent("Tomatoes 1kg");
     expect(summary()).toHaveTextContent("1 product for “nyanya”");
   });
 
   it("marks the Swahili category name in the summary (A11Y-5)", async () => {
-    render(await ShopResults({ searchParams: sp({ category: "matunda" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ category: "matunda" }) }));
     expect(within(summary()).getByText("Matunda")).toHaveAttribute("lang", "sw");
   });
 
   it("filters by the category in the address, marking the tab", async () => {
-    render(await ShopResults({ searchParams: sp({ category: "matunda" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ category: "matunda" }) }));
     expect(screen.getByRole("link", { name: "Matunda (Fruit)" })).toHaveAttribute("aria-current", "page");
     expect(summary()).toHaveTextContent("2 products in Matunda");
     expect(screen.getByRole("link", { name: "Mboga (Vegetables)" })).toHaveAttribute("href", "/shop?category=mboga");
   });
 
   it("sends the sort order and keeps search and category in the sort links", async () => {
-    render(await ShopResults({ searchParams: sp({ q: "ma", category: "matunda", ordering: "-price" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ q: "ma", category: "matunda", ordering: "-price" }) }));
     const sort = screen.getByRole("navigation", { name: "Sort products" });
     expect(within(sort).getByRole("link", { name: "Price: high to low" })).toHaveAttribute("aria-current", "true");
     expect(within(sort).getByRole("link", { name: "Name A–Z" })).toHaveAttribute("href", "/shop?q=ma&category=matunda&ordering=name");
@@ -142,13 +142,13 @@ describe("ShopResults (FE-03..FE-06)", () => {
         return HttpResponse.json({ count: 0, next: null, previous: null, results: [] });
       }),
     );
-    render(await ShopResults({ searchParams: sp({ q: "m" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ q: "m" }) }));
     expect(sentQ).toBeNull();
     expect(screen.getByText(/Type at least 2 letters to search/)).toBeInTheDocument();
   });
 
   it("no results: suggestions and a way back", async () => {
-    render(await ShopResults({ searchParams: sp({ q: "zzzz" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ q: "zzzz" }) }));
     expect(screen.getByRole("heading", { name: "No products match “zzzz”" })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "Suggested searches" })).getAllByRole("link")[0]).toHaveAttribute("href", "/shop?q=sukuma");
     expect(screen.getByRole("link", { name: "Clear search" })).toHaveAttribute("href", "/shop");
@@ -159,7 +159,7 @@ describe("ShopResults (FE-03..FE-06)", () => {
     server.events.on("request:start", ({ request }) => {
       if (new URL(request.url).pathname === "/api/v1/products") productCalls += 1;
     });
-    render(await ShopResults({ searchParams: sp({ category: "spaceships", q: "anything" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ category: "spaceships", q: "anything" }) }));
     server.events.removeAllListeners();
     expect(screen.getByRole("heading", { name: "We couldn’t find that category" })).toBeInTheDocument();
     expect(productCalls).toBe(0);
@@ -171,13 +171,13 @@ describe("ShopResults (FE-03..FE-06)", () => {
         HttpResponse.json({ count: 30, next: null, previous: "/api/v1/products?page=1", results: [{ ...products[5]! }] }),
       ),
     );
-    render(await ShopResults({ searchParams: sp({ page: "2" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ page: "2" }) }));
     expect(screen.getByText("The products on this page can’t be shown right now.")).toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "Pages" })).getByRole("link", { name: "Previous page" })).toHaveAttribute("href", "/shop");
   });
 
   it("a page past the end (404) offers the first page", async () => {
-    render(await ShopResults({ searchParams: sp({ page: "9", q: "ma" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ page: "9", q: "ma" }) }));
     expect(screen.getByRole("heading", { name: "That page doesn’t exist" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to the first page" })).toHaveAttribute("href", "/shop?q=ma");
   });
@@ -188,7 +188,7 @@ describe("ShopResults (FE-03..FE-06)", () => {
         HttpResponse.json({ count: 50, next: "/api/v1/products?page=3", previous: "/api/v1/products?page=1", results: products.slice(0, 2) }),
       ),
     );
-    render(await ShopResults({ searchParams: sp({ category: "mboga", page: "2" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ category: "mboga", page: "2" }) }));
     const pages = screen.getByRole("navigation", { name: "Pages" });
     expect(pages).toHaveTextContent("Page 2 of 3");
     expect(within(pages).getByRole("link", { name: "Previous page" })).toHaveAttribute("href", "/shop?category=mboga");
@@ -197,7 +197,7 @@ describe("ShopResults (FE-03..FE-06)", () => {
 
   it("API down: a friendly error with a retry link, never raw details", async () => {
     server.use(http.get(`${BACKEND}/api/v1/products`, () => problem(503, "service_unavailable", { "Retry-After": "5" })));
-    render(await ShopResults({ searchParams: sp({ q: "sukuma" }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ q: "sukuma" }) }));
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("We couldn’t load the products");
     expect(alert).toHaveTextContent("SokoFresh is briefly unavailable");
@@ -206,13 +206,13 @@ describe("ShopResults (FE-03..FE-06)", () => {
 
   it("categories down: products still show, without tabs", async () => {
     server.use(http.get(`${BACKEND}/api/v1/categories`, () => problem(500, "server_error")));
-    render(await ShopResults({ searchParams: sp() }));
+    renderWithQuery(await ShopResults({ searchParams: sp() }));
     expect(screen.queryByRole("navigation", { name: "Product categories" })).not.toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Products" })).toBeInTheDocument();
   });
 
   it("renders a search term as text, not HTML", async () => {
-    render(await ShopResults({ searchParams: sp({ q: '<img src=x onerror="alert(1)">' }) }));
+    renderWithQuery(await ShopResults({ searchParams: sp({ q: '<img src=x onerror="alert(1)">' }) }));
     expect(document.querySelector("img")).toBeNull();
     expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent('No products match “<img src=x onerror="alert(1)">”');
   });
@@ -220,7 +220,7 @@ describe("ShopResults (FE-03..FE-06)", () => {
 
 describe("MealKitResults", () => {
   it("lists kits", async () => {
-    render(await MealKitResults({ searchParams: sp() }));
+    renderWithQuery(await MealKitResults({ searchParams: sp() }));
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Ugali na sukuma", "Fruit bowl"]);
   });
   it("a page whose kits were all dropped keeps its page links (ARC-5)", async () => {
@@ -230,22 +230,22 @@ describe("MealKitResults", () => {
         HttpResponse.json({ count: 20, next: null, previous: "/api/v1/meal-kits?page=1", results: [{ ...mealKits[0]!, price_kes: 0 }] }),
       ),
     );
-    render(await MealKitResults({ searchParams: sp({ page: "2" }) }));
+    renderWithQuery(await MealKitResults({ searchParams: sp({ page: "2" }) }));
     expect(screen.getByText("The meal kits on this page can’t be shown right now.")).toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "Pages" })).getByRole("link", { name: "Previous page" })).toHaveAttribute("href", "/meal-kits");
   });
 
   it("past the end: first-page link", async () => {
-    render(await MealKitResults({ searchParams: sp({ page: "4" }) }));
+    renderWithQuery(await MealKitResults({ searchParams: sp({ page: "4" }) }));
     expect(screen.getByRole("link", { name: "Go to the first page" })).toHaveAttribute("href", "/meal-kits");
   });
   it("empty and error states", async () => {
     server.use(http.get(`${BACKEND}/api/v1/meal-kits`, () => HttpResponse.json({ count: 0, next: null, previous: null, results: [] })));
-    const { unmount } = render(await MealKitResults({ searchParams: sp() }));
+    const { unmount } = renderWithQuery(await MealKitResults({ searchParams: sp() }));
     expect(screen.getByRole("heading", { name: "No meal kits today" })).toBeInTheDocument();
     unmount();
     server.use(http.get(`${BACKEND}/api/v1/meal-kits`, () => problem(429, "rate_limited", { "Retry-After": "10" })));
-    render(await MealKitResults({ searchParams: sp() }));
+    renderWithQuery(await MealKitResults({ searchParams: sp() }));
     expect(screen.getByRole("alert")).toHaveTextContent("Too many attempts");
   });
 });
@@ -276,21 +276,21 @@ describe("Home sections with data", () => {
   });
 
   it("products: tabs link to the filtered shop; error state when the API fails", async () => {
-    const { unmount } = render(await LoadedHomeProducts());
+    const { unmount } = renderWithQuery(await LoadedHomeProducts());
     expect(screen.getByRole("link", { name: "Unga (Flour and grains)" })).toHaveAttribute("href", "/shop?category=unga");
     expect(screen.getByRole("list", { name: "Featured products" })).toBeInTheDocument();
     unmount();
     server.use(http.get(`${BACKEND}/api/v1/products`, () => problem(500, "server_error")));
-    render(await LoadedHomeProducts());
+    renderWithQuery(await LoadedHomeProducts());
     expect(screen.getByRole("alert")).toHaveTextContent("Products are unavailable");
   });
 
   it("meal kits: grid, empty and error", async () => {
-    const { unmount } = render(await LoadedMealKits());
+    const { unmount } = renderWithQuery(await LoadedMealKits());
     expect(screen.getByRole("list", { name: "Meal kits" })).toBeInTheDocument();
     unmount();
     server.use(http.get(`${BACKEND}/api/v1/meal-kits`, () => HttpResponse.error()));
-    render(await LoadedMealKits());
+    renderWithQuery(await LoadedMealKits());
     expect(screen.getByRole("alert")).toHaveTextContent("We couldn't reach SokoFresh");
   });
 
@@ -323,11 +323,12 @@ describe("Home sections with data", () => {
     expect(screen.queryByRole("list", { name: "Store announcements" })).not.toBeInTheDocument();
     expect(screen.getByText("Delivery areas are unavailable right now.")).toBeInTheDocument();
     expect(screen.getByRole("search")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Basket" })).toBeInTheDocument();
+    // The live basket button (Phase 5) opens the slide-over basket after hydration.
+    expect(screen.getByRole("button", { name: /^Basket/ })).toBeInTheDocument();
   });
 
   it("footer: contacts from settings", async () => {
-    render(await LoadedFooter());
+    renderWithQuery(await LoadedFooter());
     const contacts = screen.getByRole("list", { name: "Contact us" });
     expect(within(contacts).getByRole("link", { name: "+254711000001" })).toHaveAttribute("href", "https://wa.me/254711000001");
     expect(within(contacts).getByRole("link", { name: "help@example.test" })).toHaveAttribute("href", "mailto:help@example.test");

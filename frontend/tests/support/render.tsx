@@ -10,3 +10,8 @@ export function renderWithQuery(ui: ReactElement, options?: RenderOptions) {
   }
   return { client, ...render(ui, { wrapper: Wrapper, ...options }) };
 }
+
+/** Gives the page a CSRF cookie, as Django's `csrftoken` cookie would (jsdom ignores mocked Set-Cookie headers). */
+export function setCsrfCookie(): void {
+  document.cookie = "csrftoken=test-csrf-token; path=/";
+}

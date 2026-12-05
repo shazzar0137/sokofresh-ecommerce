@@ -1,0 +1,260 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AccountButton } from "@/features/authentication/account-button";
+import { SignInForm } from "@/features/authentication/sign-in-form";
+import { type TurnstileApi } from "@/features/authentication/turnstile";
+import { BasketNoticeRegion } from "@/features/cart/basket-notice";
+import { BASKET_QUERY_KEY } from "@/features/cart/basket-query";
+import { MOCK_NUMBERS, MOCK_SMS_CODE } from "@/mocks/fixtures/store";
+import { server } from "@/mocks/node";
+
+import { navigation, setNavigation } from "../support/next-navigation";
+import { renderWithQuery, setCsrfCookie } from "../support/render";
+
+/** Stand-in for Cloudflare's widget: solves at once unless told otherwise; records renders. */
+function installTurnstile({ solve = true } = {}) {
+  const widgets: { callback: (token: string) => void; error: () => void; expired: () => void }[] = [];
+  const api: TurnstileApi = {
+    render: (_el, options) => {
+      widgets.push({ callback: options.callback, error: options["error-callback"], expired: options["expired-callback"] });
+      if (solve) queueMicrotask(() => options.callback(`token-${widgets.length}`));
+      return String(widgets.length);
+    },
+    remove: vi.fn(),
+  };
+  window.turnstile = api;
+  return widgets;
+}
+
+beforeEach(() => {
+  setCsrfCookie();
+  installTurnstile();
+});
+afterEach(() => {
+  delete window.turnstile;
+});
+
+async function enterPhone(user: ReturnType<typeof userEvent.setup>, phone = "0712 000 111") {
+  await user.type(await screen.findByLabelText(/Mobile number/), phone);
+  await user.click(screen.getByRole("button", { name: "Send code" }));
+}
+
+describe("SignInForm (F-1, F-2)", () => {
+  it("phone → code → signed in, then back to the page the customer came from", async () => {
+    setNavigation("/sign-in", "next=/basket");
+    const user = userEvent.setup();
+    const { client } = renderWithQuery(
+      <>
+        <SignInForm />
+        <BasketNoticeRegion />
+      </>,
+    );
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await enterPhone(user);
+    const code = await screen.findByLabelText("6-digit code");
+    expect(code).toHaveAttribute("autocomplete", "one-time-code");
+    expect(code).toHaveAttribute("inputmode", "numeric");
+    await waitFor(() => expect(code).toHaveFocus());
+    expect(code).toHaveAccessibleDescription("We sent it by SMS to 0712 000 111. It works for 5 minutes.");
+    await user.type(code, MOCK_SMS_CODE);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/basket"));
+    // The basket is read again: the backend combined the guest basket into the account's (F-30).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: BASKET_QUERY_KEY });
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("You are signed in."));
+  });
+
+  it("never returns to another website", async () => {
+    setNavigation("/sign-in", "next=//evil.example/x");
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/"));
+  });
+
+  it("checks the number before sending anything, and sends it normalised", async () => {
+    let sent: unknown = null;
+    server.use(
+      http.post("*/_allauth/browser/v1/auth/code/request", async ({ request }) => {
+        sent = await request.clone().json();
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user, "020 123 4567");
+    expect(await screen.findByText("Enter a Kenyan mobile number, for example 0712 345 678.")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Mobile number/)).toHaveAttribute("aria-invalid", "true");
+    expect(sent).toBeNull();
+    await user.clear(screen.getByLabelText(/Mobile number/));
+    await enterPhone(user, "+254 712-000-111");
+    await screen.findByLabelText("6-digit code");
+    expect(sent).toEqual({ phone: "+254712000111" });
+  });
+
+  it("asks for the robot check when it is not done yet", async () => {
+    installTurnstile({ solve: false });
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Please complete the “not a robot” check first.");
+    await waitFor(() => expect(alert).toHaveFocus());
+  });
+
+  it("a refused robot check shows a fresh widget (tokens work once)", async () => {
+    const widgets = installTurnstile({ solve: false });
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await waitFor(() => expect(widgets).toHaveLength(1));
+    act(() => widgets[0]!.callback("fail"));
+    await enterPhone(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't confirm you're not a robot. Please complete the check again.");
+    await waitFor(() => expect(widgets).toHaveLength(2));
+  });
+
+  it("rate limit: says how long to wait (Retry-After)", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user, MOCK_NUMBERS.rateLimited);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many codes have been asked for. Please try again in 9 minutes.");
+  });
+
+  it("SMS not available: says so plainly", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user, MOCK_NUMBERS.smsUnavailable);
+    expect(await screen.findByRole("alert")).toHaveTextContent("We can't send codes right now. Please try again later.");
+  });
+
+  it("wrong code: error on the field; after 3 tries asks for a new code at once", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    const code = await screen.findByLabelText("6-digit code");
+    for (let i = 0; i < 3; i += 1) {
+      await user.clear(code);
+      await user.type(code, "000000");
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      await screen.findByText("That code isn't right. Check the SMS and try again.");
+    }
+    expect(code).toHaveAttribute("aria-invalid", "true");
+    await user.clear(code);
+    await user.type(code, MOCK_SMS_CODE);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("That code has expired or was used too many times. Send a new code.");
+    // No waiting once the code is gone.
+    expect(screen.getByRole("button", { name: "Send a new code" })).toBeInTheDocument();
+  });
+
+  it("checks the code format before sending it", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), "12ab");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Enter the 6-digit code from the SMS.")).toBeInTheDocument();
+  });
+
+  it("resend waits 60 seconds, then needs a new robot check, and the server's limits still apply", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderWithQuery(
+        <>
+          <SignInForm />
+          <BasketNoticeRegion />
+        </>,
+      );
+      await enterPhone(user);
+      expect(await screen.findByText(/You can ask for a new code in 1 minute\./)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Send a new code" })).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+      await user.click(await screen.findByRole("button", { name: "Send a new code" }));
+      await user.click(await screen.findByRole("button", { name: "Send the new code" }));
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("We sent a new code to 0712 000 111."));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("'Use a different number' goes back to the phone step", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.click(await screen.findByRole("button", { name: "Use a different number" }));
+    expect(await screen.findByLabelText(/Mobile number/)).toBeInTheDocument();
+  });
+
+  it("already signed in: offers to continue instead of a form", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalled());
+    unmount();
+    renderWithQuery(<SignInForm />);
+    expect(await screen.findByText(/You are signed in as/)).toHaveTextContent("+2547*****111");
+    expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/");
+  });
+});
+
+describe("Account menu (F-1)", () => {
+  it("signed out: a full-page link to sign in that comes back here", async () => {
+    setNavigation("/shop");
+    const user = userEvent.setup();
+    renderWithQuery(<AccountButton />);
+    const button = screen.getByRole("button", { name: "Account" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    await user.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    const link = await screen.findByRole("link", { name: "Sign in" });
+    expect(link).toHaveAttribute("href", "/sign-in?next=%2Fshop");
+  });
+
+  it("signed in: shows the masked number; sign-out keeps the saved basket and reloads the basket", async () => {
+    // Sign in through the mock first.
+    await fetch(new URL("/_allauth/browser/v1/auth/code/request", document.baseURI), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t", "X-Turnstile-Token": "t" },
+      body: JSON.stringify({ phone: "+254712000111" }),
+    });
+    await fetch(new URL("/_allauth/browser/v1/auth/code/confirm", document.baseURI), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t" },
+      body: JSON.stringify({ code: MOCK_SMS_CODE }),
+    });
+    const user = userEvent.setup();
+    const { client } = renderWithQuery(
+      <>
+        <AccountButton />
+        <BasketNoticeRegion />
+      </>,
+    );
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    expect(await screen.findByText(/Signed in as/)).toHaveTextContent("Signed in as +2547*****111");
+    expect(document.body).not.toHaveTextContent("712000111");
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("You are signed out. Your basket is saved in your account for next time."));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: BASKET_QUERY_KEY });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Account" })).toHaveFocus());
+  });
+
+  it("Escape closes the panel and returns focus to the button", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<AccountButton />);
+    const button = screen.getByRole("button", { name: "Account" });
+    await user.click(button);
+    await screen.findByRole("link", { name: "Sign in" });
+    await user.keyboard("{Escape}");
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+  });
+});

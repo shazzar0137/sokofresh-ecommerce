@@ -3,21 +3,24 @@
 import { X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
-import { BASKET_UNAVAILABLE_MESSAGE } from "./basket-availability";
-
 /**
- * One shared message for Add presses while the basket does not exist yet
- * (Phase 5), instead of a notice inside every card (reviews UX-1, A11Y-4):
+ * One shared message area for basket results ("Added Tomatoes 1kg…",
+ * "Only 3 available…", "Checkout opens soon"), instead of a notice inside every
+ * card (Phase 4 reviews UX-1, A11Y-4):
  *
  * - a single polite live region for the whole page, so screen readers hear
  *   one clear message, and hear it again on every press (it is cleared and
  *   re-filled);
  * - shown at the bottom of the screen and cleared after a few seconds, so it
  *   never stretches product cards or piles up.
+ *
+ * Messages are only sent after the API has answered: a success is never
+ * announced before the server confirms it.
  */
 
 const SHOW_MS = 7000;
-let current: { id: number; text: string } | null = null;
+export type NoticeTone = "info" | "error";
+let current: { id: number; text: string; tone: NoticeTone } | null = null;
 let nextId = 1;
 const listeners = new Set<() => void>();
 
@@ -26,12 +29,12 @@ function emit(value: typeof current) {
   for (const listener of listeners) listener();
 }
 
-/** Called by the Add controls. `itemName` is the product or kit the visitor tried to add. */
-export function announceBasketUnavailable(itemName: string): void {
-  // Clear first, then fill on the next frame, so a repeated press is announced again.
+/** Shows (and announces) one message. */
+export function announceBasket(text: string, tone: NoticeTone = "info"): void {
+  // Clear first, then fill on the next frame, so a repeated message is announced again.
   emit(null);
   const id = nextId++;
-  setTimeout(() => emit({ id, text: `${itemName}: not added. ${BASKET_UNAVAILABLE_MESSAGE}` }), 50);
+  setTimeout(() => emit({ id, text, tone }), 50);
 }
 
 function subscribe(listener: () => void) {
@@ -51,12 +54,18 @@ export function BasketNoticeRegion() {
 
   const visible = notice !== null && hiddenId !== notice.id;
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4">
       {/* The live region itself is always present (screen readers need it before the text arrives). */}
       <div role="status" aria-live="polite" className="w-full max-w-md">
         {visible ? (
-          <div className="surface-dark pointer-events-auto flex items-start gap-3 rounded-card bg-ink px-4 py-3 text-small text-cream shadow-card">
-            <p className="flex-1">{notice.text}</p>
+          <div
+            data-tone={notice.tone}
+            className="surface-dark pointer-events-auto flex items-start gap-3 rounded-card bg-ink px-4 py-3 text-small text-cream shadow-card data-[tone=error]:border-l-4 data-[tone=error]:border-accent"
+          >
+            <p className="flex-1">
+              {notice.tone === "error" ? <span className="sr-only">Problem: </span> : null}
+              {notice.text}
+            </p>
             <button
               type="button"
               onClick={() => setHiddenId(notice.id)}

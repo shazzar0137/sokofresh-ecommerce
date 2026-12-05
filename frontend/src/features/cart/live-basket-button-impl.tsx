@@ -1,0 +1,60 @@
+"use client";
+
+import { usePathname } from "next/navigation";
+import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
+
+import { BasketButton } from "@/components/navigation/basket-button";
+import type { ZoneModel } from "@/features/catalogue/mappers";
+
+import { useBasket } from "./basket-query";
+import { useBasketZoneSync } from "./basket-zone-sync";
+
+const loadDrawer = () => import("./basket-drawer");
+const BasketDrawer = lazy(loadDrawer);
+const noSubscription = () => () => {};
+
+/**
+ * The header's basket button with the live item count (F-5) from the server
+ * basket. Before the page's JavaScript runs it is a plain link to /basket;
+ * afterwards it opens the slide-over basket (F-4), whose code loads on first
+ * intent. On the /basket page itself it stays a link. Also keeps the delivery
+ * area in step with the basket (F-6).
+ *
+ * Count changes are announced through the shared message area by the action
+ * that changed them, not here (one live region, review A11Y-4).
+ */
+export default function LiveBasketButtonImpl({ zones, mediaOrigins }: { zones: readonly ZoneModel[]; mediaOrigins: readonly string[] }) {
+  const { data: basket } = useBasket();
+  useBasketZoneSync(basket);
+  const pathname = usePathname();
+  // false on the server and during hydration, true afterwards (no mismatch).
+  const enhanced = useSyncExternalStore(noSubscription, () => true, () => false);
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+
+  const count = basket?.item_count;
+  if (!enhanced || pathname === "/basket") return <BasketButton count={count} />;
+
+  const close = () => {
+    setOpen(false);
+    // The drawer unmounts on close, so focus goes back to the button here (WCAG 2.4.3).
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  };
+  return (
+    <>
+      <BasketButton
+        count={count}
+        asButton
+        ref={triggerRef}
+        expanded={open}
+        onIntent={() => void loadDrawer()}
+        onClick={() => setOpen(true)}
+      />
+      {open ? (
+        <Suspense fallback={null}>
+          <BasketDrawer zones={zones} mediaOrigins={mediaOrigins} onClose={close} />
+        </Suspense>
+      ) : null}
+    </>
+  );
+}

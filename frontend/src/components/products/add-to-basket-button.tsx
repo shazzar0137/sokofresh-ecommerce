@@ -1,57 +1,32 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { BASKET_AVAILABLE } from "@/features/cart/basket-availability";
-import { announceBasketUnavailable } from "@/features/cart/basket-notice";
+import { lazy, Suspense } from "react";
+
+import { PlainAddButton, type AddButtonProps } from "@/features/cart/plain-add-button";
+
+const BasketControl = lazy(() => import("@/features/cart/basket-control"));
 
 /**
- * The "Add" / "Add whole kit" control.
+ * The "Add" / "Add whole kit" control, connected to the server basket (F-3).
  *
  * - Its accessible name always includes what is being added
  *   ("Add Tomatoes 1kg to basket"), not just "Add" (review A11Y-3, Phase 3).
- * - Sold out: the button is disabled and says "Sold out".
- * - Until the server basket exists (Phase 5, BASKET_AVAILABLE = false) a
- *   press never reports success: one shared message says nothing was added
- *   (basket-notice.tsx). No temporary browser basket is kept.
- * - `slug` and `kind` identify the item for the Phase 5 basket API (review ARC-8).
+ * - Sold out: disabled, says "Sold out" (unless it is already in the basket:
+ *   then the stepper lets the customer lower or remove it).
+ * - A press waits for the API (busy state); only then is the item shown as
+ *   added and announced in the shared message area. A refusal (stock,
+ *   limits) is announced with the reason and nothing changes.
+ * - Once the item is in the basket the button becomes a − n + stepper, and
+ *   keyboard focus moves to its "+" (and back to Add after removing).
+ *
+ * JS budget (KI-018, D-072): the page's first JavaScript holds only the plain
+ * button, which already works; the basket reader and stepper load straight
+ * after the page.
  */
-export function AddToBasketButton({
-  slug,
-  kind,
-  itemName,
-  soldOut = false,
-  label = "Add",
-  variant = "primary",
-  className,
-}: {
-  slug: string;
-  kind: "product" | "meal-kit";
-  itemName: string;
-  soldOut?: boolean;
-  label?: string;
-  variant?: "primary" | "light";
-  className?: string;
-}) {
-  if (soldOut) {
-    return (
-      <Button size="sm" variant={variant} disabled aria-label={`${itemName} is sold out`} className={className}>
-        Sold out
-      </Button>
-    );
-  }
+export function AddToBasketButton(props: AddButtonProps) {
   return (
-    <Button
-      size="sm"
-      variant={variant}
-      aria-label={`${label} ${itemName} to basket`}
-      data-item-kind={kind}
-      data-item-slug={slug}
-      className={className}
-      onClick={() => {
-        if (!BASKET_AVAILABLE) announceBasketUnavailable(itemName);
-      }}
-    >
-      {label}
-    </Button>
+    <Suspense fallback={<PlainAddButton {...props} />}>
+      <BasketControl {...props} />
+    </Suspense>
   );
 }

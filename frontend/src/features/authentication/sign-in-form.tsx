@@ -1,0 +1,285 @@
+"use client";
+
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+
+import { PhoneField } from "@/components/forms/phone-field";
+import { TextField } from "@/components/forms/text-field";
+import { Button } from "@/components/ui/button";
+import { turnstileSiteKey } from "@/config/public-env";
+import { announceBasket } from "@/features/cart/basket-notice";
+import { BASKET_QUERY_KEY } from "@/features/cart/basket-query";
+import { formatKenyanMobileLocal, kenyanMobileSchema } from "@/utils/phone";
+
+import { AuthError, authMessageFor, confirmCode, requestCode } from "./allauth";
+import { safeReturnPath } from "./return-path";
+import { SESSION_QUERY_KEY, useSession } from "./session-query";
+import { Turnstile, type TurnstileStatus } from "./turnstile";
+
+/** The resend button waits this long after a code was sent (the backend's limits still decide). */
+export const RESEND_WAIT_SECONDS = 60;
+
+const phoneSchema = z.object({ phone: kenyanMobileSchema });
+const codeSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, { message: "Enter the 6-digit code from the SMS." }),
+});
+
+/** "45 seconds", "9 minutes" */
+export function formatWait(seconds: number): string {
+  if (seconds < 60) return `${seconds} ${seconds === 1 ? "second" : "seconds"}`;
+  const minutes = Math.ceil(seconds / 60);
+  return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+}
+
+function waitMessage(error: unknown): string {
+  if (error instanceof AuthError && error.code === "too_many_requests" && error.retryAfterSeconds) {
+    return `Too many codes have been asked for. Please try again in ${formatWait(error.retryAfterSeconds)}.`;
+  }
+  return authMessageFor(error);
+}
+
+/**
+ * A countdown in whole seconds. `start(seconds)` records the current time
+ * itself, so the first value shown is right (not based on an older "now").
+ */
+function useCountdown(): [number, (seconds: number) => void] {
+  const [range, setRange] = useState({ from: 0, until: 0 });
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (range.until <= range.from) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [range]);
+  const start = (seconds: number) => {
+    const from = Date.now();
+    setNow(from);
+    setRange({ from, until: from + seconds * 1000 });
+  };
+  return [Math.max(0, Math.ceil((range.until - Math.max(now, range.from)) / 1000)), start];
+}
+
+/**
+ * Phone + one-time code sign-in (F-1, F-2; CONTRACTS.md "Sign-in flow").
+ * The first sign-in creates the account (S-1); nothing here says whether a
+ * number already has one. After signing in, the guest basket is combined
+ * with the saved one by the backend (D-064) and the customer goes back to the
+ * page they came from (`next`, checked by safeReturnPath).
+ */
+export function SignInForm() {
+  const router = useRouter();
+  const search = useSearchParams();
+  const next = safeReturnPath(search.get("next"));
+  const queryClient = useQueryClient();
+  const session = useSession();
+
+  const [step, setStep] = useState<"phone" | "code">("phone");
+  const [phone, setPhone] = useState<string | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [widgetKey, setWidgetKey] = useState(0);
+  const [widgetStatus, setWidgetStatus] = useState<TurnstileStatus>("loading");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [secondsLeft, startCountdown] = useCountdown();
+  const [resending, setResending] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  const phoneForm = useForm<z.input<typeof phoneSchema>, unknown, z.output<typeof phoneSchema>>({
+    resolver: zodResolver(phoneSchema),
+    defaultValues: { phone: "" },
+  });
+  const codeForm = useForm<z.input<typeof codeSchema>, unknown, z.output<typeof codeSchema>>({
+    resolver: zodResolver(codeSchema),
+    defaultValues: { code: "" },
+  });
+
+  useEffect(() => {
+    if (step === "code") codeForm.setFocus("code");
+  }, [step, codeForm]);
+
+  useEffect(() => {
+    if (formError) errorRef.current?.focus();
+  }, [formError]);
+
+  /** A Turnstile token works once: every request gets a fresh widget afterwards. */
+  function freshWidget() {
+    setToken(null);
+    setWidgetKey((key) => key + 1);
+  }
+
+  async function sendCode(e164: string): Promise<boolean> {
+    if (!token) {
+      setFormError("Please complete the “not a robot” check first.");
+      return false;
+    }
+    setSending(true);
+    setFormError(null);
+    try {
+      await requestCode(e164, token);
+      startCountdown(RESEND_WAIT_SECONDS);
+      return true;
+    } catch (error) {
+      if (error instanceof AuthError && error.code === "invalid_phone") {
+        phoneForm.setError("phone", { message: authMessageFor(error) }, { shouldFocus: true });
+        setStep("phone");
+      } else {
+        setFormError(waitMessage(error));
+        if (error instanceof AuthError && error.retryAfterSeconds) startCountdown(error.retryAfterSeconds);
+      }
+      return false;
+    } finally {
+      setSending(false);
+      freshWidget();
+    }
+  }
+
+  const onPhone = phoneForm.handleSubmit(async ({ phone: e164 }) => {
+    if (sending) return;
+    if (await sendCode(e164)) {
+      setPhone(e164);
+      setStep("code");
+    }
+  });
+
+  const onCode = codeForm.handleSubmit(async ({ code }) => {
+    setFormError(null);
+    try {
+      const user = await confirmCode(code);
+      queryClient.setQueryData(SESSION_QUERY_KEY, user);
+      // The backend has combined the guest basket with the saved one (F-30).
+      await queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
+      announceBasket("You are signed in.");
+      router.replace(next);
+    } catch (error) {
+      if (error instanceof AuthError && error.code === "incorrect_code") {
+        codeForm.setError("code", { message: authMessageFor(error) }, { shouldFocus: true });
+      } else {
+        if (error instanceof AuthError && error.code === "code_expired") startCountdown(0);
+        setFormError(authMessageFor(error));
+      }
+    }
+  });
+
+  if (session.data) {
+    return (
+      <div className="flex flex-col gap-4">
+        <p className="text-body">
+          You are signed in as <span className="font-semibold">{session.data.display || "your phone number"}</span>.
+        </p>
+        <Button asChild className="self-start">
+          <Link href={next}>Continue</Link>
+        </Button>
+      </div>
+    );
+  }
+
+  if (!turnstileSiteKey) {
+    return <p className="text-body font-semibold">Sign-in isn&rsquo;t available right now. Please try again later.</p>;
+  }
+
+  const errorBox = formError ? (
+    <p ref={errorRef} tabIndex={-1} role="alert" className="rounded-control bg-accent/10 px-4 py-3 text-small font-semibold text-ink outline-none">
+      <span className="sr-only">Problem: </span>
+      {formError}
+    </p>
+  ) : null;
+
+  const robotCheck = (
+    <div className="flex flex-col gap-1">
+      <p className="text-small font-semibold text-ink">Security check</p>
+      <Turnstile siteKey={turnstileSiteKey} resetKey={widgetKey} onToken={setToken} onStatus={setWidgetStatus} />
+      {widgetStatus === "error" ? (
+        <p className="text-small font-semibold text-accent">The security check couldn&rsquo;t load. Check your connection, then reload the page.</p>
+      ) : null}
+      {widgetStatus === "expired" ? <p className="text-small text-ink-muted">The check timed out. Please complete it again.</p> : null}
+    </div>
+  );
+
+  if (step === "phone") {
+    return (
+      <form noValidate onSubmit={onPhone} className="flex flex-col gap-5">
+        {errorBox}
+        <PhoneField
+          label="Mobile number"
+          hint="We’ll send you a 6-digit code by SMS. Any Kenyan mobile number, for example 0712 345 678."
+          autoComplete="tel"
+          error={phoneForm.formState.errors.phone?.message}
+          {...phoneForm.register("phone")}
+        />
+        {robotCheck}
+        <Button type="submit" size="lg" aria-disabled={sending || undefined} className="self-start">
+          {sending ? "Sending code…" : "Send code"}
+        </Button>
+        <p className="text-small text-ink-muted">New to SokoFresh? The same steps create your account.</p>
+      </form>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <form noValidate onSubmit={onCode} className="flex flex-col gap-5">
+        {errorBox}
+        <TextField
+          label="6-digit code"
+          hint={phone ? `We sent it by SMS to ${formatKenyanMobileLocal(phone)}. It works for 5 minutes.` : undefined}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          maxLength={6}
+          error={codeForm.formState.errors.code?.message}
+          {...codeForm.register("code")}
+        />
+        <Button type="submit" size="lg" aria-disabled={codeForm.formState.isSubmitting || undefined} className="self-start">
+          {codeForm.formState.isSubmitting ? "Signing in…" : "Sign in"}
+        </Button>
+      </form>
+      <div className="flex flex-col gap-3 border-t border-line pt-4">
+        {secondsLeft > 0 ? (
+          <p className="text-small text-ink-muted">Didn&rsquo;t get it? You can ask for a new code in {formatWait(secondsLeft)}.</p>
+        ) : resending ? (
+          <div className="flex flex-col gap-3">
+            {robotCheck}
+            <Button
+              variant="outline"
+              aria-disabled={sending || undefined}
+              className="self-start"
+              onClick={async () => {
+                if (sending || !phone) return;
+                if (await sendCode(phone)) {
+                  setResending(false);
+                  codeForm.reset();
+                  announceBasket(`We sent a new code to ${formatKenyanMobileLocal(phone)}.`);
+                  codeForm.setFocus("code");
+                }
+              }}
+            >
+              {sending ? "Sending…" : "Send the new code"}
+            </Button>
+          </div>
+        ) : (
+          <Button variant="outline" className="self-start" onClick={() => setResending(true)}>
+            Send a new code
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          className="self-start"
+          onClick={() => {
+            setStep("phone");
+            setResending(false);
+            setFormError(null);
+            codeForm.reset();
+          }}
+        >
+          Use a different number
+        </Button>
+      </div>
+    </div>
+  );
+}
