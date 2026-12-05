@@ -26,7 +26,7 @@ New environment variables (all in `backend/.env.example` since the release audit
 
 | Check | Command | Result |
 |---|---|---|
-| Backend suite | `cd backend && uv run pytest -q` | **856 passed** (on `5efd00a`) |
+| Backend suite | `cd backend && uv run pytest -q` | **885 passed** (on `a4a3ba8`) |
 | Lint / format | `uv run ruff check . && uv run ruff format --check .` | clean |
 | Migrations | `uv run python manage.py makemigrations --check --dry-run` | no changes |
 | System checks | `uv run python manage.py check` | no issues |
@@ -36,18 +36,25 @@ New environment variables (all in `backend/.env.example` since the release audit
 | Coverage (new code) | `coverage run -m pytest …` | `views.py` 98%, `turnstile.py` 97%, `sms.py` and `ratelimit.py` 100%, `basket/services.py` 95% (QA reviewer's run) |
 | Frontend after contract regeneration | `npm run typecheck`, `npm run lint`, `npm test` | clean, clean, **584 passed** |
 | Production-settings Django by hand | `runserver` with `config.settings.prod` + curl | code request 503 `sms_unavailable` (no provider), 400 `turnstile_failed`, 403 `csrf_failed`, signup 404; logs masked |
-| GitHub CI on `5efd00a` | Backend CI, Frontend CI, Secret scan | all green. Real-stack CI runs on the pull request |
+| GitHub CI | Backend CI, Frontend CI, Secret scan, **Real-stack CI on PR #8** | all green on `8982f2a` (release auditor); later commits: see PR #8 checks |
 
 Not run here: the full real-stack smoke script (needs `next start`; runs in Real-stack CI on the PR); real Africa's Talking (owner only, by design).
 
 ## Reviews
 
-Details: `PHASE_5_BACKEND_REVIEW.md`. Security (dedicated security agent), code (code-reviewer agent, read-only tools), QA (general-purpose agent; no QA agent type available), re-review (general-purpose).
+Details and the **Agent Activity Register**: `PHASE_5_BACKEND_REVIEW.md`. Seven roles ran (Archaeologist, Backend/API, Security, QA, Adversarial, Re-reviewer, Release Auditor); the Claude Security plugin could not run (no Workflow tool in this session), so a separate security agent stood in. One High (SEC-P5-1) and several Medium findings were fixed and re-verified; open items are owner decisions (KI-029, KI-030, KI-031) or accepted Low races (KI-028).
+
+## Rollback (if PR #8 is reverted after a deployment)
+
+1. With the **new code still deployed**, delete pending accounts that never signed in: `uv run python manage.py purge_unverified_accounts` (or delete all `pending_first_sign_in=True` customers if you want none left).
+2. Still with the new code: `uv run python manage.py migrate basket zero` (**deletes every basket**) and `uv run python manage.py migrate accounts 0005` (drops the pending flag).
+3. Deploy the old code. Sessions holding `sokofresh_guest_basket` keys are harmless (ignored).
+4. If the code was reverted first by mistake: the pending column has a database default (accounts 0007), so user inserts keep working; run steps 1–2 from the new code later.
 
 ## Decisions needed (owner / Architect)
 
 1. **S-0**: where the sign-in contract lives (recommended as built).
-2. **S-1**: first code creates the account (built; easy to change before merge).
+2. **S-1**: first code creates the account (built; **off in production by default** until approved; on in development and tests).
 3. **Guest basket lifetime**: session cookie 14 days vs basket purge 30 days (kept 14).
 4. **Production `SMS_DAILY_BUDGET`** (default 500).
 5. **KI-029**: staff timing oracle — recommended: send staff a no-code notice SMS.
@@ -65,7 +72,7 @@ Details: `PHASE_5_BACKEND_REVIEW.md`. Security (dedicated security agent), code 
 
 ## Handover
 
-**Frontend:** build against contract v0.3.1 and the CONTRACTS.md Phase 5 section. Send `X-Turnstile-Token` on `auth/code/request` only (site key `1x00000000000000000000AA` in development; CSP needs `https://challenges.cloudflare.com` in `script-src` and `frame-src`). Handle 429 (`Retry-After`) and 503 `sms_unavailable`; resend = request again. Basket: every response is the whole basket; switch on error `code`; show `warnings`; call `POST /basket/review` when the customer accepts new prices. Two frontend files were touched only to keep CI green: provisional wording for the four basket error codes in `src/api/errors.ts` (yours to change) and the contract test now expects FB-1 to reject the deliberately negative mock price. `store-settings.has_demo_data` replaces inferring demo data from zones (FB-2). Kit names: suggestion `lang="sw"` (FB-5).
+**Frontend:** hold basket writes while the sign-in confirm request is in flight, then refetch the basket (KI-028). Build against contract v0.3.2 and the CONTRACTS.md Phase 5 section. Send `X-Turnstile-Token` on `auth/code/request` only (site key `1x00000000000000000000AA` in development; CSP needs `https://challenges.cloudflare.com` in `script-src` and `frame-src`). Handle 429 (`Retry-After`) and 503 `sms_unavailable`; resend = request again. Basket: every response is the whole basket; switch on error `code`; show `warnings`; call `POST /basket/review` when the customer accepts new prices. Two frontend files were touched only to keep CI green: provisional wording for the four basket error codes in `src/api/errors.ts` (yours to change) and the contract test now expects FB-1 to reject the deliberately negative mock price. `store-settings.has_demo_data` replaces inferring demo data from zones (FB-2). Kit names: suggestion `lang="sw"` (FB-5).
 
 **Architect:** verify per plan §9 on this branch; decide S-0/S-1 and items 3–7 above.
 
