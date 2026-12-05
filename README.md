@@ -2,7 +2,7 @@
 
 SokoFresh is a Kenyan online grocery marketplace. Customers will order fresh produce and groceries from named farms and suppliers, pay with M-Pesa, and receive same-day delivery.
 
-> **Current phase: Phase 4 (catalogue slice).** Foundations (PR #1, #2) and the Phase 4 backend (PR #4) are on `main`. The Phase 4 storefront is in PR #5 and its integration-review corrections in PR #6; neither is merged yet. See `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`.
+> **Current phase: Phase 5 (accounts and basket), planned.** Foundations (PR #1, #2) and the Phase 4 catalogue slice (PR #4, #5, #6) are on `main`. Plan: `docs/PHASE_5_PLAN.md`; last review: `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`.
 > Approved stack: Next.js 16 + TypeScript frontend, Django 6 + DRF backend, PostgreSQL (Neon), Django admin for staff. See `docs/architecture/SYSTEM_ARCHITECTURE.md`. The storefront (home, shop, search, meal kits, delivery-area picker) runs on the real API; ordering starts in Phase 5.
 
 ## Repository layout

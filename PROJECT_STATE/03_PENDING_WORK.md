@@ -1,6 +1,6 @@
 # 03 Pending Work
 
-_Updated 2026-12-02. Phase 4 backend merged (PR #4). Phase 4 frontend in PR #5; integration-review corrections in PR #6 (into PR #5's branch); both await the owner. Phase 5 not started._
+_Updated 2026-12-05. Phase 4 complete and merged (`main` = `583a62f`). Phase 5 approved to start; plan in `docs/PHASE_5_PLAN.md`; no Phase 5 code yet._
 
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).
@@ -62,7 +62,9 @@ _Updated 2026-12-02. Phase 4 backend merged (PR #4). Phase 4 frontend in PR #5; 
 - [ ] Frontend follow-ups (Low, reviews): header links to Shop / Meal kits and account entry (UX-7, D-13); product detail page (FE-07); image load failure fallback; WebKit project.
 - [ ] Backend later: `/sources/{slug}` farm profile (priority S).
 - [x] Phase 4 integration and quality gate (2026-12-02): `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`; corrections in PR #6.
-- [ ] **Owner:** merge PR #6 into `feature/phase-4-catalogue-slice`, then PR #5 into `main` (after reading the review).
+- [x] Owner merged PR #6 and PR #5 (2026-12-04); `main` = `583a62f`, CI green.
+- [ ] **Phase 5 (Accounts & basket):** follow `docs/PHASE_5_PLAN.md` — Backend B-1…B-12, Frontend F-1…F-10; Architect verification §9 at the end.
+- [ ] **Owner:** confirm P5-MFA (staff MFA, KI-007) and P5-DEL (account deletion request, FR-43) for Phase 5 (plan §3).
 - [ ] Integration-review Low items left open (report §7): BSEC-2/3/4/8/9, A11Y-3, A11Y-4/API-9, INT-3/5/6/7/8, API-4..8, QA-5/11/12, PERF-4..8; PERF-1 stale-while-revalidate (Phase 5).
 
 ## Later phases

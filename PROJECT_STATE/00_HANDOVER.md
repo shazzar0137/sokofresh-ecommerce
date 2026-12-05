@@ -1,6 +1,8 @@
 # 00 Handover
 
-_Last updated: 2026-12-02 (Phase 4 integration and quality gate done; corrections in PR #6 into PR #5's branch; nothing merged to `main` since PR #4; Phase 5 not started)_
+_Last updated: 2026-12-05 (Phase 4 complete and merged: PR #6 and PR #5 on `main` at `583a62f`, CI green. Phase 5 approved to start; plan written; implementation not started)_
+
+> **Phase 5 (Accounts & basket): plan ready, implementation not started** (`docs/PHASE_5_PLAN.md`). The owner runs separate Backend and Frontend sessions, which follow the plan's itineraries (B-1…B-13, F-1…F-11). The Architect verifies both at the end (§9) and writes `docs/reviews/PHASE_5_INTEGRATION_REVIEW.md`. Decided 2026-12-05: D-064 (combine baskets on sign-in), D-065 (simulated SMS in tests; owner's own sandbox check). **Open for the owner:** confirm P5-MFA (staff MFA) and P5-DEL (account deletion request) for Phase 5.
 
 > **Phase 4 integration gate (2026-12-02): passed for development, pending the owner's merge** (`docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`). Under production settings the storefront was empty (KI-022) and admin returned 500 when saving a product with a photo (KI-026); both fixed in PR #6 with regression tests, and Real-stack CI now checks rendered pages and runs the real-backend browser tests. Owner decisions D-061 (storefront key + own limit) and D-062 (per-zone fast/slots) recorded. 7 independent reviews + Architect E2E (13 flows + negatives) + re-review; no Critical/High open. All CI green on PR #6. **Owner next:** merge PR #6 into `feature/phase-4-catalogue-slice`, then PR #5 into `main`; confirm D-056; give the Phase 5 go-ahead. **Not for deployment:** KI-007, KI-013, KI-014, KI-023, KI-027.
 
@@ -72,7 +74,7 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 
 ## Next action
 
-1. Owner: read `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`; merge PR #6 into `feature/phase-4-catalogue-slice`, then PR #5 into `main`; add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016). D-056 confirmation still open.
+1. Backend and Frontend sessions: start Phase 5 from `docs/PHASE_5_PLAN.md` (backend publishes the contract first, B-1). Owner: confirm P5-MFA and P5-DEL; add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016). D-056 confirmation still open.
 2. Owner: decide KI-013 (recommended WhiteNoise) and KI-023 (Cloudflare R2) before Phase 8; KI-014 and KI-027 (edge per-visitor limit, private backend hop) in Phase 8. Production needs `DJANGO_STOREFRONT_SERVER_KEY` / `STOREFRONT_SERVER_KEY` and an https `DJANGO_MEDIA_URL`.
 3. Backend session: answer FB-1 to FB-5 in CONTRACTS.md (price minimums in the contract, store-level demo flag, seed announcement duplicate, suggestion ranking, kit-name language).
 4. Phase 5 (after go-ahead): basket API and frontend basket (`BASKET_AVAILABLE` switch, `AddToBasketButton` already carries `slug`/`kind`; plan first-load JS against the 170 KB budget, KI-018). Backend: accounts and basket; move remaining throttles to the atomic counter (KI-024); staff MFA (KI-007).

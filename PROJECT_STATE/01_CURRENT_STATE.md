@@ -1,6 +1,6 @@
 # 01 Current State
 
-_Last verified: 2026-12-02 (`origin/main` = `e9c9183` with the Phase 4 backend (PR #4); PR #5 (storefront, `353a92d`) and PR #6 (integration corrections, into PR #5's branch) open, not merged; all CI checks green on PR #6)_
+_Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 backend, PR #6 integration corrections merged into PR #5, PR #5 storefront merged 2026-12-04); all 8 CI checks green on `main`. Phase 5 planned (`docs/PHASE_5_PLAN.md`), no Phase 5 code yet)_
 
 ## Verified on disk
 
@@ -37,7 +37,7 @@ _Last verified: 2026-12-02 (`origin/main` = `e9c9183` with the Phase 4 backend (
 | CI | Backend CI, Frontend CI, Secret scan and **Real-stack CI** (real Django with production settings behind `next start`, `tests/end-to-end/real-stack-smoke.sh`) all green (Phase 3 at `809964b`; PR #6 at `0b9e419`); no path filters on pull requests |
 | Frontend review | Phase 3: `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md`; Phase 4: `PHASE_4_FRONTEND_REVIEW.md` (6 reviews + re-review, no Critical/High open) and `PHASE_4_FRONTEND_COMPLETION_REPORT.md` |
 
-## Phase 4 integration corrections (PR #6, `fix/phase-4-integration-review`, not merged; report `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`)
+## Phase 4 integration corrections (PR #6, merged 2026-12-04 via PR #5; report `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`)
 
 | Item | State |
 |---|---|
