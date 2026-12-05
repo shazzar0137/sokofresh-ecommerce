@@ -453,3 +453,11 @@ def test_reauthentication_by_code_is_not_available(route):
     )
     assert response.status_code == 404
     assert sms.outbox == []
+
+
+def test_surrounding_spaces_still_get_an_account_and_a_code():
+    """ADV-13: allauth accepts " +2547... " after stripping; so must the wrapper."""
+    response = request_code(phone=f" {NEW} ")
+    assert response.status_code == 401
+    assert User.objects.filter(phone=NEW, pending_first_sign_in=True).exists()
+    assert [m.to for m in sms.outbox] == [NEW]

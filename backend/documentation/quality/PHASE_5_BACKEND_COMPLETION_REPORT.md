@@ -26,7 +26,7 @@ New environment variables (all in `backend/.env.example` since the release audit
 
 | Check | Command | Result |
 |---|---|---|
-| Backend suite | `cd backend && uv run pytest -q` | **885 passed** (on `a4a3ba8`) |
+| Backend suite | `cd backend && uv run pytest -q` | **886 passed** (on the final commit) |
 | Lint / format | `uv run ruff check . && uv run ruff format --check .` | clean |
 | Migrations | `uv run python manage.py makemigrations --check --dry-run` | no changes |
 | System checks | `uv run python manage.py check` | no issues |

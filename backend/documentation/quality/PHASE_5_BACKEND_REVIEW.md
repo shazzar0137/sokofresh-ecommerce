@@ -130,6 +130,12 @@ pytest-randomly is **not installed** in the project (the brief assumed it); the 
 | ADV-11 | Low | High | 10 solves lock a chosen number out until 03:00 Nairobi | Accepted (inherent; same as SEC-P5-6) |
 | Info | — | — | Renamed sandbox provider not refused; local-format numbers created pending accounts; recycled numbers blocked by inactive accounts; `"2"` accepted as quantity; PROTECT on kits; CI never confirms a code under production settings | First two **fixed**; rest recorded |
 
+## Verification of a4a3ba8 (adversarial reviewer, second pass)
+
+All checked fixes **PASS**: ADV-1 (per-recipient codes no outage; service failures still do), ADV-2 per-address share, ADV-5, ADV-6, ADV-7 (80 forged writes, then a legitimate one succeeds), ADV-9 (parallel inserts serialised; migration forward/back/forward), ADV-10 (schema-valid; old session notices still valid), renamed sandbox provider, local-format numbers, REL-1 (`db_default` lets 0005-era inserts succeed at 0007), sign-up off (no 500, same answers, no SMS for unknown numbers). Related suites: 438 passed in its run.
+
+New: **ADV-12** (Medium) with sign-up off, timing separates customers from everyone else → added to KI-029 (owner decision; no effect while SMS is off). **ADV-13** (Low) spaces around an E.164 number got "code sent" with no account → **fixed** (`strip()`), test added.
+
 ## Re-review
 
 A general-purpose agent re-checked every fix in `5efd00a` on a copy of the repository, against a separate database, with respx stubs only. Its full-suite run: 855 passed, 1 failed (`test_flooding_does_not_reset_the_per_phone_code_limit`, a pre-existing window-boundary flake: its requests straddled a 600-second window; the file passed 6/6 when re-run).

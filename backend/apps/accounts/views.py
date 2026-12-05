@@ -84,7 +84,8 @@ def _phone_from_body(request: HttpRequest) -> tuple[str, bool] | None:
         normalised = normalize_kenyan_mobile(phone)
     except InvalidPhoneNumber:
         return None
-    return normalised, phone == normalised
+    # allauth strips surrounding spaces before its E.164 check (ADV-13).
+    return normalised, phone.strip() == normalised
 
 
 def _create_pending_account(phone: str) -> None:
