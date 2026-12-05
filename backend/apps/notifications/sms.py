@@ -102,11 +102,12 @@ class DisabledSmsBackend(BaseSmsBackend):
 # Africa's Talking recipient status codes that mean "accepted" (100 Processed,
 # 101 Sent, 102 Queued). Anything else is a failure for that recipient.
 _AT_ACCEPTED = {100, 101, 102}
-# Refusals about this recipient only: 403 InvalidPhoneNumber, 404
+# Refusals about this recipient only: 401 RiskHold, 502 RejectedByGateway
+# (carrier-specific; adversarial ADV-1), 403 InvalidPhoneNumber, 404
 # UnsupportedNumberType, 406 UserInBlacklist, 407 CouldNotRoute, 409
-# DoNotDisturbRejection. Other codes (401 RiskHold, 402 InvalidSenderId, 405
-# InsufficientBalance, 5xx) concern the whole service.
-_AT_RECIPIENT_REFUSALS = {403, 404, 406, 407, 409}
+# DoNotDisturbRejection. Other codes (402 InvalidSenderId, 405
+# InsufficientBalance, 500, 501) concern the whole service.
+_AT_RECIPIENT_REFUSALS = {401, 403, 404, 406, 407, 409, 502}
 AT_LIVE_BASE = "https://api.africastalking.com"
 AT_SANDBOX_BASE = "https://api.sandbox.africastalking.com"
 AT_PATH = "/version1/messaging"

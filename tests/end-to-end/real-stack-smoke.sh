@@ -125,6 +125,30 @@ check "GET delivery-zones through Next.js" 200 "$code"
 code=$(status "${EDGE[@]}" "$STOREFRONT_URL/api/v1/products?q=x")
 check "1-letter search is rejected by Django (422)" 422 "$code"
 
+# 7b. Phase 5 guest basket through the rewrite under production settings
+#     (release audit REL-4): reads need no token; writes need CSRF even for
+#     guests; the basket's session cookie is first-party, HttpOnly and Secure.
+code=$(status -b "$JAR" "${EDGE[@]}" "$STOREFRONT_URL/api/v1/basket")
+check "GET basket (empty guest basket)" 200 "$code"
+check "basket is private, not cached" yes \
+  "$(grep -qi '^cache-control: private, no-store' "$WORK/headers" && echo yes || echo no)"
+line='{"product":"sukuma-wiki","quantity":2}'
+code=$(status -b "$JAR" "${EDGE[@]}" "${BROWSER[@]}" -H "Content-Type: application/json" \
+  --data "$line" "$STOREFRONT_URL/api/v1/basket/lines")
+check "POST basket line without X-CSRFToken" 403 "$code"
+code=$(status -b "$JAR" -c "$JAR" "${EDGE[@]}" "${BROWSER[@]}" -H "X-CSRFToken: $token" \
+  -H "Content-Type: application/json" --data "$line" "$STOREFRONT_URL/api/v1/basket/lines")
+check "POST basket line with the token" 200 "$code"
+session_line=$(grep -i '^set-cookie: sessionid=' "$WORK/headers" || true)
+check "basket session cookie is set" yes "$([[ -n $session_line ]] && echo yes || echo no)"
+check "session cookie is HttpOnly, Secure, first-party" yes \
+  "$([[ -n $session_line ]] && grep -qi 'httponly' <<<"$session_line" \
+     && grep -qi '; *secure' <<<"$session_line" && ! grep -qi 'domain=' <<<"$session_line" \
+     && echo yes || echo no)"
+code=$(status -b "$JAR" "${EDGE[@]}" "$STOREFRONT_URL/api/v1/basket")
+check "GET basket shows the line" yes \
+  "$(python3 -c 'import json,sys; print("yes" if json.load(open(sys.argv[1]))["item_count"] == 2 else "no")' "$WORK/body")"
+
 # 8. What a customer actually sees (Phase 4 integration review QA-1 / ARC-1):
 #    server-rendered pages call Django directly (D-061). A 200 alone proved
 #    nothing: with production settings every section showed an error and this

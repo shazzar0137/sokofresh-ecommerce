@@ -372,6 +372,7 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
             "lines_combined": 0,
             "quantity_capped": 0,
             "lines_not_merged": 0,
+            "items_not_merged": [],
         }
 
         by_item = {(ln.product_id, ln.meal_kit_id): ln for ln in account_lines}
@@ -401,6 +402,8 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
                 notice["lines_added"] += 1
             else:
                 notice["lines_not_merged"] += 1
+                # Named, so nothing is dropped silently (adversarial ADV-10).
+                notice["items_not_merged"].append(item.slug)
 
         guest_is_newer = account_is_new or guest.updated_at >= account.updated_at
         newest, other = (guest, account) if guest_is_newer else (account, guest)

@@ -20,7 +20,7 @@ The basket (B-4…B-7), the sign-in code request with Turnstile, atomic limits a
 | B-11 housekeeping | `purge_guest_baskets` (30 days idle), read-only basket admin (Staff/Admin view only) | |
 | B-12 carry-overs | FB-1 minimums, FB-2 `has_demo_data`, FB-3 seed announcement, FB-4 ranking, FB-5 answered; BSEC-2 ICC check, BSEC-3 extension | BSEC-4 (permission sync re-grants removed permissions) **not done**: needs a small record table; listed below |
 
-New environment variables (all in `backend/.env.example`): `DJANGO_THROTTLE_ANON/USER/BASKET`, `DJANGO_LOGIN_CODE_LIMIT_IP_PRE/IP/PHONE/PHONE_DAY`, `SMS_DAILY_BUDGET`, `AFRICASTALKING_*`, `TURNSTILE_*`, `DJANGO_ALLOW_TURNSTILE_TEST_KEYS` (CI only). **No new dependencies.**
+New environment variables (all in `backend/.env.example` since the release audit's REL-3 correction): `DJANGO_ACCOUNT_SIGNUP_OPEN` (S-1 switch: on in dev/tests, **off in production by default** until approved), `DJANGO_THROTTLE_ANON/USER/BASKET`, `DJANGO_LOGIN_CODE_LIMIT_IP_PRE/IP/PHONE/PHONE_DAY`, `SMS_DAILY_BUDGET`, `AFRICASTALKING_*`, `TURNSTILE_*`, `DJANGO_ALLOW_TURNSTILE_TEST_KEYS` (CI only). **No new dependencies.**
 
 ## Tests and checks (actually run)
 

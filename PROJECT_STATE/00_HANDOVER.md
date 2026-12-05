@@ -76,7 +76,7 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 
 ## Next action
 
-1. Backend and Frontend sessions: start Phase 5 from `docs/PHASE_5_PLAN.md` (backend publishes the contract first, B-1). Owner: confirm P5-MFA and P5-DEL; add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016). D-056 confirmation still open.
+1. **Phase 5 backend is on PR #8 (not merged).** Architect: verify per plan §9 and decide S-0/S-1 (D-067) with the owner; owner: decide guest basket lifetime, production SMS budget, KI-029/030/031, P5-MFA and P5-DEL; optional sandbox SMS check (`backend/documentation/integrations/AFRICAS_TALKING.md`). **Frontend session:** integration guide = `shared/documentation/CONTRACTS.md` Phase 5 section (request/response examples, error bodies) + `shared/contracts/openapi.yaml` v0.3.1. Owner: add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016). D-056 confirmation still open.
 2. Owner: decide KI-013 (recommended WhiteNoise) and KI-023 (Cloudflare R2) before Phase 8; KI-014 and KI-027 (edge per-visitor limit, private backend hop) in Phase 8. Production needs `DJANGO_STOREFRONT_SERVER_KEY` / `STOREFRONT_SERVER_KEY` and an https `DJANGO_MEDIA_URL`.
-3. Backend session: answer FB-1 to FB-5 in CONTRACTS.md (price minimums in the contract, store-level demo flag, seed announcement duplicate, suggestion ranking, kit-name language).
-4. Phase 5 (after go-ahead): basket API and frontend basket (`BASKET_AVAILABLE` switch, `AddToBasketButton` already carries `slug`/`kind`; plan first-load JS against the 170 KB budget, KI-018). Backend: accounts and basket; move remaining throttles to the atomic counter (KI-024); staff MFA (KI-007).
+3. Done on PR #8: FB-1 to FB-5 answered in CONTRACTS.md.
+4. Phase 5 frontend: basket (`BASKET_AVAILABLE` switch, `AddToBasketButton` already carries `slug`/`kind`; plan first-load JS against the 170 KB budget, KI-018). Backend: accounts and basket; move remaining throttles to the atomic counter (KI-024); staff MFA (KI-007).

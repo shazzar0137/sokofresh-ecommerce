@@ -71,7 +71,8 @@ def _client_ip(request: HttpRequest) -> str:
     return BaseThrottle().get_ident(request)
 
 
-def _phone_from_body(request: HttpRequest) -> str | None:
+def _phone_from_body(request: HttpRequest) -> tuple[str, bool] | None:
+    """(normalised number, whether it was sent in E.164 as allauth requires)."""
     try:
         payload = json.loads(request.body or b"{}")
     except (ValueError, UnicodeDecodeError):
@@ -80,9 +81,10 @@ def _phone_from_body(request: HttpRequest) -> str | None:
     if not isinstance(phone, str):
         return None
     try:
-        return normalize_kenyan_mobile(phone)
+        normalised = normalize_kenyan_mobile(phone)
     except InvalidPhoneNumber:
         return None
+    return normalised, phone == normalised
 
 
 def _create_pending_account(phone: str) -> None:
@@ -115,11 +117,15 @@ def request_login_code(request: HttpRequest, *args, **kwargs) -> HttpResponse:
     if not turnstile.verify(request.META.get(turnstile.HEADER, ""), ip):
         return _error(400, "turnstile_failed", "Please confirm you are not a robot and try again.")
 
-    if (wait := _limit("ip", ip)) is not None:
-        return _error(429, "too_many_requests", "Too many code requests. Try again later.", wait)
+    for scope in ("ip", "ip_day"):
+        if (wait := _limit(scope, ip)) is not None:
+            return _error(
+                429, "too_many_requests", "Too many code requests. Try again later.", wait
+            )
 
-    phone = _phone_from_body(request)
-    if phone is not None:
+    parsed = _phone_from_body(request)
+    if parsed is not None:
+        phone, is_e164 = parsed
         for scope in ("phone_short", "phone_day"):
             if (wait := _limit(scope, phone)) is not None:
                 return _error(
@@ -132,7 +138,11 @@ def request_login_code(request: HttpRequest, *args, **kwargs) -> HttpResponse:
             return _error(
                 503, "sms_unavailable", "We can't send codes right now. Please try again later."
             )
-        _create_pending_account(phone)
+        if is_e164:
+            # allauth refuses other forms (e.g. "07..."): no pending account for
+            # a request that cannot get a code (adversarial note); the limits
+            # above still count it under the normalised number.
+            _create_pending_account(phone)
 
     response = _allauth_request_code(request, *args, **kwargs)
     if getattr(request, SMS_FAILED_ATTR, False):

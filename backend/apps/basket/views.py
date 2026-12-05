@@ -105,6 +105,16 @@ class BasketAPIView(APIView):
     throttle_classes = [AnonAtomicThrottle, UserAtomicThrottle, BasketWriteThrottle]
 
     def initial(self, request, *args, **kwargs):
+        if request.method in _UNSAFE and hasattr(self, request.method.lower()):
+            # DRF checks CSRF only for signed-in users; guests' baskets are tied
+            # to their session cookie too, so guests are checked as well. Checked
+            # BEFORE the throttles, so forged cross-site posts cannot use up a
+            # shared IP's basket-write allowance (adversarial ADV-7).
+            check = CSRFCheck(lambda req: None)
+            check.process_request(request._request)
+            reason = check.process_view(request._request, None, (), {})
+            if reason:
+                raise PermissionDenied(f"CSRF Failed: {reason}")
         super().initial(request, *args, **kwargs)
         session = request.session
         if request.user.is_authenticated and services.GUEST_TOKEN_SESSION_KEY in session:
@@ -116,14 +126,6 @@ class BasketAPIView(APIView):
             if tries < MERGE_RETRIES:
                 session[MERGE_RETRY_SESSION_KEY] = tries + 1
                 merge_on_login(None, request._request, request.user)
-        if request.method in _UNSAFE and hasattr(self, request.method.lower()):
-            # DRF checks CSRF only for signed-in users; guests' baskets are tied
-            # to their session cookie too, so guests are checked as well.
-            check = CSRFCheck(lambda req: None)
-            check.process_request(request._request)
-            reason = check.process_view(request._request, None, (), {})
-            if reason:
-                raise PermissionDenied(f"CSRF Failed: {reason}")
 
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)

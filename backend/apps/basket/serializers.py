@@ -152,6 +152,11 @@ class BasketWarningSerializer(serializers.Serializer):
     lines_combined = serializers.IntegerField(allow_null=True)
     quantity_capped = serializers.IntegerField(allow_null=True)
     lines_not_merged = serializers.IntegerField(allow_null=True)
+    items_not_merged = serializers.ListField(
+        child=serializers.CharField(),
+        allow_null=True,
+        help_text="`basket_merged`: slugs of the guest items that did not fit (50 lines).",
+    )
 
 
 class BasketSerializer(serializers.Serializer):
@@ -184,6 +189,7 @@ _BASKET_WARNING_FIELDS = (
     "lines_combined",
     "quantity_capped",
     "lines_not_merged",
+    "items_not_merged",
 )
 
 

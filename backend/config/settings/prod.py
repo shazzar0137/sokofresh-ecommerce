@@ -180,7 +180,9 @@ else:
         raise ImproperlyConfigured("TURNSTILE_SECRET_KEY must be the site's real Turnstile secret.")
 if SMS_DAILY_BUDGET < 1:
     raise ImproperlyConfigured("SMS_DAILY_BUDGET must be 1 or more.")
-if SMS_BACKEND.endswith("AfricasTalkingSmsBackend"):
+from apps.notifications.sms import AfricasTalkingSmsBackend  # noqa: E402
+
+if issubclass(_sms_backend, AfricasTalkingSmsBackend):
     if not AFRICASTALKING_USERNAME or not AFRICASTALKING_API_KEY:
         raise ImproperlyConfigured(
             "AFRICASTALKING_USERNAME and AFRICASTALKING_API_KEY are required."

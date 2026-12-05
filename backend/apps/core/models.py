@@ -19,7 +19,7 @@ class TimeStampedModel(models.Model):
 
 
 class RateLimitCounter(models.Model):
-    """One fixed-window request counter (apps/core/public_api.py).
+    """One fixed-window request counter (apps/core/ratelimit.py).
 
     Incremented with a single atomic ``INSERT ... ON CONFLICT DO UPDATE``, so
     parallel requests cannot overwrite each other's count (review SEC-1/PERF-3).

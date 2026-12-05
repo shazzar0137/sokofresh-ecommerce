@@ -102,12 +102,13 @@ def test_configured_limits():
     )
     assert settings.ACCOUNT_LOGIN_BY_CODE_MAX_ATTEMPTS == 3
     assert settings.SESSION_COOKIE_AGE == 14 * 24 * 3600
-    # Phase 5: accounts are created by the code request (S-1); allauth's own
-    # sign-up stays closed in the adapter and its endpoint is disabled.
+    # Phase 5: accounts are created by the code request (S-1, proposed): on in
+    # tests and development, off in production until the owner approves.
     assert settings.ACCOUNT_SIGNUP_OPEN is True
     assert settings.LOGIN_CODE_RATE_LIMITS == {
         "ip_pre": "300/min",
         "ip": "30/min",
+        "ip_day": "50/day",
         "phone_short": "3/600s",
         "phone_day": "10/day",
     }

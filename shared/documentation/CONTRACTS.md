@@ -128,6 +128,33 @@ All paths under `/_allauth/browser/v1/`. Every POST/DELETE needs `X-CSRFToken` (
 - **S-1 (proposed, awaiting Architect/owner):** a code request for a valid number with no account creates an **unverified** customer account first (only after Turnstile and the limits pass), so allauth sends a code exactly as for an existing account. The account is verified by the first correct code. Accounts never verified are deleted after 24 hours. allauth's separate `auth/signup` endpoint stays disabled (404), so there is one way in. `auth/code/resend`, `auth/phone/verify` and `auth/phone/verify/resend` are disabled too (404): to resend, repeat step 1 (it counts against the same limits).
 - **Turnstile (F-34)**: widget on the phone step; the token goes in the `X-Turnstile-Token` header of step 1 only. Development and CI use Cloudflare's test site key `1x00000000000000000000AA` (always passes). The storefront CSP needs `https://challenges.cloudflare.com` in `script-src` and `frame-src` (frontend decision, KI-015).
 
+### Example error bodies (as the backend sends them)
+
+Sign-in (`POST /_allauth/browser/v1/auth/code/request`, allauth's error format):
+
+```json
+HTTP 400
+{"status": 400, "errors": [{"message": "Please confirm you are not a robot and try again.", "code": "turnstile_failed"}]}
+
+HTTP 429   Retry-After: 571
+{"status": 429, "errors": [{"message": "Too many codes for this number. Try again later.", "code": "too_many_requests"}]}
+
+HTTP 503
+{"status": 503, "errors": [{"message": "We can't send codes right now. Please try again later.", "code": "sms_unavailable"}]}
+```
+
+Basket (RFC 9457 problem details, `application/problem+json`; captured from the test client):
+
+```json
+HTTP 409   POST /api/v1/basket/lines {"product": "sukuma-wiki", "quantity": 4}
+{"type": "about:blank", "title": "Not enough stock", "status": 409, "detail": "Only 3 can be added now.",
+ "code": "insufficient_stock", "errors": [], "max_quantity": 3}
+
+HTTP 403   (write without X-CSRFToken)
+{"type": "about:blank", "title": "Security token missing or invalid", "status": 403,
+ "detail": "CSRF token missing or incorrect.", "code": "csrf_failed", "errors": []}
+```
+
 ### Contract changes after publication
 
 | Date | Change | Why |
@@ -136,6 +163,10 @@ All paths under `/_allauth/browser/v1/`. Every POST/DELETE needs `X-CSRFToken` (
 | 2026-12-05 | `auth/code/resend`, `auth/phone/verify`, `auth/phone/verify/resend` listed as **404** | Stated explicitly; resend = repeat step 1 |
 | 2026-12-05 | **v0.3.1**: `minimum` on catalogue, zone and store-settings money fields (FB-1); new required `store-settings.has_demo_data` (FB-2) | Phase 4 frontend requests; additive, no field removed or renamed |
 | 2026-12-05 | Step 1 per-number limit is answered by **429 `too_many_requests`** with `Retry-After` (3 per 10 minutes, 10 per day, 30 per minute per IP) before allauth's own limit | Already in the error list; the values are now fixed. allauth's 400 `too_many_login_attempts` remains possible but should not normally appear |
+| 2026-12-05 | F-32 corrected: changing a quantity does **not** clear `price_changed`; only `POST /basket/review` does | The published text contradicted the code and its tests (adversarial ADV-5; code fixed earlier for review M1) |
+| 2026-12-05 | **v0.3.2**: `basket_merged` warning gains `items_not_merged` (list of slugs, null on other warnings) | Unmerged guest items are named, not just counted (adversarial ADV-10); additive |
+| 2026-12-05 | `auth/reauthenticate/code/request`, `/confirm`, `/resend` → **404** | Not used by SokoFresh; they sent SMS without Turnstile or our limits (adversarial ADV-6) |
+| 2026-12-05 | One address may request at most **50 codes per day** (429 `too_many_requests`) | Its share of the daily SMS budget (adversarial ADV-2) |
 | 2026-12-05 | `limited_stock.available_quantity` can be **0** on an available line: the product is in stock but earlier lines in the basket use it (lines are served in basket order). Such a line counts 0 in the totals and still shows `price_changed`. `unavailable`/`out_of_stock` now means the shop really has none | Re-review L-2 (totals and warnings agree) |
 | 2026-12-05 | After the security review: the 30/min per-IP limit counts only requests that passed Turnstile (a separate 300/min cap applies before Turnstile); when no SMS provider is switched on, step 1 answers **503 `sms_unavailable` for every valid number** (staff and deactivated numbers included). Codes and statuses unchanged | Shared carrier IPs (SEC-P5-5); no way to tell staff numbers apart by status (SEC-P5-2) |
 
@@ -152,9 +183,9 @@ All paths under `/_allauth/browser/v1/`. Every POST/DELETE needs `X-CSRFToken` (
 | F-27 | Changing / removing | `PATCH /basket/lines/{id}` `{"quantity": n}` (1–99). Lowering always works, even for an unavailable item; raising is checked like adding. `DELETE /basket/lines/{id}` removes. Unknown id → 404 |
 | F-28 | Line state | `is_available` and `warnings[]`: `unavailable` (`reason`: `not_sold` = hidden by the shop, or `out_of_stock`), `limited_stock` (`available_quantity`), `price_changed` (`previous_price_kes`, `price_kes`). Lines are **never removed silently**; the customer decides. `counted_quantity` is what the totals use (0 when unavailable, capped at stock when limited) |
 | F-29 | Totals come from the backend | `unit_price_kes`, `line_total_kes`, `kit_saving_kes`, `subtotal_kes`, `kit_savings_kes`, `item_count` (badge = sum of quantities), `delivery`, `total_kes`. Show them as given; never add them up yourself |
-| F-30 | Merge at sign-in (D-064) | After step 2 of sign-in the guest basket is **combined** into the customer's basket: same item → quantities added, capped at stock (and 99); other items move across up to 50 lines; the zone of the most recently changed basket wins. The next `GET /basket` carries one basket warning `basket_merged` with `lines_added`, `lines_combined`, `quantity_capped`, `lines_not_merged`. Refetch the basket after sign-in. Sign-out: the customer's basket stays saved; the browser starts a new, empty guest basket |
+| F-30 | Merge at sign-in (D-064) | After step 2 of sign-in the guest basket is **combined** into the customer's basket: same item → quantities added, capped at stock (and 99); other items move across up to 50 lines; the zone of the most recently changed basket wins. The next `GET /basket` carries one basket warning `basket_merged` with `lines_added`, `lines_combined`, `quantity_capped`, `lines_not_merged` and `items_not_merged` (slugs of the guest items that did not fit; added 2026-12-05). Refetch the basket after sign-in. Sign-out: the customer's basket stays saved; the browser starts a new, empty guest basket |
 | F-31 | Delivery area | `PUT /basket/zone` `{"zone": "<slug>"}` (active zones from `GET /delivery-zones`) or `{"zone": null}`. Then `delivery` = `{fee_kes, standard_fee_kes, free_delivery_threshold_kes, amount_to_free_delivery_kes, is_free}` and `total_kes` = subtotal + fee. **No zone: `zone`, `delivery` and `total_kes` are `null`** (no fee is invented). A zone that the shop later deactivates gives basket warning `zone_unavailable` and `delivery: null` until another is chosen. Replaces the browser-only area choice after sync (F-6 in the plan) |
-| F-32 | Price changes | `POST /basket/review` clears `price_changed` warnings once the customer has seen them. Changing a line's quantity also clears its own warning |
+| F-32 | Price changes | `POST /basket/review` clears `price_changed` warnings once the customer has seen them. **Only the review step clears them**: adding more or changing a quantity keeps the warning (corrected 2026-12-05, see below) |
 | F-33 | Errors and limits | `basket` limit: 60 writes/min per customer, or per IP for guests (429 `rate_limited`, `Retry-After`). Reads count against the general limits (120/min signed out, 240/min signed in). All basket responses are `Cache-Control: private, no-store` |
 
 **Example (`GET /api/v1/basket`, signed-in customer with a zone):**

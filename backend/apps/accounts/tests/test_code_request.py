@@ -391,3 +391,65 @@ def test_budget_used_up_during_the_request_answers_alike_afterwards(settings, mo
     assert code_of(raced) == "sms_unavailable"
     UserFactory(phone=NEW, is_staff=True)
     assert request_code().json() == raced.json()
+
+
+def test_with_account_creation_off_unknown_numbers_get_no_account_and_no_sms(settings):
+    """Production default until S-1 is approved (ARCH-8 check): no 500, the same
+    pending answer as a customer, no SMS, no account."""
+    settings.ACCOUNT_SIGNUP_OPEN = False
+    UserFactory(phone="+254799000002")
+    known = request_code(phone="+254799000002")
+    unknown = request_code()
+    assert unknown.status_code == known.status_code == 401
+    assert unknown.json() == known.json()
+    assert [m.to for m in sms.outbox] == ["+254799000002"]
+    assert not User.objects.filter(phone=NEW).exists()
+
+
+def test_one_address_gets_at_most_its_daily_share(settings):
+    """ADV-2: one address cannot use up the whole SMS budget."""
+    settings.LOGIN_CODE_RATE_LIMITS = {**settings.LOGIN_CODE_RATE_LIMITS, "ip_day": "3/day"}
+    statuses = [request_code(phone=f"+2547990000{i:02d}").status_code for i in range(4)]
+    assert statuses == [401, 401, 401, 429]
+
+
+def test_local_format_creates_no_pending_account_but_counts():
+    """allauth refuses "07..." (400); no pending account is left behind."""
+    response = request_code(phone="0799000001")
+    assert response.status_code == 400
+    assert not User.objects.exists()
+
+
+@pytest.mark.parametrize("code", [401, 502])
+def test_risk_hold_and_gateway_rejection_are_per_number(settings, code):
+    """ADV-1 residual: 401 RiskHold / 502 RejectedByGateway do not stop everyone."""
+    settings.SMS_BACKEND = "apps.notifications.sms.AfricasTalkingSmsBackend"
+    settings.AFRICASTALKING_USERNAME = "sandbox"
+    settings.AFRICASTALKING_API_KEY = "fake-test-key-not-real"  # noqa: S105
+
+    def answer(request):
+        status = code if "%2B254799000099" in request.content.decode() else 101
+        return httpx.Response(
+            201, json={"SMSMessageData": {"Recipients": [{"statusCode": status}]}}
+        )
+
+    with respx.mock:
+        respx.post("https://api.sandbox.africastalking.com/version1/messaging").mock(
+            side_effect=answer
+        )
+        assert code_of(request_code(phone="+254799000099")) == "sms_unavailable"
+        assert request_code(phone="+254799000002").status_code == 401
+
+
+@pytest.mark.parametrize("route", ["request", "confirm", "resend"])
+def test_reauthentication_by_code_is_not_available(route):
+    """ADV-6: no SMS path without Turnstile and our limits."""
+    client = Client()
+    client.force_login(UserFactory(phone="+254799000002"))
+    response = client.post(
+        f"/_allauth/browser/v1/auth/reauthenticate/code/{route}",
+        {"phone": "+254799000002"},
+        content_type="application/json",
+    )
+    assert response.status_code == 404
+    assert sms.outbox == []

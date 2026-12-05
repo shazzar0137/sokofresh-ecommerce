@@ -94,7 +94,7 @@ def test_accepted_status_codes(at, code):
     ("response", "message"),
     [
         (accepted(405), r"did not accept the message \(405\)"),  # insufficient balance
-        (accepted(401), r"did not accept the message \(401\)"),  # risk hold
+        (accepted(500), r"did not accept the message \(500\)"),  # provider error
         (httpx.Response(401, text="The supplied authentication is invalid"), "credentials"),
         (httpx.Response(500, text="oops"), "HTTP 500"),
         (httpx.Response(201, text="not json"), "unexpected answer"),
