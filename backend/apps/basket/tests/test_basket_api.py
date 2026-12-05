@@ -1,0 +1,570 @@
+"""Basket API (Phase 5, B-4 to B-7): guests, signed-in customers, stock, merge.
+
+Real PostgreSQL, real views. Prices always come from the catalogue; the
+basket never reserves stock (Phase 5 rule).
+"""
+
+import threading
+
+import pytest
+from django.db import connection
+from django.test import Client
+
+from apps.accounts.tests.factories import UserFactory
+from apps.basket.models import MAX_LINES, MAX_QUANTITY, Basket, BasketLine
+from apps.basket.services import GUEST_TOKEN_SESSION_KEY
+from apps.catalogue.tests.factories import (
+    DeliveryZoneFactory,
+    MealKitFactory,
+    MealKitItemFactory,
+    ProductFactory,
+)
+from apps.inventory.models import StockLevel
+from apps.store.models import StoreSettings
+
+pytestmark = pytest.mark.django_db
+
+BASKET = "/api/v1/basket"
+LINES = f"{BASKET}/lines"
+
+
+def product(stock=10, **kwargs):
+    item = ProductFactory(**kwargs)
+    StockLevel.objects.update_or_create(product=item, defaults={"quantity_available": stock})
+    return item
+
+
+def kit(price=300, parts=((2, 10), (1, 10))):
+    """A kit made of (units per kit, stock) parts."""
+    meal_kit = MealKitFactory(price_kes=price)
+    for per_kit, stock in parts:
+        MealKitItemFactory(meal_kit=meal_kit, product=product(stock=stock), quantity=per_kit)
+    return meal_kit
+
+
+def add(client, item, quantity=1):
+    key = "product" if hasattr(item, "category_id") else "meal_kit"
+    return client.post(
+        LINES, {key: item.slug, "quantity": quantity}, content_type="application/json"
+    )
+
+
+def patch(client, line_id, quantity):
+    return client.patch(
+        f"{LINES}/{line_id}", {"quantity": quantity}, content_type="application/json"
+    )
+
+
+def error(response):
+    return response.json()["code"]
+
+
+# --- Reading ---------------------------------------------------------------------------
+
+
+def test_empty_basket_read_creates_nothing():
+    client = Client()
+    response = client.get(BASKET)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["lines"] == [] and body["item_count"] == 0 and body["subtotal_kes"] == 0
+    assert body["zone"] is None and body["delivery"] is None and body["total_kes"] is None
+    assert response["Cache-Control"] == "private, no-store"
+    assert not Basket.objects.exists()
+
+
+def test_guest_adds_a_product_and_reads_it_back():
+    client = Client()
+    item = product(price_kes=120)
+    response = add(client, item, 2)
+    assert response.status_code in (200, 201)
+    body = client.get(BASKET).json()
+    (line,) = body["lines"]
+    assert line["kind"] == "product" and line["product"]["slug"] == item.slug
+    assert line["quantity"] == 2 and line["unit_price_kes"] == 120
+    assert line["line_total_kes"] == 240 and body["subtotal_kes"] == 240
+    assert body["item_count"] == 2
+    assert line["warnings"] == []
+
+
+def test_adding_the_same_item_again_adds_to_the_line():
+    client = Client()
+    item = product()
+    add(client, item, 2)
+    add(client, item, 3)
+    (line,) = client.get(BASKET).json()["lines"]
+    assert line["quantity"] == 5
+    assert BasketLine.objects.count() == 1
+
+
+def test_baskets_are_private_to_each_visitor():
+    first, second = Client(), Client()
+    add(first, product())
+    assert second.get(BASKET).json()["lines"] == []
+
+
+def test_prices_come_from_the_catalogue_not_the_client():
+    client = Client()
+    item = product(price_kes=100)
+    client.post(
+        LINES,
+        {"product": item.slug, "quantity": 1, "price_kes": 1, "unit_price_kes": 1},
+        content_type="application/json",
+    )
+    assert client.get(BASKET).json()["subtotal_kes"] == 100
+
+
+def test_price_change_is_shown_and_can_be_acknowledged():
+    client = Client()
+    item = product(price_kes=100)
+    add(client, item)
+    item.price_kes = 130
+    item.save()
+    line = client.get(BASKET).json()["lines"][0]
+    assert line["unit_price_kes"] == 130
+    assert {w["code"] for w in line["warnings"]} == {"price_changed"}
+    assert client.post(f"{BASKET}/review").status_code == 200
+    assert client.get(BASKET).json()["lines"][0]["warnings"] == []
+
+
+# --- Validation ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"quantity": 1},
+        {"product": "a", "meal_kit": "b"},
+        {"product": "x", "quantity": 0},
+        {"product": "x", "quantity": -1},
+        {"product": "x", "quantity": 100},
+        {"product": "x", "quantity": 1.5},
+        {"product": "../../etc", "quantity": 1},
+        {"product": "x" * 300, "quantity": 1},
+    ],
+)
+def test_bad_add_requests_are_rejected(payload):
+    client = Client()
+    response = client.post(LINES, payload, content_type="application/json")
+    assert response.status_code in (400, 422)
+    assert not BasketLine.objects.exists()
+
+
+def test_unknown_and_hidden_items_are_unavailable():
+    client = Client()
+    hidden = product(is_active=False)
+    assert error(add(client, hidden)) == "item_unavailable"
+    unknown = client.post(LINES, {"product": "no-such-item"}, content_type="application/json")
+    assert unknown.status_code == 409 and error(unknown) == "item_unavailable"
+
+
+def test_kit_with_a_hidden_product_is_unavailable():
+    meal_kit = kit()
+    part = meal_kit.items.first().product
+    part.is_active = False
+    part.save()
+    assert error(add(Client(), meal_kit)) == "item_unavailable"
+
+
+def test_quantity_limit_is_99_per_line():
+    client = Client()
+    item = product(stock=500)
+    assert add(client, item, MAX_QUANTITY).status_code in (200, 201)
+    response = add(client, item, 1)
+    assert response.status_code == 409
+    assert error(response) == "quantity_limit"
+    assert response.json()["max_quantity"] == MAX_QUANTITY
+
+
+def test_basket_holds_at_most_50_lines():
+    client = Client()
+    for _ in range(MAX_LINES):
+        assert add(client, product()).status_code in (200, 201)
+    response = add(client, product())
+    assert response.status_code == 409 and error(response) == "basket_full"
+    assert BasketLine.objects.count() == MAX_LINES
+
+
+def test_database_refuses_a_51st_line_even_without_the_api():
+    from django.db import IntegrityError, transaction
+
+    basket = Basket.objects.create(guest_token="00000000-0000-0000-0000-000000000001")
+    for _ in range(MAX_LINES):
+        BasketLine.objects.create(basket=basket, product=product(), quantity=1, price_seen_kes=1)
+    extra = product()
+    with pytest.raises(IntegrityError), transaction.atomic():
+        BasketLine.objects.create(basket=basket, product=extra, quantity=1, price_seen_kes=1)
+
+
+# --- Stock -----------------------------------------------------------------------------
+
+
+def test_cannot_add_more_than_stock():
+    client = Client()
+    item = product(stock=3)
+    response = add(client, item, 4)
+    assert response.status_code == 409
+    assert error(response) == "insufficient_stock"
+    assert response.json()["max_quantity"] == 3
+    assert add(client, item, 3).status_code in (200, 201)
+
+
+def test_sold_out_item_says_zero():
+    response = add(Client(), product(stock=0))
+    assert error(response) == "insufficient_stock" and response.json()["max_quantity"] == 0
+
+
+def test_kit_and_product_share_the_same_stock():
+    """A kit's parts count against the product's own stock (aggregate demand)."""
+    client = Client()
+    meal_kit = kit(parts=((2, 5),))  # 2 units per kit, 5 in stock
+    part = meal_kit.items.first().product
+    add(client, meal_kit, 2)  # uses 4
+    response = add(client, part, 2)
+    assert error(response) == "insufficient_stock"
+    assert response.json()["max_quantity"] == 1
+
+
+def test_lowering_is_always_allowed_even_when_short_of_stock():
+    client = Client()
+    item = product(stock=5)
+    add(client, item, 5)
+    StockLevel.objects.filter(product=item).update(quantity_available=1)
+    line = client.get(BASKET).json()["lines"][0]
+    assert {w["code"] for w in line["warnings"]} == {"limited_stock"}
+    assert line["counted_quantity"] == 1 and line["line_total_kes"] == item.price_kes
+    assert patch(client, line["id"], 4).status_code == 200
+    assert patch(client, line["id"], 5).status_code == 409
+
+
+def test_unavailable_line_is_kept_but_not_counted():
+    client = Client()
+    item = product()
+    add(client, item, 2)
+    item.is_active = False
+    item.save()
+    body = client.get(BASKET).json()
+    line = body["lines"][0]
+    assert line["is_available"] is False
+    assert line["warnings"][0] == {**line["warnings"][0], "code": "unavailable"}
+    assert body["subtotal_kes"] == 0
+    assert patch(client, line["id"], 1).status_code == 200  # lowering still allowed
+    assert patch(client, line["id"], 2).status_code == 409
+
+
+def test_stock_is_not_reserved():
+    add(Client(), product(stock=2), 2)
+    assert StockLevel.objects.get().quantity_available == 2
+
+
+# --- Lines -----------------------------------------------------------------------------
+
+
+def test_remove_line_and_unknown_line_ids():
+    client = Client()
+    add(client, product())
+    line_id = client.get(BASKET).json()["lines"][0]["id"]
+    assert client.delete(f"{LINES}/{line_id}").status_code == 200
+    assert client.get(BASKET).json()["lines"] == []
+    assert client.delete(f"{LINES}/{line_id}").status_code == 404
+    assert patch(client, "8b0b0b0b-0000-4000-8000-000000000000", 1).status_code == 404
+    assert client.patch(f"{LINES}/not-a-uuid", {"quantity": 1}).status_code == 404
+
+
+def test_another_visitors_line_cannot_be_changed():
+    owner, other = Client(), Client()
+    add(owner, product())
+    add(other, product())
+    line_id = owner.get(BASKET).json()["lines"][0]["id"]
+    assert patch(other, line_id, 2).status_code == 404
+    assert other.delete(f"{LINES}/{line_id}").status_code == 404
+    assert owner.get(BASKET).json()["lines"][0]["quantity"] == 1
+
+
+# --- Delivery zone ---------------------------------------------------------------------
+
+
+def test_zone_fee_and_free_delivery_threshold():
+    StoreSettings.current()
+    client = Client()
+    zone = DeliveryZoneFactory(fee_kes=150, free_delivery_threshold_kes=1000)
+    add(client, product(price_kes=400, stock=50), 2)
+    body = client.put(f"{BASKET}/zone", {"zone": zone.slug}, content_type="application/json").json()
+    assert body["zone"]["slug"] == zone.slug
+    assert body["delivery"]["fee_kes"] == 150
+    assert body["delivery"]["amount_to_free_delivery_kes"] == 200
+    assert body["total_kes"] == 950
+    line_id = body["lines"][0]["id"]
+    body = patch(client, line_id, 3).json()
+    assert body["delivery"]["fee_kes"] == 0 and body["total_kes"] == 1200
+
+
+@pytest.mark.parametrize("slug", ["no-such-zone", "inactive"])
+def test_only_active_zones_can_be_chosen(slug):
+    DeliveryZoneFactory(slug="inactive", is_active=False)
+    response = Client().put(f"{BASKET}/zone", {"zone": slug}, content_type="application/json")
+    assert response.status_code == 422
+
+
+def test_zone_that_closes_later_is_reported_and_not_charged():
+    client = Client()
+    zone = DeliveryZoneFactory()
+    add(client, product())
+    client.put(f"{BASKET}/zone", {"zone": zone.slug}, content_type="application/json")
+    zone.is_active = False
+    zone.save()
+    body = client.get(BASKET).json()
+    assert body["zone"] is None and body["delivery"] is None
+    assert {w["code"] for w in body["warnings"]} == {"zone_unavailable"}
+
+
+def test_zone_can_be_cleared():
+    client = Client()
+    zone = DeliveryZoneFactory()
+    client.put(f"{BASKET}/zone", {"zone": zone.slug}, content_type="application/json")
+    body = client.put(f"{BASKET}/zone", {"zone": None}, content_type="application/json").json()
+    assert body["zone"] is None
+
+
+# --- CSRF and methods ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("post", LINES), ("put", f"{BASKET}/zone"), ("post", f"{BASKET}/review")],
+)
+def test_writes_need_the_csrf_token_even_for_guests(method, path):
+    client = Client(enforce_csrf_checks=True)
+    item = product()
+    response = getattr(client, method)(
+        path, {"product": item.slug}, content_type="application/json"
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "csrf_failed"
+    assert not BasketLine.objects.exists()
+
+
+def test_writes_pass_with_the_csrf_token():
+    client = Client(enforce_csrf_checks=True)
+    client.get("/_allauth/browser/v1/config")
+    token = client.cookies["csrftoken"].value
+    response = client.post(
+        LINES,
+        {"product": product().slug},
+        content_type="application/json",
+        headers={"X-CSRFToken": token},
+    )
+    assert response.status_code in (200, 201)
+
+
+def test_reads_do_not_need_csrf():
+    assert Client(enforce_csrf_checks=True).get(BASKET).status_code == 200
+
+
+def test_unsupported_method_is_405():
+    assert Client().delete(BASKET).status_code == 405
+
+
+# --- Signed in and merge on sign-in ----------------------------------------------------
+
+
+def test_signed_in_basket_follows_the_customer_across_devices():
+    user = UserFactory()
+    phone, laptop = Client(), Client()
+    phone.force_login(user)
+    laptop.force_login(user)
+    add(phone, product(), 2)
+    assert laptop.get(BASKET).json()["item_count"] == 2
+
+
+def test_sign_in_merges_the_guest_basket_into_the_account():
+    user = UserFactory()
+    shared, guest_only, account_only = product(stock=20), product(), product()
+    other = Client()
+    other.force_login(user)
+    add(other, shared, 2)
+    add(other, account_only, 1)
+
+    client = Client()
+    add(client, shared, 3)
+    add(client, guest_only, 1)
+    client.force_login(user)
+
+    body = client.get(BASKET).json()
+    quantities = {ln["product"]["slug"]: ln["quantity"] for ln in body["lines"]}
+    assert quantities == {shared.slug: 5, guest_only.slug: 1, account_only.slug: 1}
+    (notice,) = [w for w in body["warnings"] if w["code"] == "basket_merged"]
+    assert notice["lines_added"] == 1 and notice["lines_combined"] == 1
+    assert Basket.objects.count() == 1
+    assert GUEST_TOKEN_SESSION_KEY not in client.session
+    # The notice is shown once.
+    assert not [w for w in client.get(BASKET).json()["warnings"] if w["code"] == "basket_merged"]
+
+
+def test_merge_caps_combined_quantities_at_stock():
+    user = UserFactory()
+    item = product(stock=4)
+    account = Client()
+    account.force_login(user)
+    add(account, item, 3)
+    client = Client()
+    add(client, item, 3)
+    client.force_login(user)
+    body = client.get(BASKET).json()
+    assert body["lines"][0]["quantity"] == 4
+    (notice,) = [w for w in body["warnings"] if w["code"] == "basket_merged"]
+    assert notice["quantity_capped"] == 1
+
+
+def test_merge_keeps_sold_out_lines_instead_of_dropping_them():
+    user = UserFactory()
+    item = product(stock=5)
+    account = Client()
+    account.force_login(user)
+    add(account, item, 2)
+    client = Client()
+    add(client, item, 3)
+    StockLevel.objects.filter(product=item).update(quantity_available=0)
+    client.force_login(user)
+    (line,) = client.get(BASKET).json()["lines"]
+    assert line["quantity"] == 3 and line["is_available"] is False
+
+
+def test_merge_into_a_full_account_basket_reports_what_did_not_fit():
+    user = UserFactory()
+    account = Client()
+    account.force_login(user)
+    for _ in range(MAX_LINES):
+        add(account, product())
+    client = Client()
+    add(client, product())
+    client.force_login(user)
+    body = client.get(BASKET).json()
+    assert len(body["lines"]) == MAX_LINES
+    (notice,) = [w for w in body["warnings"] if w["code"] == "basket_merged"]
+    assert notice["lines_not_merged"] == 1
+
+
+def test_guest_zone_wins_when_it_was_chosen_last():
+    user = UserFactory()
+    old_zone, new_zone = DeliveryZoneFactory(), DeliveryZoneFactory()
+    account = Client()
+    account.force_login(user)
+    account.put(f"{BASKET}/zone", {"zone": old_zone.slug}, content_type="application/json")
+    client = Client()
+    client.put(f"{BASKET}/zone", {"zone": new_zone.slug}, content_type="application/json")
+    client.force_login(user)
+    assert client.get(BASKET).json()["zone"]["slug"] == new_zone.slug
+
+
+def test_account_zone_is_kept_when_the_guest_chose_none():
+    user = UserFactory()
+    zone = DeliveryZoneFactory()
+    client = Client()
+    add(client, product())
+    account = Client()
+    account.force_login(user)
+    account.put(f"{BASKET}/zone", {"zone": zone.slug}, content_type="application/json")
+    client.force_login(user)
+    assert client.get(BASKET).json()["zone"]["slug"] == zone.slug
+
+
+def test_first_sign_in_without_an_account_basket_moves_the_guest_basket():
+    user = UserFactory()
+    zone = DeliveryZoneFactory()
+    client = Client()
+    add(client, product(), 2)
+    client.put(f"{BASKET}/zone", {"zone": zone.slug}, content_type="application/json")
+    client.force_login(user)
+    body = client.get(BASKET).json()
+    assert body["item_count"] == 2 and body["zone"]["slug"] == zone.slug
+    assert Basket.objects.get().user == user
+
+
+def test_signing_in_again_merges_nothing_twice():
+    user = UserFactory()
+    client = Client()
+    add(client, product(), 2)
+    client.force_login(user)
+    client.logout()
+    client.force_login(user)
+    assert client.get(BASKET).json()["item_count"] == 2
+
+
+def test_sign_out_leaves_the_account_basket_and_starts_an_empty_guest_basket():
+    user = UserFactory()
+    client = Client()
+    client.force_login(user)
+    add(client, product(), 2)
+    client.logout()
+    assert client.get(BASKET).json()["lines"] == []
+    assert Basket.objects.get(user=user).lines.count() == 1
+
+
+def test_sign_in_with_no_guest_basket_changes_nothing():
+    user = UserFactory()
+    account = Client()
+    account.force_login(user)
+    add(account, product(), 1)
+    fresh = Client()
+    fresh.force_login(user)
+    body = fresh.get(BASKET).json()
+    assert body["item_count"] == 1
+    assert not [w for w in body["warnings"] if w["code"] == "basket_merged"]
+
+
+# --- Two tabs at once ------------------------------------------------------------------
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_tabs_cannot_add_more_than_stock_together():
+    user = UserFactory()
+    item = product(stock=5)
+    tabs = [Client(), Client()]
+    for tab in tabs:
+        tab.force_login(user)
+    tabs[0].get(BASKET)  # both tabs exist before the race
+    add(tabs[0], product())  # the basket row exists, so both requests lock it
+    statuses = []
+    barrier = threading.Barrier(2)
+
+    def worker(tab):
+        try:
+            barrier.wait()
+            statuses.append(add(tab, item, 3).status_code)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker, args=(tab,)) for tab in tabs]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(statuses)[1] == 409
+    assert BasketLine.objects.get(product=item).quantity == 3
+
+
+@pytest.mark.django_db(transaction=True)
+def test_parallel_first_writes_create_one_account_basket():
+    user = UserFactory()
+    tabs = [Client() for _ in range(4)]
+    for tab in tabs:
+        tab.force_login(user)
+    items = [product() for _ in tabs]
+    barrier = threading.Barrier(len(tabs))
+
+    def worker(tab, item):
+        try:
+            barrier.wait()
+            add(tab, item)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker, args=pair) for pair in zip(tabs, items, strict=True)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert Basket.objects.filter(user=user).count() == 1
+    assert BasketLine.objects.count() == len(tabs)

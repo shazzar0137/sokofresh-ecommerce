@@ -309,6 +309,8 @@ LOGIN_CODE_RATE_LIMITS = {
 # Customer accounts created by a code request but never confirmed are deleted
 # after this many hours (purge_unverified_accounts).
 UNVERIFIED_ACCOUNT_MAX_AGE_HOURS = 24
+# Guest baskets not changed for this many days are deleted (purge_guest_baskets).
+GUEST_BASKET_MAX_IDLE_DAYS = 30
 
 # --- Outbound HTTP (SSRF protection: only these hosts may be called) -----------
 
