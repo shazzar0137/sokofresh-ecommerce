@@ -459,10 +459,10 @@ def _line_view(line: BasketLine, allocated: dict[int, int]) -> LineView:
         return LineView(line, kind, item, price, 0, 0, 0, False, warnings)
     # What this line can have after the lines before it (basket order): the
     # same figure for the totals and the warning (RR-4).
+    # 0 here means the stock exists but earlier lines use it: the line stays
+    # available with limited_stock 0 (not "out of stock"), and a price change
+    # is still shown (re-review L-2).
     available = _max_quantity(item, allocated)
-    if available == 0:
-        warnings.append({"code": "unavailable", "reason": "out_of_stock"})
-        return LineView(line, kind, item, price, 0, 0, 0, False, warnings)
     counted = min(line.quantity, available)
     for product, per_item in _parts(item):
         allocated[product.pk] = allocated.get(product.pk, 0) + counted * per_item

@@ -93,8 +93,8 @@ def test_accepted_status_codes(at, code):
 @pytest.mark.parametrize(
     ("response", "message"),
     [
-        (accepted(403), r"did not accept the message \(403\)"),  # invalid phone number
         (accepted(405), r"did not accept the message \(405\)"),  # insufficient balance
+        (accepted(401), r"did not accept the message \(401\)"),  # risk hold
         (httpx.Response(401, text="The supplied authentication is invalid"), "credentials"),
         (httpx.Response(500, text="oops"), "HTTP 500"),
         (httpx.Response(201, text="not json"), "unexpected answer"),
@@ -167,3 +167,21 @@ def _assert_no_secrets(text: str) -> None:
     assert "+254712345678" not in text
     assert "0712345678" not in text
     assert FAKE_KEY not in text
+
+
+@pytest.mark.parametrize("code", [403, 404, 406, 407, 409])
+@respx.mock
+def test_a_refused_number_is_not_an_outage(at, code):
+    """NEW-1: one blacklisted/invalid number must not stop codes for everyone."""
+    respx.post(SANDBOX_URL).mock(return_value=accepted(code))
+    with pytest.raises(sms.SmsRecipientRejected):
+        sms.send_sms("0712345678", "hello")
+    assert sms.sms_outage() is False
+
+
+@respx.mock
+def test_a_service_failure_is_an_outage(at):
+    respx.post(SANDBOX_URL).mock(return_value=httpx.Response(500))
+    with pytest.raises(sms.SmsProviderError):
+        sms.send_sms("0712345678", "hello")
+    assert sms.sms_outage() is True

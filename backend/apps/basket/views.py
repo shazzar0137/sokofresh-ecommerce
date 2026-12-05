@@ -28,6 +28,9 @@ from .serializers import (
 )
 from .signals import merge_on_login
 
+MERGE_RETRIES = 3
+MERGE_RETRY_SESSION_KEY = "sokofresh_basket_merge_retries"
+
 _UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -103,10 +106,16 @@ class BasketAPIView(APIView):
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
-        if request.user.is_authenticated and services.GUEST_TOKEN_SESSION_KEY in request.session:
+        session = request.session
+        if request.user.is_authenticated and services.GUEST_TOKEN_SESSION_KEY in session:
             # A merge that failed at sign-in is retried here, so the guest's
-            # items are not hidden until the next sign-in (RR-6).
-            merge_on_login(None, request._request, request.user)
+            # items are not hidden until the next sign-in (RR-6); at most
+            # MERGE_RETRIES times per session, so a merge that always fails
+            # does not run (and log) on every request (re-review L-3).
+            tries = session.get(MERGE_RETRY_SESSION_KEY, 0)
+            if tries < MERGE_RETRIES:
+                session[MERGE_RETRY_SESSION_KEY] = tries + 1
+                merge_on_login(None, request._request, request.user)
         if request.method in _UNSAFE and hasattr(self, request.method.lower()):
             # DRF checks CSRF only for signed-in users; guests' baskets are tied
             # to their session cookie too, so guests are checked as well.

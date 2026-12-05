@@ -738,18 +738,21 @@ def test_account_zone_wins_when_the_account_changed_last():
 
 
 def test_limited_stock_warning_uses_the_same_allocation_as_the_totals():
-    """RR-4: the second line that gets nothing is shown as out of stock."""
+    """RR-4 / L-2: the line whose stock earlier lines use shows limited_stock 0
+    (not "out of stock"), stays available, and still shows a price change."""
     client = Client()
     meal_kit = kit(price=300, parts=((2, 6),))
     part = meal_kit.items.first().product
     add(client, part, 5)
     BasketLine.objects.create(
-        basket=Basket.objects.get(), meal_kit=meal_kit, quantity=3, price_seen_kes=300
+        basket=Basket.objects.get(), meal_kit=meal_kit, quantity=3, price_seen_kes=200
     )
     first, second = client.get(BASKET).json()["lines"]
     assert first["warnings"] == [] and first["counted_quantity"] == 5
-    assert second["is_available"] is False
-    assert second["warnings"][0]["reason"] == "out_of_stock"
+    assert second["is_available"] is True and second["counted_quantity"] == 0
+    codes = {w["code"]: w for w in second["warnings"]}
+    assert codes["limited_stock"]["available_quantity"] == 0
+    assert codes["price_changed"]["previous_price_kes"] == 200
 
 
 @pytest.mark.django_db(transaction=True)
@@ -803,3 +806,19 @@ def test_failed_merge_is_retried_at_the_next_basket_request(monkeypatch):
     client.force_login(UserFactory())
     assert client.get(BASKET).json()["item_count"] == 2
     assert GUEST_TOKEN_SESSION_KEY not in client.session
+
+
+def test_a_merge_that_keeps_failing_is_retried_at_most_three_times(monkeypatch, caplog):
+    """L-3: no retry (and no error log) on every request forever."""
+    from apps.basket import signals
+
+    def broken(request, user):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(signals, "merge_guest_basket", broken)
+    client = Client()
+    add(client, product())
+    client.force_login(UserFactory())
+    for _ in range(6):
+        assert client.get(BASKET).status_code == 200
+    assert caplog.text.count("Guest basket merge failed") == 1 + 3

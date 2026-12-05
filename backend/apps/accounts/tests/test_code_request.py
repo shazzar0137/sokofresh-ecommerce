@@ -356,3 +356,38 @@ def test_during_a_provider_outage_every_number_gets_503(settings, kind):
         response = request_code()
         assert not mock.calls
     assert response.status_code == 503 and response.json() == first.json()
+
+
+def test_one_refused_number_does_not_block_other_numbers(settings):
+    """NEW-1: Africa's Talking refusing one number (e.g. 406 blacklisted)."""
+    settings.SMS_BACKEND = "apps.notifications.sms.AfricasTalkingSmsBackend"
+    settings.AFRICASTALKING_USERNAME = "sandbox"
+    settings.AFRICASTALKING_API_KEY = "fake-test-key-not-real"  # noqa: S105
+
+    def answer(request):
+        refused = "%2B254799000099" in request.content.decode()
+        code = 406 if refused else 101
+        return httpx.Response(201, json={"SMSMessageData": {"Recipients": [{"statusCode": code}]}})
+
+    with respx.mock:
+        respx.post("https://api.sandbox.africastalking.com/version1/messaging").mock(
+            side_effect=answer
+        )
+        refused = request_code(phone="+254799000099")
+        other = request_code(phone="+254799000002")
+    assert code_of(refused) == "sms_unavailable"
+    assert other.status_code == 401
+
+
+def test_budget_used_up_during_the_request_answers_alike_afterwards(settings, monkeypatch):
+    """L-1: a budget race sets the same short outage answer for every number."""
+    from apps.notifications import sms as sms_module
+
+    settings.SMS_DAILY_BUDGET = 1
+    monkeypatch.setattr(sms_module, "budget_remaining", lambda: 1)
+    monkeypatch.setattr("apps.accounts.views.budget_remaining", lambda: 1)
+    assert request_code(phone="+254799000002").status_code == 401  # uses the budget
+    raced = request_code(phone="+254799000003")  # pre-check passes, spend refused
+    assert code_of(raced) == "sms_unavailable"
+    UserFactory(phone=NEW, is_staff=True)
+    assert request_code().json() == raced.json()
