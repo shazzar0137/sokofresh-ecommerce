@@ -109,14 +109,22 @@ All paths under `/_allauth/browser/v1/`. Every POST/DELETE needs `X-CSRFToken` (
 |---|---|---|---|
 | 0. Session | `GET auth/session` | 200 `{"data": {"user": …}, "meta": {"is_authenticated": true}}` when signed in | 401 `{"data": {"flows": [...]}, "meta": {"is_authenticated": false}}` when not (normal, not an error) |
 | 1. Ask for a code | `POST auth/code/request` `{"phone": "+254712345678"}` **plus header `X-Turnstile-Token: <token from the Turnstile widget>`** | **401** with `flows` containing `{"id": "login_by_code", "is_pending": true}` — this means "code sent, show the code step". The same answer for every valid number, with or without an account (no enumeration) | 400 `invalid_phone` (`param: phone`); 400 `too_many_login_attempts` (allauth's per-number/per-IP limit); **400 `turnstile_failed`** (missing, wrong, expired or unverifiable token — show the widget again); **429 `too_many_requests`** (our atomic per-number / per-IP limit, `Retry-After` header); **503 `sms_unavailable`** (daily SMS budget used up, or SMS provider down: "We can't send codes right now. Please try again later.") |
-| 2. Enter the code | `POST auth/code/confirm` `{"code": "123456"}` | 200 with `data.user` and `meta.is_authenticated: true`; session cookie set. **The first successful code creates the customer account** (S-1). **The guest basket is merged** (F-30) | 400 `incorrect_code` (`param: code`; 3 attempts per code); 409 when there is no pending code (start again at step 1); 403 `staff_code_login_not_allowed` (staff numbers) |
+| 2. Enter the code | `POST auth/code/confirm` `{"code": "123456"}` | 200 with `data.user` and `meta.is_authenticated: true`; session cookie set. **The first successful code creates the customer account** (S-1). **The guest basket is merged** (F-30) | 400 `incorrect_code` (`param: code`; 3 attempts per code); 409 when there is no pending code (start again at step 1); staff numbers never get a code, and confirming one is refused with allauth's normal 401 "not signed in" answer (corrected 2026-12-05, see below) |
 | 3. Sign out | `DELETE auth/session` | 401 with `meta.is_authenticated: false` (allauth's normal answer) | — |
 
 - **Phone**: E.164 Kenyan mobile only (F-3); the frontend normalises first.
 - **Codes**: 6 digits, valid 5 minutes, 3 wrong attempts, then request a new code (F-4). `autocomplete="one-time-code"`.
 - **After step 2** the CSRF token rotates: read the `csrftoken` cookie again before the next write.
-- **S-1 (proposed, awaiting Architect/owner):** a code request for a valid number with no account creates an **unverified** customer account first (only after Turnstile and the limits pass), so allauth sends a code exactly as for an existing account. The account is verified by the first correct code. Accounts never verified are deleted after 24 hours. allauth's separate `auth/signup` endpoint stays disabled (404), so there is one way in.
+- **S-1 (proposed, awaiting Architect/owner):** a code request for a valid number with no account creates an **unverified** customer account first (only after Turnstile and the limits pass), so allauth sends a code exactly as for an existing account. The account is verified by the first correct code. Accounts never verified are deleted after 24 hours. allauth's separate `auth/signup` endpoint stays disabled (404), so there is one way in. `auth/code/resend`, `auth/phone/verify` and `auth/phone/verify/resend` are disabled too (404): to resend, repeat step 1 (it counts against the same limits).
 - **Turnstile (F-34)**: widget on the phone step; the token goes in the `X-Turnstile-Token` header of step 1 only. Development and CI use Cloudflare's test site key `1x00000000000000000000AA` (always passes). The storefront CSP needs `https://challenges.cloudflare.com` in `script-src` and `frame-src` (frontend decision, KI-015).
+
+### Contract changes after publication
+
+| Date | Change | Why |
+|---|---|---|
+| 2026-12-05 | Step 2 staff error: **401** (allauth's "not signed in"), not 403 `staff_code_login_not_allowed` | The 403 was copied from the adapter; allauth headless turns that refusal into its normal 401 (pinned by `test_staff_code_confirm_is_refused_even_with_a_valid_code`). Staff never receive a code anyway |
+| 2026-12-05 | `auth/code/resend`, `auth/phone/verify`, `auth/phone/verify/resend` listed as **404** | Stated explicitly; resend = repeat step 1 |
+| 2026-12-05 | Step 1 per-number limit is answered by **429 `too_many_requests`** with `Retry-After` (3 per 10 minutes, 10 per day, 30 per minute per IP) before allauth's own limit | Already in the error list; the values are now fixed. allauth's 400 `too_many_login_attempts` remains possible but should not normally appear |
 
 ### Basket points for the Frontend (F-21 … F-33)
 
