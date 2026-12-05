@@ -212,6 +212,9 @@ export const storeSettings = {
   free_delivery_threshold_kes: 1500,
   allow_pay_now: true,
   allow_pay_on_delivery: true,
+  // Contract v0.3.1 (FB-2), added by the backend session so the types still match;
+  // the frontend decides how to use it.
+  has_demo_data: false,
 } satisfies S["StoreSettings"];
 
 export function paginate<T>(items: readonly T[], page: number, pageSize: number, path: string) {

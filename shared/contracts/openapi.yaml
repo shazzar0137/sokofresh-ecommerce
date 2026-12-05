@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SokoFresh API
-  version: 0.3.0
+  version: 0.3.1
   description: REST API for the SokoFresh storefront and rider screens. Generated
     from the Django code by drf-spectacular; do not edit the generated file by hand.
     Sign-in endpoints are provided by django-allauth headless under /_allauth/; they
@@ -1218,12 +1218,14 @@ components:
           type: integer
           readOnly: true
           description: Delivery fee, whole Kenyan shillings.
+          minimum: 0
         free_delivery_threshold_kes:
           type: integer
           nullable: true
           readOnly: true
           description: The zone's own threshold, else the store default; null = no
             free delivery.
+          minimum: 1
         eta_min_minutes:
           type: integer
           readOnly: true
@@ -1355,15 +1357,18 @@ components:
           type: integer
           readOnly: true
           description: Kit price, whole Kenyan shillings.
+          minimum: 1
         separate_total_kes:
           type: integer
           readOnly: true
           description: What the items cost bought separately, at today's prices.
+          minimum: 0
         saving_kes:
           type: integer
           nullable: true
           readOnly: true
           description: separate_total_kes − price_kes when positive; otherwise null.
+          minimum: 1
         is_available:
           type: boolean
           readOnly: true
@@ -1441,6 +1446,7 @@ components:
         price_kes:
           type: integer
           readOnly: true
+          minimum: 1
       required:
       - name_en
       - name_sw
@@ -1534,11 +1540,13 @@ components:
           type: integer
           readOnly: true
           description: Price now, whole Kenyan shillings.
+          minimum: 1
         compare_at_price_kes:
           type: integer
           readOnly: true
           nullable: true
           description: Earlier price to show crossed out, or null.
+          minimum: 2
         discount_percent:
           type: integer
           nullable: true
@@ -1632,11 +1640,13 @@ components:
           type: integer
           readOnly: true
           description: Price now, whole Kenyan shillings.
+          minimum: 1
         compare_at_price_kes:
           type: integer
           readOnly: true
           nullable: true
           description: Earlier price to show crossed out, or null.
+          minimum: 2
         discount_percent:
           type: integer
           nullable: true
@@ -1821,17 +1831,25 @@ components:
           type: integer
           readOnly: true
           nullable: true
+          minimum: 1
         allow_pay_now:
           type: boolean
           readOnly: true
         allow_pay_on_delivery:
           type: boolean
           readOnly: true
+        has_demo_data:
+          type: boolean
+          readOnly: true
+          description: True while sample records from the demo seed are on sale (products,
+            meal kits or delivery areas). The storefront shows its demo notice when
+            true (FB-2).
       required:
       - allow_pay_now
       - allow_pay_on_delivery
       - announcement
       - free_delivery_threshold_kes
+      - has_demo_data
       - hero_heading
       - hero_subheading
       - opening_hours

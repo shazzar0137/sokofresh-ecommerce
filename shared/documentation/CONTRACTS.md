@@ -14,7 +14,7 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 4. Endpoints not built yet are mocked with MSW, shaped from the same file.
 5. Breaking changes need `/api/v2/` and Architect approval.
 
-## What the contract contains today (Phase 5, v0.3.0)
+## What the contract contains today (Phase 5, v0.3.1)
 
 - `GET /api/v1/health` (Phase 3).
 - Public catalogue and store (Phase 4, read-only, no sign-in): `GET /api/v1/categories`, `/products`, `/products/{slug}`, `/meal-kits`, `/meal-kits/{slug}`, `/store-settings`, `/delivery-zones`. Details: `backend/documentation/api/API.md`.
@@ -93,9 +93,19 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 | FB-4 | For search suggestions, rank name matches above category matches (or a `fields=name` option) | "nya" suggests tea and fish via "Kenya" and "Nyama" (UX-6) |
 | FB-5 | A language for kit names, or `name_sw` filled when the name is Swahili | Screen readers read "Ugali na sukuma" with English pronunciation (A11Y-5) |
 
+### Backend answers (Phase 5 backend, 2026-12-05, contract v0.3.1)
+
+| # | Answer | Where |
+|---|---|---|
+| FB-1 | **Done.** `minimum` added for read-only money fields, matching the database rules: `price_kes` ≥ 1 (products, kits, kit products), `compare_at_price_kes` ≥ 2 (always above the price), `separate_total_kes` ≥ 0, `saving_kes` ≥ 1 when not null, zone `fee_kes` ≥ 0, `free_delivery_threshold_kes` ≥ 1 when not null (zones and store settings). Basket money fields already had them | `backend/apps/core/openapi.py` (`KES_MINIMUMS`) |
+| FB-2 | **Done.** New field `store-settings.has_demo_data` (boolean, always present): true while any demo-seed product, meal kit or delivery area is on sale; false after `seed_demo_catalogue --remove` | `apps/store/serializers.py`; the mock fixture got `has_demo_data: false` so the generated types still match |
+| FB-3 | **Done.** The seed no longer sets an announcement; `--remove` still clears the one older seeds set | `seed_demo_catalogue` |
+| FB-4 | **Done (ranking only, same results).** A name that *starts* with the search, or has a word that does, ranks first ("nya": Nyanya), then the search inside a name ("Kenya tea"), then a matching category ("Nyama"), then spelling look-alikes. No `fields=name` option was needed | `apps/catalogue/selectors.py` |
+| FB-5 | **No API change; proposal for the Frontend.** Kit names are dish names used as-is in both languages, so the backend cannot say which language a name is in, and adding a language field would be a new business rule (owner's call). The kits already have `name_sw` filled. Suggestion: render kit names with `lang="sw"` (they are Swahili dish names in the design); if the owner wants per-kit languages, the backend can add a field later | — |
+
 ## Phase 5: sign-in flow and basket (backend, 2026-12-05)
 
-Contract v0.3.0. The frontend can build against MSW mocks from these points now; the backend implementation follows on `feature/phase-5-backend`. Any later change is a new contract commit announced here.
+Contract v0.3.0 (v0.3.1 adds FB-1 and FB-2, see "Contract changes after publication"). The frontend can build against MSW mocks from these points now; the backend implementation follows on `feature/phase-5-backend`. Any later change is a new contract commit announced here.
 
 ### S-0: where the sign-in contract lives (pending Architect confirmation)
 
@@ -124,6 +134,7 @@ All paths under `/_allauth/browser/v1/`. Every POST/DELETE needs `X-CSRFToken` (
 |---|---|---|
 | 2026-12-05 | Step 2 staff error: **401** (allauth's "not signed in"), not 403 `staff_code_login_not_allowed` | The 403 was copied from the adapter; allauth headless turns that refusal into its normal 401 (pinned by `test_staff_code_confirm_is_refused_even_with_a_valid_code`). Staff never receive a code anyway |
 | 2026-12-05 | `auth/code/resend`, `auth/phone/verify`, `auth/phone/verify/resend` listed as **404** | Stated explicitly; resend = repeat step 1 |
+| 2026-12-05 | **v0.3.1**: `minimum` on catalogue, zone and store-settings money fields (FB-1); new required `store-settings.has_demo_data` (FB-2) | Phase 4 frontend requests; additive, no field removed or renamed |
 | 2026-12-05 | Step 1 per-number limit is answered by **429 `too_many_requests`** with `Retry-After` (3 per 10 minutes, 10 per day, 30 per minute per IP) before allauth's own limit | Already in the error list; the values are now fixed. allauth's 400 `too_many_login_attempts` remains possible but should not normally appear |
 
 ### Basket points for the Frontend (F-21 … F-33)

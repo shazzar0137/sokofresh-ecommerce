@@ -622,6 +622,8 @@ export interface components {
             readonly free_delivery_threshold_kes: number | null;
             readonly allow_pay_now: boolean;
             readonly allow_pay_on_delivery: boolean;
+            /** @description True while sample records from the demo seed are on sale (products, meal kits or delivery areas). The storefront shows its demo notice when true (FB-2). */
+            readonly has_demo_data: boolean;
         };
         /**
          * @description * `green` - Green

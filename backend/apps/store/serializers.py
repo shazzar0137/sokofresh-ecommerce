@@ -22,6 +22,12 @@ class StoreSettingsSerializer(PublicModelSerializer):
     )
     hero_heading = serializers.SerializerMethodField()
     hero_subheading = serializers.SerializerMethodField()
+    has_demo_data = serializers.SerializerMethodField(
+        help_text=(
+            "True while sample records from the demo seed are on sale (products, meal kits "
+            "or delivery areas). The storefront shows its demo notice when true (FB-2)."
+        )
+    )
 
     class Meta:
         model = StoreSettings
@@ -38,6 +44,7 @@ class StoreSettingsSerializer(PublicModelSerializer):
             "free_delivery_threshold_kes",
             "allow_pay_now",
             "allow_pay_on_delivery",
+            "has_demo_data",
         )
 
     def get_tagline(self, obj) -> str | None:
@@ -65,3 +72,12 @@ class StoreSettingsSerializer(PublicModelSerializer):
 
     def get_hero_subheading(self, obj) -> str | None:
         return _none_if_blank(obj.hero_subheading)
+
+    def get_has_demo_data(self, obj) -> bool:
+        from apps.catalogue.models import MealKit, Product
+        from apps.delivery.models import DeliveryZone
+
+        return any(
+            model.objects.filter(is_demo=True, is_active=True).exists()
+            for model in (Product, MealKit, DeliveryZone)
+        )
