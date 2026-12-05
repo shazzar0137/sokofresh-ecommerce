@@ -158,15 +158,6 @@ test.describe("API failures are handled per section", () => {
 });
 
 test.describe("product cards and the Add control (basket is Phase 5)", () => {
-  test("Add names the product and never claims success", async ({ page }) => {
-    await page.goto("/shop");
-    const add = page.getByRole("button", { name: "Add Tomatoes 1kg to basket" });
-    await add.click();
-    await expect(page.getByRole("status").filter({ hasText: "not added" })).toHaveText(/Tomatoes 1kg: not added\. Online ordering opens soon/);
-    await expect(page.getByRole("link", { name: "Basket" })).toBeVisible(); // still no invented count
-    await expect(page.getByText(/added to (your )?basket/i)).toHaveCount(0);
-  });
-
   test("sold-out products are listed but cannot be added", async ({ page }) => {
     await page.goto("/shop?category=matunda");
     const card = page.getByRole("article", { name: "Ripe bananas" });

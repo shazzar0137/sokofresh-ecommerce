@@ -31,7 +31,7 @@ test.describe("responsive layout", () => {
       await expect(page.getByRole("banner").getByRole("button", { name: /Delivery area/ })).toBeVisible();
       const logo = await page.getByRole("link", { name: "SokoFresh home" }).boundingBox();
       const search = await page.getByRole("search").boundingBox();
-      const basket = await page.getByRole("link", { name: "Basket" }).boundingBox();
+      const basket = await page.getByRole("banner").getByRole("button", { name: /^Basket, \d+ items?$/ }).boundingBox();
       expect(logo && search && basket).toBeTruthy();
       if (vp.inlineSearch) {
         // Desktop/tablet: logo · search · basket on one row.

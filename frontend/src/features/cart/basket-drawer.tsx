@@ -1,6 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
+import Link from "next/link";
 import { Dialog } from "radix-ui";
 
 import type { ZoneModel } from "@/features/catalogue/mappers";
@@ -46,6 +47,11 @@ export default function BasketDrawer({
           </div>
           <div className="flex-1 overflow-y-auto px-5 py-4">
             <BasketView zones={zones} mediaOrigins={mediaOrigins} headingLevel={3} layout="panel" onNavigate={onClose} />
+          </div>
+          <div className="border-t border-line px-5 py-3 text-center">
+            <Link href="/basket" onClick={onClose} className="inline-flex h-11 items-center font-semibold text-ink underline underline-offset-2">
+              Open the basket page
+            </Link>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

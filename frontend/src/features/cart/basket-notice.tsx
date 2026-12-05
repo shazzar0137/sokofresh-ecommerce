@@ -56,7 +56,7 @@ export function BasketNoticeRegion() {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4">
       {/* The live region itself is always present (screen readers need it before the text arrives). */}
-      <div role="status" aria-live="polite" className="w-full max-w-md">
+      <div role="status" aria-live="polite" data-basket-notice className="w-full max-w-md">
         {visible ? (
           <div
             data-tone={notice.tone}

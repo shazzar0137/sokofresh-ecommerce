@@ -53,7 +53,7 @@ export function AccountButton({ className }: { className?: string }) {
         className="inline-flex h-11 shrink-0 items-center gap-2 rounded-pill px-3 font-semibold text-ink hover:bg-tint"
       >
         <UserRound aria-hidden="true" className="size-5" />
-        <span className="sr-only sm:not-sr-only">Account</span>
+        <span className="sr-only lg:not-sr-only">Account</span>
       </button>
       {open ? (
         <div id={panelId} className="absolute right-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-card bg-card p-4 shadow-card">

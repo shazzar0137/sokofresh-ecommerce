@@ -51,9 +51,12 @@ export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, ba
           {notice}
         </p>
       ) : null}
-      <PageContainer className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 py-4 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6 md:py-5 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
+      {/* Phones: a wrapping row (logo · account · basket), so with enlarged text the
+          buttons move under the logo instead of overlapping it (WCAG 1.4.4/1.4.10).
+          Tablet and desktop: the grid described above. */}
+      <PageContainer className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4 md:grid md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6 md:py-5 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
         <Logo className="justify-self-start" />
-        <div className="col-start-2 row-start-1 flex items-center gap-1 justify-self-end md:col-start-3 lg:col-start-4">
+        <div className="ml-auto flex items-center gap-1 md:col-start-3 md:row-start-1 md:ml-0 md:justify-self-end lg:col-start-4">
           <AccountButton />
           {basket && basketCount === undefined ? (
             <LiveBasketButton zones={basket.zones} mediaOrigins={basket.mediaOrigins} />
@@ -62,9 +65,9 @@ export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, ba
           )}
         </div>
         {area ? (
-          <div className="col-span-2 row-start-2 -ml-2 md:col-span-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:ml-0">{area}</div>
+          <div className="-ml-2 w-full md:col-span-3 md:row-start-2 md:w-auto lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:ml-0">{area}</div>
         ) : null}
-        <div className="col-span-2 row-start-3 md:col-span-1 md:col-start-2 md:row-start-1 lg:col-start-3">
+        <div className="w-full md:col-span-1 md:col-start-2 md:row-start-1 md:w-auto lg:col-start-3">
           <Suspense fallback={<SearchBoxFallback />}>
             <SearchBox />
           </Suspense>

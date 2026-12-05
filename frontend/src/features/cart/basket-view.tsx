@@ -213,7 +213,9 @@ function BasketLineRow({ line, mediaOrigins, onRemoved }: { line: BasketLine; me
   const remove = () => void act((a) => a.removeFromBasket(queryClient, line), true);
 
   return (
-    <div className="flex gap-3" aria-busy={busy || undefined}>
+    // Picture and details side by side; the controls get the full row below, so
+    // with enlarged text they never push past the screen edge (WCAG 1.4.10).
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2" aria-busy={busy || undefined}>
       <div className={cn("relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-card", tone)}>
         {image ? (
           <Image src={image.url} alt="" fill sizes="56px" className="object-cover" />
@@ -265,7 +267,8 @@ function BasketLineRow({ line, mediaOrigins, onRemoved }: { line: BasketLine; me
             {text}
           </p>
         ))}
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      </div>
+      <div className="col-span-2 flex flex-wrap items-center justify-between gap-2">
           <QuantityStepper
             quantity={line.quantity}
             itemName={lineName(line)}
@@ -282,7 +285,6 @@ function BasketLineRow({ line, mediaOrigins, onRemoved }: { line: BasketLine; me
           >
             Remove <span className="sr-only">{lineName(line)}</span>
           </button>
-        </div>
       </div>
     </div>
   );
