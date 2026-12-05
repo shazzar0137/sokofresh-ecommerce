@@ -126,6 +126,16 @@ def test_production_settings_pass_the_deploy_checklist():
         ({"SMS_DAILY_BUDGET": "0"}, "SMS_DAILY_BUDGET must be 1 or more"),
         (
             {
+                "DJANGO_ALLOW_TURNSTILE_TEST_KEYS": "true",
+                "SMS_BACKEND": "apps.notifications.sms.AfricasTalkingSmsBackend",
+                "AFRICASTALKING_USERNAME": "sokofresh",
+                "AFRICASTALKING_API_KEY": "not-a-real-key",
+                "AFRICASTALKING_SANDBOX": "false",
+            },
+            "DJANGO_ALLOW_TURNSTILE_TEST_KEYS is for CI only",
+        ),
+        (
+            {
                 "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA",
                 "DJANGO_ALLOW_TURNSTILE_TEST_KEYS": "false",
             },

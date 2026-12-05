@@ -16,6 +16,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any
 
+from django.contrib.sessions.backends.db import SessionStore as DbSessionStore
+from django.contrib.sessions.models import Session
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch
 
@@ -99,14 +101,37 @@ def _lock_or_create(request) -> Basket:
     user = getattr(request, "user", None)
     if user is not None and user.is_authenticated:
         return _lock_or_create_for_user(user)[0]
-    token = request.session.get(GUEST_TOKEN_SESSION_KEY)
+    token = request.session.get(GUEST_TOKEN_SESSION_KEY) or _token_from_locked_session(request)
     if token:
         basket = Basket.objects.select_for_update().filter(guest_token=token).first()
         if basket is not None:
+            request.session[GUEST_TOKEN_SESSION_KEY] = str(basket.guest_token)
             return basket
     basket = Basket.objects.create(guest_token=uuid.uuid4())
     request.session[GUEST_TOKEN_SESSION_KEY] = str(basket.guest_token)
+    if isinstance(request.session, DbSessionStore) and request.session.session_key:
+        # Saved inside the transaction (the session row is locked), so a
+        # parallel first write from another tab waits and then finds this
+        # basket instead of creating a second one (Phase 5 review M2).
+        request.session.save()
     return basket
+
+
+def _token_from_locked_session(request) -> str | None:
+    """Lock this visitor's stored session row and read the basket token from it.
+
+    Two tabs of one browser share the session: the second write waits here for
+    the first to commit. Visitors without a stored session yet (a brand-new
+    browser) have nothing to lock; see KI in PROJECT_STATE.
+    """
+    if not isinstance(request.session, DbSessionStore) or not request.session.session_key:
+        return None
+    row = (
+        Session.objects.select_for_update().filter(session_key=request.session.session_key).first()
+    )
+    if row is None:
+        return None
+    return request.session.decode(row.session_data).get(GUEST_TOKEN_SESSION_KEY)
 
 
 def _reload(basket: Basket) -> Basket:
@@ -165,7 +190,7 @@ def _price(item: Product | MealKit) -> int:
 
 def _check_quantity(quantity: int) -> None:
     if not isinstance(quantity, int) or isinstance(quantity, bool) or not 1 <= quantity:
-        raise BasketError("validation_error", "Quantity must be a whole number from 1.")
+        raise BasketError("validation_error", "Quantity must be a whole number from 1.", status=422)
     if quantity > MAX_QUANTITY:
         raise BasketError(
             "quantity_limit",
@@ -209,9 +234,10 @@ def add_item(request, item: Product | MealKit, quantity: int = 1) -> Basket:
             )
         _check_stock(item, new_quantity, lines, exclude=existing)
         if existing is not None:
+            # price_seen_kes is left alone: only the review step accepts a new
+            # price, so adding more never hides a price_changed warning.
             existing.quantity = new_quantity
-            existing.price_seen_kes = _price(item)
-            existing.save(update_fields=["quantity", "price_seen_kes", "updated_at"])
+            existing.save(update_fields=["quantity", "updated_at"])
         else:
             if len(lines) >= MAX_LINES:
                 raise BasketError(
@@ -262,9 +288,8 @@ def set_quantity(request, line_id, quantity: int) -> Basket:
             if not _is_on_sale(item):
                 raise BasketError("item_unavailable", "This item is not on sale.")
             _check_stock(item, quantity, lines, exclude=line)
-        line.quantity = quantity
-        line.price_seen_kes = _price(item)
-        line.save(update_fields=["quantity", "price_seen_kes", "updated_at"])
+        line.quantity = quantity  # price_seen_kes unchanged (see add_item)
+        line.save(update_fields=["quantity", "updated_at"])
         basket.save(update_fields=["updated_at"])
     return _reload(basket)
 
@@ -347,12 +372,13 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
             target = by_item.get((gl.product_id, gl.meal_kit_id))
             item = gl.product or gl.meal_kit
             if target is not None:
-                wanted = min(target.quantity + gl.quantity, MAX_QUANTITY)
+                total = target.quantity + gl.quantity
+                wanted = min(total, MAX_QUANTITY)
                 others = _demand(account_lines, exclude=target)
                 limit = _max_quantity(item, others)
                 quantity = wanted if limit >= wanted else max(limit, target.quantity, gl.quantity)
                 quantity = min(max(quantity, 1), MAX_QUANTITY)
-                if quantity < wanted:
+                if quantity < total:  # capped by stock or by the 99 limit
                     notice["quantity_capped"] += 1
                 target.quantity = quantity
                 target.save(update_fields=["quantity", "updated_at"])
@@ -409,7 +435,12 @@ class BasketView:
     warnings: list[dict[str, Any]]
 
 
-def _line_view(line: BasketLine, all_lines: list[BasketLine]) -> LineView:
+def _line_view(
+    line: BasketLine, all_lines: list[BasketLine], allocated: dict[int, int]
+) -> LineView:
+    """One line's figures. ``allocated``: units of each product already counted
+    by earlier lines (basket order); updated with this line's counted units, so
+    two lines never count the same stock twice (Phase 5 review M4)."""
     item = line.product or line.meal_kit
     kind = "product" if line.product_id else "meal_kit"
     price = _price(item)
@@ -421,7 +452,9 @@ def _line_view(line: BasketLine, all_lines: list[BasketLine]) -> LineView:
     if alone == 0:
         warnings.append({"code": "unavailable", "reason": "out_of_stock"})
         return LineView(line, kind, item, price, 0, 0, 0, False, warnings)
-    counted = min(line.quantity, alone)
+    counted = min(line.quantity, _max_quantity(item, allocated))
+    for product, per_item in _parts(item):
+        allocated[product.pk] = allocated.get(product.pk, 0) + counted * per_item
     shared = _max_quantity(item, _demand(all_lines, exclude=line))
     if line.quantity > alone or line.quantity > shared:
         warnings.append({"code": "limited_stock", "available_quantity": min(alone, shared)})
@@ -438,7 +471,8 @@ def _line_view(line: BasketLine, all_lines: list[BasketLine]) -> LineView:
 def build_view(basket: Basket | None, request=None) -> BasketView:
     """Everything the basket screen shows, computed from today's data."""
     lines = list(basket.lines.all()) if basket is not None else []
-    views = [_line_view(line, lines) for line in lines]
+    allocated: dict[int, int] = {}
+    views = [_line_view(line, lines, allocated) for line in lines]
     subtotal = sum(v.line_total_kes for v in views)
     savings = sum(v.kit_saving_kes for v in views)
     warnings: list[dict[str, Any]] = []

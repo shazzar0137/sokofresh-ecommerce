@@ -136,6 +136,7 @@ All paths under `/_allauth/browser/v1/`. Every POST/DELETE needs `X-CSRFToken` (
 | 2026-12-05 | `auth/code/resend`, `auth/phone/verify`, `auth/phone/verify/resend` listed as **404** | Stated explicitly; resend = repeat step 1 |
 | 2026-12-05 | **v0.3.1**: `minimum` on catalogue, zone and store-settings money fields (FB-1); new required `store-settings.has_demo_data` (FB-2) | Phase 4 frontend requests; additive, no field removed or renamed |
 | 2026-12-05 | Step 1 per-number limit is answered by **429 `too_many_requests`** with `Retry-After` (3 per 10 minutes, 10 per day, 30 per minute per IP) before allauth's own limit | Already in the error list; the values are now fixed. allauth's 400 `too_many_login_attempts` remains possible but should not normally appear |
+| 2026-12-05 | After the security review: the 30/min per-IP limit counts only requests that passed Turnstile (a separate 300/min cap applies before Turnstile); when no SMS provider is switched on, step 1 answers **503 `sms_unavailable` for every valid number** (staff and deactivated numbers included). Codes and statuses unchanged | Shared carrier IPs (SEC-P5-5); no way to tell staff numbers apart by status (SEC-P5-2) |
 
 ### Basket points for the Frontend (F-21 … F-33)
 

@@ -13,6 +13,7 @@ A fixed window can let up to twice the rate through around a window boundary
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -42,13 +43,27 @@ class Hit:
         return max(int((self.window_end - timezone.now()).total_seconds()) + 1, 1)
 
 
+_RATE = re.compile(r"(?P<count>\d+)/(?P<n>\d*)(?P<unit>s|sec|second|m|min|minute|h|hour|d|day)")
+_UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86_400}
+MAX_WINDOW_SECONDS = 86_400  # purge_expired_cache keeps counters for two of these
+
+
 def parse_rate(rate: str) -> tuple[int, int]:
-    """'30/min' -> (30, 60) (DRF format: 's', 'm', 'h', 'd' prefixes), plus
-    '3/600s' -> (3, 600) for windows of any number of seconds."""
-    number, _, period = rate.partition("/")
-    if period[:-1].isdigit() and period.endswith("s"):
-        return int(number), int(period[:-1])
-    return SimpleRateThrottle.parse_rate(None, rate)
+    """'30/min' -> (30, 60); '3/600s' -> (3, 600); '10/day' -> (10, 86400).
+
+    Raises ValueError for anything else, a zero count or window, or a window
+    longer than a day (checked at start-up, see apps/core/checks.py).
+    """
+    match = _RATE.fullmatch(rate.strip())
+    if match is None:
+        raise ValueError(f"Invalid rate {rate!r}; use e.g. '30/min', '3/600s' or '10/day'.")
+    window = int(match["n"] or 1) * _UNIT_SECONDS[match["unit"][0]]
+    count = int(match["count"])
+    if count < 1 or not 1 <= window <= MAX_WINDOW_SECONDS:
+        raise ValueError(
+            f"Invalid rate {rate!r}: count and window must be positive, window <= 1 day."
+        )
+    return count, window
 
 
 def hit(key: str, limit: int, window_seconds: int, *, window_start: datetime | None = None) -> Hit:

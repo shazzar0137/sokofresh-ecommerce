@@ -58,6 +58,8 @@ class SmsMessage:
 class BaseSmsBackend:
     # True for backends that never deliver real messages (refused in production).
     dev_only = False
+    # True for a backend that refuses every message (no provider configured).
+    never_sends = False
 
     def send(self, message: SmsMessage) -> None:  # pragma: no cover - interface
         raise NotImplementedError
@@ -84,6 +86,8 @@ class LocMemSmsBackend(BaseSmsBackend):
 
 
 class DisabledSmsBackend(BaseSmsBackend):
+    never_sends = True
+
     def send(self, message: SmsMessage) -> None:
         raise SmsNotConfigured("No SMS backend is configured (set SMS_BACKEND).")
 
@@ -157,6 +161,11 @@ def get_backend() -> BaseSmsBackend:
     return import_string(settings.SMS_BACKEND)()
 
 
+def sms_configured() -> bool:
+    """False when the configured backend can never send (DisabledSmsBackend)."""
+    return not import_string(settings.SMS_BACKEND).never_sends
+
+
 # --- Daily budget --------------------------------------------------------------------
 
 _BUDGET_KEY = "sms_budget"
@@ -185,6 +194,10 @@ def _spend_budget() -> None:
 
     key, start = _today_window()
     result = hit(key, settings.SMS_DAILY_BUDGET, 86_400, window_start=start)
+    if result.allowed and result.count == max(1, settings.SMS_DAILY_BUDGET * 8 // 10):
+        logger.warning(
+            "80%% of the daily SMS budget (%s) used; check for abuse", settings.SMS_DAILY_BUDGET
+        )
     if not result.allowed:
         if result.count == settings.SMS_DAILY_BUDGET + 1:
             # Once per day, at the first refusal: visible to staff in the logs.

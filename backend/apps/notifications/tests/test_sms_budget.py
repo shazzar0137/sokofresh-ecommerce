@@ -89,3 +89,25 @@ def test_parallel_sends_never_exceed_the_budget(settings):
         thread.join()
     assert len(sent) == 5
     assert len(refused) == 7
+
+
+@pytest.mark.django_db
+def test_staff_are_warned_at_80_percent(settings, caplog):
+    settings.SMS_DAILY_BUDGET = 5
+    with caplog.at_level(logging.WARNING):
+        for _ in range(4):
+            sms.send_sms("0712345678", "hello")
+    assert caplog.text.count("80% of the daily SMS budget (5) used") == 1
+
+
+@pytest.mark.django_db
+def test_hourly_cache_purge_keeps_todays_budget(settings, monkeypatch):
+    """SEC-P5-1: purge_expired_cache must not reset a day-long window."""
+    from django.core.management import call_command
+
+    settings.SMS_DAILY_BUDGET = 1
+    _at(monkeypatch, 2026, 12, 5, 20, 0, 0)
+    sms.send_sms("0712345678", "hello")
+    call_command("purge_expired_cache")
+    with pytest.raises(sms.SmsBudgetExhausted):
+        sms.send_sms("0712345678", "hello")

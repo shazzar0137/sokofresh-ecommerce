@@ -165,7 +165,14 @@ if getattr(_sms_backend, "dev_only", True):
 # DJANGO_ALLOW_TURNSTILE_TEST_KEYS exists only for the real-stack CI job (which
 # has no Cloudflare account); never set it on a real host.
 _TEST_KEY_PREFIXES = ("1x0", "2x0", "3x0")
-if not env.bool("DJANGO_ALLOW_TURNSTILE_TEST_KEYS", default=False):
+if env.bool("DJANGO_ALLOW_TURNSTILE_TEST_KEYS", default=False):
+    # Never with a provider that sends real, paid SMS (review SEC-P5-7).
+    if SMS_BACKEND.endswith("AfricasTalkingSmsBackend"):
+        raise ImproperlyConfigured(
+            "DJANGO_ALLOW_TURNSTILE_TEST_KEYS is for CI only; it cannot be used with "
+            "Africa's Talking."
+        )
+else:
     if not TURNSTILE_SITE_KEY or TURNSTILE_SITE_KEY.startswith(_TEST_KEY_PREFIXES):
         raise ImproperlyConfigured("TURNSTILE_SITE_KEY must be the site's real Turnstile key.")
     if not TURNSTILE_SECRET_KEY or TURNSTILE_SECRET_KEY.startswith(_TEST_KEY_PREFIXES):

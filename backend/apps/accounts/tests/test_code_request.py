@@ -262,3 +262,73 @@ def test_cloudflare_test_keys_are_answered_without_a_network_call(
     response = request_code(token="XXXX.DUMMY.TOKEN.XXXX")
     assert (response.status_code == 401) is passes
     assert not route.called
+
+
+# --- Phase 5 security review fixes -------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["staff", "inactive", "customer", "unknown"])
+def test_without_an_sms_provider_every_number_gets_503(settings, kind):
+    """SEC-P5-2: staff and deactivated numbers cannot be told apart by status code."""
+    settings.SMS_BACKEND = "apps.notifications.sms.DisabledSmsBackend"
+    if kind == "staff":
+        UserFactory(phone=NEW, is_staff=True)
+    elif kind == "inactive":
+        UserFactory(phone=NEW, is_active=False)
+    elif kind == "customer":
+        UserFactory(phone=NEW)
+    response = request_code()
+    assert response.status_code == 503 and code_of(response) == "sms_unavailable"
+    if kind == "unknown":
+        assert not User.objects.exists()
+
+
+@pytest.mark.real_turnstile
+@respx.mock(assert_all_called=False)
+def test_requests_without_turnstile_do_not_use_up_the_ip_limit(settings, respx_mock):
+    """SEC-P5-5: only requests that passed Turnstile count towards the 30/min IP limit."""
+    settings.LOGIN_CODE_RATE_LIMITS = {**settings.LOGIN_CODE_RATE_LIMITS, "ip": "2/min"}
+    for _ in range(5):
+        assert request_code(token=None).status_code == 400
+    respx_mock.post(SITEVERIFY).mock(return_value=httpx.Response(200, json={"success": True}))
+    assert request_code(phone="+254799000002").status_code == 401
+
+
+def test_pre_turnstile_cap(settings):
+    settings.LOGIN_CODE_RATE_LIMITS = {**settings.LOGIN_CODE_RATE_LIMITS, "ip_pre": "2/min"}
+    statuses = [request_code(phone=f"+2547990000{i:02d}").status_code for i in range(3)]
+    assert statuses == [401, 401, 429]
+
+
+def test_a_new_code_restarts_the_pending_account_clock():
+    """SEC-P5-8: the purge never removes an account whose owner is signing in."""
+    request_code()
+    old = timezone.now() - timedelta(hours=23, minutes=59)
+    User.objects.filter(phone=NEW).update(date_joined=old)
+    request_code()
+    call_command("purge_unverified_accounts")
+    assert User.objects.filter(phone=NEW).exists()
+
+
+@pytest.mark.real_turnstile
+@respx.mock
+def test_turnstile_answer_that_is_not_an_object_is_refused():
+    respx.post(SITEVERIFY).mock(return_value=httpx.Response(200, json=["success"]))
+    assert code_of(request_code(token="t")) == "turnstile_failed"
+
+
+def test_inactive_number_gets_the_customer_answer_and_no_sms():
+    UserFactory(phone=NEW, is_active=False)
+    customer = request_code(phone="+254799000002")
+    inactive = request_code()
+    assert inactive.status_code == customer.status_code == 401
+    assert inactive.json() == customer.json()
+    assert [m.to for m in sms.outbox] == ["+254799000002"]
+
+
+@pytest.mark.real_turnstile
+@pytest.mark.parametrize("body", [[], "x", {"success": False, "error-codes": 5}])
+@respx.mock
+def test_odd_cloudflare_json_is_refused_not_a_500(body):
+    respx.post(SITEVERIFY).mock(return_value=httpx.Response(200, json=body))
+    assert code_of(request_code(token="t")) == "turnstile_failed"

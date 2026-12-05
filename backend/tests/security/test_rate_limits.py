@@ -106,6 +106,7 @@ def test_configured_limits():
     # sign-up stays closed in the adapter and its endpoint is disabled.
     assert settings.ACCOUNT_SIGNUP_OPEN is True
     assert settings.LOGIN_CODE_RATE_LIMITS == {
+        "ip_pre": "300/min",
         "ip": "30/min",
         "phone_short": "3/600s",
         "phone_day": "10/day",

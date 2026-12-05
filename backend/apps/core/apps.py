@@ -10,4 +10,4 @@ class CoreConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
 
     def ready(self) -> None:
-        from . import schema_extensions  # noqa: F401 - registers the OpenAPI extension
+        from . import checks, schema_extensions  # noqa: F401 - registers checks and extension

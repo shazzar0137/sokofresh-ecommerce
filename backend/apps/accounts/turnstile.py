@@ -52,7 +52,14 @@ def verify(token: str, remote_ip: str | None = None) -> bool:
     except (httpx.HTTPError, ValueError, OutboundHostNotAllowed):
         logger.warning("Turnstile check could not be completed; code request refused")
         return False
+    if not isinstance(body, dict):
+        logger.warning("Turnstile answer was not a JSON object; code request refused")
+        return False
     if body.get("success") is True:
         return True
-    logger.info("Turnstile check failed: %s", ",".join(map(str, body.get("error-codes", []))))
+    codes = body.get("error-codes")
+    logger.info(
+        "Turnstile check failed: %s",
+        ",".join(map(str, codes)) if isinstance(codes, list) else "unknown",
+    )
     return False

@@ -3,11 +3,16 @@
 allauth headless does the sign-in itself (code, expiry, attempts, session). This
 view runs first and adds what allauth does not have, in this order:
 
-1. atomic per-IP limit                     -> 429 ``too_many_requests``
-2. Cloudflare Turnstile (``X-Turnstile-Token``) -> 400 ``turnstile_failed``
-3. atomic per-number limits                -> 429 ``too_many_requests``
-4. daily SMS budget not used up            -> 503 ``sms_unavailable``
-5. first sign-in creates the account (S-1): an unknown valid Kenyan number gets
+1. high per-IP cap before Turnstile (``ip_pre``) -> 429 ``too_many_requests``
+2. Cloudflare Turnstile (``X-Turnstile-Token``)  -> 400 ``turnstile_failed``
+3. atomic per-IP limit (``ip``), counted only after Turnstile passed, so
+   token-less floods from a shared carrier IP cannot lock others out -> 429
+4. atomic per-number limits                 -> 429 ``too_many_requests``
+5. an SMS provider is configured, and the daily SMS budget is not used up
+                                            -> 503 ``sms_unavailable`` (for every
+   number, so staff and deactivated numbers, which never get an SMS, cannot be
+   told apart by status code: review SEC-P5-2)
+6. first sign-in creates the account (S-1): an unknown valid Kenyan number gets
    an unverified customer account, so allauth sends a code exactly as it does
    for an existing account (known and unknown numbers take the same path: no
    account enumeration).
@@ -28,12 +33,13 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from rest_framework.throttling import BaseThrottle
 
 from apps.core.phone import InvalidPhoneNumber, mask_phone, normalize_kenyan_mobile
 from apps.core.ratelimit import hit, parse_rate
-from apps.notifications.services import budget_remaining
+from apps.notifications.services import budget_remaining, sms_configured
 
 from . import turnstile
 
@@ -83,6 +89,11 @@ def _create_pending_account(phone: str) -> None:
     if not settings.ACCOUNT_SIGNUP_OPEN:
         return
     user_model = get_user_model()
+    # A new code for a still-pending account restarts its 24-hour clock, so the
+    # purge never deletes an account while its owner is signing in (SEC-P5-8).
+    user_model.objects.filter(phone=phone, pending_first_sign_in=True).update(
+        date_joined=timezone.now()
+    )
     if user_model.objects.filter(phone=phone).exists():
         return
     try:
@@ -97,11 +108,14 @@ def _create_pending_account(phone: str) -> None:
 @require_http_methods(["POST"])
 def request_login_code(request: HttpRequest, *args, **kwargs) -> HttpResponse:
     ip = _client_ip(request)
-    if (wait := _limit("ip", ip)) is not None:
+    if (wait := _limit("ip_pre", ip)) is not None:
         return _error(429, "too_many_requests", "Too many code requests. Try again later.", wait)
 
     if not turnstile.verify(request.META.get(turnstile.HEADER, ""), ip):
         return _error(400, "turnstile_failed", "Please confirm you are not a robot and try again.")
+
+    if (wait := _limit("ip", ip)) is not None:
+        return _error(429, "too_many_requests", "Too many code requests. Try again later.", wait)
 
     phone = _phone_from_body(request)
     if phone is not None:
@@ -113,7 +127,7 @@ def request_login_code(request: HttpRequest, *args, **kwargs) -> HttpResponse:
                     "Too many codes for this number. Try again later.",
                     wait,
                 )
-        if budget_remaining() <= 0:
+        if not sms_configured() or budget_remaining() <= 0:
             return _error(
                 503, "sms_unavailable", "We can't send codes right now. Please try again later."
             )

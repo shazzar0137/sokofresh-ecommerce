@@ -568,3 +568,170 @@ def test_parallel_first_writes_create_one_account_basket():
         thread.join()
     assert Basket.objects.filter(user=user).count() == 1
     assert BasketLine.objects.count() == len(tabs)
+
+
+# --- Phase 5 review fixes (M1-M4) ------------------------------------------------------
+
+
+def test_adding_more_or_lowering_does_not_hide_a_price_change():
+    """M1: only the review step accepts a new price."""
+    client = Client()
+    item = product(price_kes=100)
+    add(client, item, 2)
+    item.price_kes = 130
+    item.save()
+    body = add(client, item, 1).json()
+    assert {w["code"] for w in body["lines"][0]["warnings"]} == {"price_changed"}
+    body = patch(client, body["lines"][0]["id"], 1).json()
+    assert {w["code"] for w in body["lines"][0]["warnings"]} == {"price_changed"}
+
+
+def test_shared_stock_is_counted_once_in_the_totals():
+    """M4: a product line and a kit using the same product share its stock."""
+    client = Client()
+    meal_kit = kit(price=300, parts=((2, 6),))
+    part = meal_kit.items.first().product
+    add(client, part, 5)
+    StockLevel.objects.filter(product=part).update(quantity_available=6)
+    BasketLine.objects.create(
+        basket=Basket.objects.get(), meal_kit=meal_kit, quantity=3, price_seen_kes=300
+    )
+    body = client.get(BASKET).json()
+    counted = [line["counted_quantity"] for line in body["lines"]]
+    assert counted == [5, 0]  # the 6th unit cannot make a 2-unit kit
+    assert body["subtotal_kes"] == 5 * part.price_kes
+
+
+def test_a_merge_failure_never_blocks_sign_in(monkeypatch, caplog):
+    """M3: the customer is signed in even if merging the basket fails."""
+    from apps.basket import signals
+
+    def broken(request, user):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(signals, "merge_guest_basket", broken)
+    client = Client()
+    add(client, product())
+    client.force_login(UserFactory())
+    assert "_auth_user_id" in client.session
+    assert "Guest basket merge failed" in caplog.text
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_tabs_of_one_guest_session_share_one_basket():
+    """M2: the first writes of two tabs that already share a session."""
+    first = Client()
+    session = first.session
+    session["visited"] = True
+    session.save()
+    cookie = first.cookies[__import__("django.conf").conf.settings.SESSION_COOKIE_NAME].value
+    tabs = []
+    for _ in range(2):
+        tab = Client()
+        tab.cookies[__import__("django.conf").conf.settings.SESSION_COOKIE_NAME] = cookie
+        tabs.append(tab)
+    items = [product(), product()]
+    barrier = threading.Barrier(2)
+
+    def worker(tab, item):
+        try:
+            barrier.wait()
+            add(tab, item)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker, args=pair) for pair in zip(tabs, items, strict=True)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert Basket.objects.count() == 1
+    assert BasketLine.objects.count() == 2
+
+
+def test_merge_reports_the_99_cap():
+    """QA-4: account 60 + guest 60 = 99, reported as capped."""
+    user = UserFactory()
+    item = product(stock=500)
+    account = Client()
+    account.force_login(user)
+    add(account, item, 60)
+    client = Client()
+    add(client, item, 60)
+    client.force_login(user)
+    body = client.get(BASKET).json()
+    assert body["lines"][0]["quantity"] == 99
+    (notice,) = [w for w in body["warnings"] if w["code"] == "basket_merged"]
+    assert notice["quantity_capped"] == 1
+
+
+def test_merge_through_the_real_code_sign_in():
+    """QA-5: sign in with an SMS code (allauth), not force_login."""
+    import re
+
+    from apps.notifications import sms
+
+    UserFactory(phone="+254712345678")
+    client = Client()
+    add(client, product(), 2)
+    client.post(
+        "/_allauth/browser/v1/auth/code/request",
+        {"phone": "+254712345678"},
+        content_type="application/json",
+        headers={"X-Turnstile-Token": "t"},
+    )
+    code = re.search(r"\b(\d{6})\b", sms.outbox[-1].body).group(1)
+    wrong = "000000" if code != "000000" else "111111"
+    client.post(
+        "/_allauth/browser/v1/auth/code/confirm", {"code": wrong}, content_type="application/json"
+    )
+    assert Basket.objects.get().user is None  # a failed attempt merges nothing
+    response = client.post(
+        "/_allauth/browser/v1/auth/code/confirm", {"code": code}, content_type="application/json"
+    )
+    assert response.status_code == 200
+    basket = Basket.objects.get()
+    assert basket.user is not None and basket.lines.get().quantity == 2
+
+
+def test_basket_writes_are_rate_limited(settings):
+    """QA-6: BasketWriteThrottle; reads are not counted."""
+    from rest_framework.throttling import SimpleRateThrottle
+
+    rates = {**settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"], "basket": "2/min"}
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": rates}
+    original = SimpleRateThrottle.THROTTLE_RATES
+    SimpleRateThrottle.THROTTLE_RATES = rates
+    try:
+        client = Client()
+        item = product()
+        assert [add(client, item).status_code for _ in range(3)][2] == 429
+        assert add(Client(), item).status_code == 429  # same IP, new session
+        assert client.get(BASKET).status_code == 200
+    finally:
+        SimpleRateThrottle.THROTTLE_RATES = original
+
+
+@pytest.mark.parametrize("method", ["patch", "delete"])
+def test_line_changes_need_csrf_too(method):
+    owner = Client()
+    add(owner, product())
+    line_id = owner.get(BASKET).json()["lines"][0]["id"]
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = owner.cookies
+    response = getattr(strict, method)(
+        f"{LINES}/{line_id}", {"quantity": 2}, content_type="application/json"
+    )
+    assert response.status_code == 403
+
+
+def test_account_zone_wins_when_the_account_changed_last():
+    user = UserFactory()
+    guest_zone, account_zone = DeliveryZoneFactory(), DeliveryZoneFactory()
+    client = Client()
+    client.put(f"{BASKET}/zone", {"zone": guest_zone.slug}, content_type="application/json")
+    account = Client()
+    account.force_login(user)
+    account.put(f"{BASKET}/zone", {"zone": account_zone.slug}, content_type="application/json")
+    client.force_login(user)
+    assert client.get(BASKET).json()["zone"]["slug"] == account_zone.slug

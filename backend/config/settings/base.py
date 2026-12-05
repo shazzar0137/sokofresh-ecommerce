@@ -302,6 +302,9 @@ TURNSTILE_TIMEOUT_SECONDS = env.float("TURNSTILE_TIMEOUT_SECONDS", default=5.0)
 # Atomic limits on POST /_allauth/browser/v1/auth/code/request, checked before
 # allauth's own (cache-based) limits: per client IP, and per phone number.
 LOGIN_CODE_RATE_LIMITS = {
+    # Before Turnstile: only a high cap (shared carrier IPs, SEC-P5-5).
+    "ip_pre": env("DJANGO_LOGIN_CODE_LIMIT_IP_PRE", default="300/min"),
+    # After Turnstile passed.
     "ip": env("DJANGO_LOGIN_CODE_LIMIT_IP", default="30/min"),
     "phone_short": env("DJANGO_LOGIN_CODE_LIMIT_PHONE", default="3/600s"),
     "phone_day": env("DJANGO_LOGIN_CODE_LIMIT_PHONE_DAY", default="10/day"),
