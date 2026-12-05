@@ -18,6 +18,16 @@ _Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 b
 | Roadmap | `docs/IMPLEMENTATION_ROADMAP.md` (approved) |
 | Git | `origin/main` = `e9c9183`: PR #1 and PR #2 (Phase 3, merged 2026-11-27) and PR #4 (Phase 4 backend, merged 2026-11-30). Open: PR #5 (Phase 4 frontend) and PR #6 (Phase 4 integration corrections, base `feature/phase-4-catalogue-slice`). Ruleset "Protect main" active: no deletion, no force push, PR required (0 approvals), required check *Secret scan (gitleaks)* only (KI-020: seven more to add). The owner's local folder was updated to `0e6c91d` with `git pull` on 2026-11-27 (KI-021 resolved; some empty old folders remain, harmless) |
 
+## Phase 5 backend (branch `feature/phase-5-backend`, PR open, not merged; report `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`)
+
+| Area | State (verified by tests on the branch) |
+|---|---|
+| Basket | `apps/basket`: guest and customer baskets, 5 endpoints (`/api/v1/basket…`), prices from the catalogue, aggregate stock (kits count items, shared stock allocated in basket order), 99/line and 50 lines (API + DB trigger), warnings, delivery fee/free threshold, merge on sign-in (D-064), CSRF for guests, read-only admin, `purge_guest_baskets` |
+| Sign-in | Code-request wrapper: 300/min IP cap → Turnstile → 30/min IP → 3/10 min and 10/day per number → SMS provider + daily budget → pending account (S-1, proposed) → allauth. allauth sign-up/verify/resend 404. `purge_unverified_accounts` |
+| SMS | `AfricasTalkingSmsBackend` (httpx, sandbox/live by env, no double send), daily budget (Nairobi day), `send_test_sms`. Not live: production default is still `DisabledSmsBackend` |
+| Contract | v0.3.1 (basket; FB-1 minimums; FB-2 `has_demo_data`); sign-in flow in CONTRACTS.md |
+| Tests | Backend 856+ passing (see report for the final number); frontend 584 Vitest passing after contract regeneration |
+
 ## Phase 3 as merged to `main` (PR #1; integration review: `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`)
 
 | Item | State |
@@ -63,9 +73,9 @@ _Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 b
 ## Not implemented (nothing below exists)
 
 - Frontend storefront features still to build: product detail page, basket (Phase 5; Add buttons say ordering opens soon), sign-in, checkout and address picker (Maps), tracking, rider screens.
-- Basket, orders, payments, delivery slots/quote and riders (Phase 5 onward); farm profile endpoint `/sources/{slug}`.
+- Orders, payments, delivery slots/quote and riders (Phase 5 onward); farm profile endpoint `/sources/{slug}`.
 - Production static/media serving (KI-013, KI-023).
-- Real SMS provider, account creation at checkout, staff MFA (Phase 5).
+- Live SMS (backend exists on the Phase 5 branch; owner decision), staff MFA and account deletion request (P5-MFA, P5-DEL: not confirmed by the owner).
 - Any hosting, Neon database, or third-party account set up by Claude.
 
 ## Pre-existing content

@@ -2,6 +2,22 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 5 backend] - 2026-12-05 (branch `feature/phase-5-backend`, PR open, not merged)
+
+### Added
+- Basket API (`/api/v1/basket`, lines, zone, review) for guests and customers; merge on sign-in; read-only basket admin; `purge_guest_baskets`.
+- Sign-in code request wrapper: Turnstile, atomic per-IP and per-number limits, daily SMS budget; first code creates the account (proposal S-1); `purge_unverified_accounts`.
+- Africa's Talking SMS backend (httpx, sandbox/live) and `send_test_sms` for the owner's sandbox check.
+- Contract v0.3.0 (basket) and v0.3.1 (price minimums, `store-settings.has_demo_data`).
+
+### Changed
+- Anonymous, user, basket and code-request limits use the atomic PostgreSQL counter (KI-024). allauth sign-up, phone verify and code resend routes return 404.
+- Search ranks names that start with the search first (FB-4); demo seed no longer sets an announcement (FB-3).
+
+### Fixed
+- Hourly cache purge no longer resets day-long counters (SEC-P5-1, found in review before release).
+- Image uploads: stored extension follows the real format; colour profiles kept only if valid and small (BSEC-2/3).
+
 ## [Phase 4 integration review] - 2026-12-02 (branch `fix/phase-4-integration-review`, PR #6, not merged)
 
 ### Fixed

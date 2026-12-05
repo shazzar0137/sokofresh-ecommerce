@@ -1,6 +1,8 @@
 # 00 Handover
 
-_Last updated: 2026-12-05 (Phase 4 complete and merged: PR #6 and PR #5 on `main` at `583a62f`, CI green. Phase 5 approved to start; plan written; implementation not started)_
+_Last updated: 2026-12-05 (Phase 5 backend done on `feature/phase-5-backend`, PR open, not merged; frontend Phase 5 not verified here)_
+
+> **Phase 5 backend: quality gate passed for development, decisions open** (`backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`, review `PHASE_5_BACKEND_REVIEW.md`). Basket API, sign-in code request with Turnstile + atomic limits + daily SMS budget, Africa's Talking backend (not switched on), housekeeping, FB-1…FB-5; contract v0.3.1. 3 independent reviews + re-review: 1 High fixed (hourly purge reset the SMS budget). **Architect/owner to decide:** S-0, S-1 (D-067), guest basket lifetime, production SMS budget, KI-029/030/031. **Owner:** sandbox SMS check on your own computer; merge only after the Architect's verification. **Frontend:** contract v0.3.1, `X-Turnstile-Token`, provisional basket error wording in `src/api/errors.ts`. P5-MFA and P5-DEL not built (not confirmed).
 
 > **Phase 5 (Accounts & basket): plan ready, implementation not started** (`docs/PHASE_5_PLAN.md`). The owner runs separate Backend and Frontend sessions, which follow the plan's itineraries (B-1…B-13, F-1…F-11). The Architect verifies both at the end (§9) and writes `docs/reviews/PHASE_5_INTEGRATION_REVIEW.md`. Decided 2026-12-05: D-064 (combine baskets on sign-in), D-065 (simulated SMS in tests; owner's own sandbox check). **Open for the owner:** confirm P5-MFA (staff MFA) and P5-DEL (account deletion request) for Phase 5.
 
