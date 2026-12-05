@@ -24,6 +24,7 @@ def test_defaults_without_any_configuration(client):
         "free_delivery_threshold_kes": None,
         "allow_pay_now": True,
         "allow_pay_on_delivery": True,
+        "has_demo_data": False,
     }
 
 
@@ -53,3 +54,22 @@ def test_announcement_switched_off_is_null(client):
     row.announcement_text = "Draft message"
     row.save()
     assert client.get("/api/v1/store-settings").json()["announcement"] is None
+
+
+@pytest.mark.parametrize("kind", ["product", "kit", "zone"])
+def test_has_demo_data_follows_active_demo_records(client, kind):
+    """FB-2: the storefront's demo notice comes from this flag."""
+    from apps.catalogue.tests.factories import (
+        DeliveryZoneFactory,
+        MealKitFactory,
+        ProductFactory,
+    )
+
+    factory = {"product": ProductFactory, "kit": MealKitFactory, "zone": DeliveryZoneFactory}[kind]
+    ProductFactory()  # a real product does not count
+    assert client.get("/api/v1/store-settings").json()["has_demo_data"] is False
+    record = factory(is_demo=True)
+    assert client.get("/api/v1/store-settings").json()["has_demo_data"] is True
+    record.is_active = False  # what `seed_demo_catalogue --remove` does
+    record.save()
+    assert client.get("/api/v1/store-settings").json()["has_demo_data"] is False
