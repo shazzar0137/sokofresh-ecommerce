@@ -332,3 +332,27 @@ def test_inactive_number_gets_the_customer_answer_and_no_sms():
 def test_odd_cloudflare_json_is_refused_not_a_500(body):
     respx.post(SITEVERIFY).mock(return_value=httpx.Response(200, json=body))
     assert code_of(request_code(token="t")) == "turnstile_failed"
+
+
+@pytest.mark.parametrize("kind", ["staff", "inactive", "customer"])
+def test_during_a_provider_outage_every_number_gets_503(settings, kind):
+    """RR-1: after one failed send, all numbers answer 503 for a while."""
+    settings.SMS_BACKEND = "apps.notifications.sms.AfricasTalkingSmsBackend"
+    settings.AFRICASTALKING_USERNAME = "sandbox"
+    settings.AFRICASTALKING_API_KEY = "fake-test-key-not-real"  # noqa: S105
+    with respx.mock:
+        respx.post("https://api.sandbox.africastalking.com/version1/messaging").mock(
+            return_value=httpx.Response(500)
+        )
+        first = request_code(phone="+254799000002")  # a customer's send fails
+    assert code_of(first) == "sms_unavailable"
+    if kind == "staff":
+        UserFactory(phone=NEW, is_staff=True)
+    elif kind == "inactive":
+        UserFactory(phone=NEW, is_active=False)
+    else:
+        UserFactory(phone=NEW)
+    with respx.mock(assert_all_called=False) as mock:
+        response = request_code()
+        assert not mock.calls
+    assert response.status_code == 503 and response.json() == first.json()

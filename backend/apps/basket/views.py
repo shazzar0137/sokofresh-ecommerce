@@ -26,6 +26,7 @@ from .serializers import (
     ZoneSerializer,
     basket_data,
 )
+from .signals import merge_on_login
 
 _UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -102,6 +103,10 @@ class BasketAPIView(APIView):
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
+        if request.user.is_authenticated and services.GUEST_TOKEN_SESSION_KEY in request.session:
+            # A merge that failed at sign-in is retried here, so the guest's
+            # items are not hidden until the next sign-in (RR-6).
+            merge_on_login(None, request._request, request.user)
         if request.method in _UNSAFE and hasattr(self, request.method.lower()):
             # DRF checks CSRF only for signed-in users; guests' baskets are tied
             # to their session cookie too, so guests are checked as well.

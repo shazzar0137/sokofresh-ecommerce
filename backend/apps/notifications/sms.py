@@ -161,6 +161,28 @@ def get_backend() -> BaseSmsBackend:
     return import_string(settings.SMS_BACKEND)()
 
 
+_OUTAGE_KEY = "sms_provider_outage"
+OUTAGE_SECONDS = 120
+
+
+def sms_outage() -> bool:
+    """True for a short time after the provider failed to send a message.
+
+    The code-request view then answers 503 for every number before allauth runs,
+    so numbers that never get an SMS (staff, deactivated) cannot be told apart
+    from customers during an outage (re-review RR-1).
+    """
+    from django.core.cache import cache
+
+    return bool(cache.get(_OUTAGE_KEY))
+
+
+def _record_outage() -> None:
+    from django.core.cache import cache
+
+    cache.set(_OUTAGE_KEY, True, OUTAGE_SECONDS)
+
+
 def sms_configured() -> bool:
     """False when the configured backend can never send (DisabledSmsBackend)."""
     return not import_string(settings.SMS_BACKEND).never_sends
@@ -221,5 +243,7 @@ def send_sms(to: str, body: str) -> None:
         get_backend().send(message)
     except SmsError as exc:
         logger.error("SMS to %s not sent: %s", mask_phone(message.to), exc)
+        if isinstance(exc, SmsProviderError):
+            _record_outage()
         raise
     logger.info("SMS sent to %s", mask_phone(message.to))

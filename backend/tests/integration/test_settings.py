@@ -136,6 +136,13 @@ def test_production_settings_pass_the_deploy_checklist():
         ),
         (
             {
+                "DJANGO_ALLOW_TURNSTILE_TEST_KEYS": "true",
+                "SMS_BACKEND": "apps.accounts.tests.sms_subclass.RenamedProviderBackend",
+            },
+            "DJANGO_ALLOW_TURNSTILE_TEST_KEYS is for CI only",
+        ),
+        (
+            {
                 "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA",
                 "DJANGO_ALLOW_TURNSTILE_TEST_KEYS": "false",
             },

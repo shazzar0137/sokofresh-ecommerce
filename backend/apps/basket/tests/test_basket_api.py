@@ -735,3 +735,71 @@ def test_account_zone_wins_when_the_account_changed_last():
     account.put(f"{BASKET}/zone", {"zone": account_zone.slug}, content_type="application/json")
     client.force_login(user)
     assert client.get(BASKET).json()["zone"]["slug"] == account_zone.slug
+
+
+def test_limited_stock_warning_uses_the_same_allocation_as_the_totals():
+    """RR-4: the second line that gets nothing is shown as out of stock."""
+    client = Client()
+    meal_kit = kit(price=300, parts=((2, 6),))
+    part = meal_kit.items.first().product
+    add(client, part, 5)
+    BasketLine.objects.create(
+        basket=Basket.objects.get(), meal_kit=meal_kit, quantity=3, price_seen_kes=300
+    )
+    first, second = client.get(BASKET).json()["lines"]
+    assert first["warnings"] == [] and first["counted_quantity"] == 5
+    assert second["is_available"] is False
+    assert second["warnings"][0]["reason"] == "out_of_stock"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_tabs_after_a_failed_first_add_still_share_one_basket():
+    """RR-2: a token left by a rolled-back first add still goes through the lock."""
+    from django.conf import settings
+
+    first = Client()
+    assert add(first, product(stock=0)).status_code == 409  # rolled back
+    cookie = first.cookies[settings.SESSION_COOKIE_NAME].value
+    tabs = []
+    for _ in range(2):
+        tab = Client()
+        tab.cookies[settings.SESSION_COOKIE_NAME] = cookie
+        tabs.append(tab)
+    items = [product(), product()]
+    barrier = threading.Barrier(2)
+
+    def worker(tab, item):
+        try:
+            barrier.wait()
+            add(tab, item)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker, args=pair) for pair in zip(tabs, items, strict=True)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert Basket.objects.count() == 1
+    assert BasketLine.objects.count() == 2
+
+
+def test_failed_merge_is_retried_at_the_next_basket_request(monkeypatch):
+    """RR-6: guest items are not hidden after a failed merge at sign-in."""
+    from apps.basket import services, signals
+
+    real = services.merge_guest_basket
+    calls = {"n": 0}
+
+    def flaky(request, user):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("boom")
+        return real(request, user)
+
+    monkeypatch.setattr(signals, "merge_guest_basket", flaky)
+    client = Client()
+    add(client, product(), 2)
+    client.force_login(UserFactory())
+    assert client.get(BASKET).json()["item_count"] == 2
+    assert GUEST_TOKEN_SESSION_KEY not in client.session

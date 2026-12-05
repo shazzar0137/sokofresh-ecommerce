@@ -8,7 +8,8 @@ view runs first and adds what allauth does not have, in this order:
 3. atomic per-IP limit (``ip``), counted only after Turnstile passed, so
    token-less floods from a shared carrier IP cannot lock others out -> 429
 4. atomic per-number limits                 -> 429 ``too_many_requests``
-5. an SMS provider is configured, and the daily SMS budget is not used up
+5. an SMS provider is configured, did not fail in the last 2 minutes, and
+   the daily SMS budget is not used up
                                             -> 503 ``sms_unavailable`` (for every
    number, so staff and deactivated numbers, which never get an SMS, cannot be
    told apart by status code: review SEC-P5-2)
@@ -39,7 +40,7 @@ from rest_framework.throttling import BaseThrottle
 
 from apps.core.phone import InvalidPhoneNumber, mask_phone, normalize_kenyan_mobile
 from apps.core.ratelimit import hit, parse_rate
-from apps.notifications.services import budget_remaining, sms_configured
+from apps.notifications.services import budget_remaining, sms_configured, sms_outage
 
 from . import turnstile
 
@@ -127,7 +128,7 @@ def request_login_code(request: HttpRequest, *args, **kwargs) -> HttpResponse:
                     "Too many codes for this number. Try again later.",
                     wait,
                 )
-        if not sms_configured() or budget_remaining() <= 0:
+        if not sms_configured() or sms_outage() or budget_remaining() <= 0:
             return _error(
                 503, "sms_unavailable", "We can't send codes right now. Please try again later."
             )
