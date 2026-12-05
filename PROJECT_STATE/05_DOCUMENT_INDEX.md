@@ -44,6 +44,7 @@ Paths are relative to the project root. Update this index whenever a document is
 | `backend/documentation/api/API.md` | API conventions as implemented, error format, endpoints, sign-in flow, contract regeneration |
 | `backend/documentation/database/DATABASE.md` | Database configuration, tables, custom user model, migrations |
 | `backend/documentation/security/SECURITY.md` | Backend security controls with their tests, and known gaps |
+| `docs/PHASE_5_PLAN.md` | Phase 5 (Accounts & basket) brief: goal, exit criteria, settled decisions, backend and frontend itineraries, coordination rules, tests, risks, Architect end check |
 | `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md` | Phase 4 integration and quality gate (Architect): architecture checks, real-stack E2E, test evidence, 7 independent reviews + re-review, findings and corrections, CI, risks, recommendation |
 | `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md` | Phase 3 integration review (Architect): agents, findings, test results, corrections, risks, approval status |
 | `backend/documentation/quality/BACKEND_REVIEW_REPORT.md` | Independent post-implementation review of the Phase 3 backend: agents, findings, tests, coverage, corrections, outstanding issues, assessment |
