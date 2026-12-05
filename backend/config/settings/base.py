@@ -183,8 +183,11 @@ ACCOUNT_LOGIN_BY_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}
 ACCOUNT_PHONE_VERIFICATION_ENABLED = True
 ACCOUNT_PHONE_VERIFICATION_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}
 ACCOUNT_PHONE_VERIFICATION_TIMEOUT = 5 * 60  # same as login codes (the SMS text says so)
-# Sign-up opens in Phase 5 (account creation at checkout, ADR-0011 item 5).
-ACCOUNT_SIGNUP_OPEN = False
+# Phase 5 (ADR-0011 item 5): the first successful sign-in code creates the
+# customer account. The account is created by the code-request view
+# (apps/accounts/views.py) after Turnstile and the limits; allauth's own
+# sign-up endpoint stays disabled (config/urls.py).
+ACCOUNT_SIGNUP_OPEN = env.bool("DJANGO_ACCOUNT_SIGNUP_OPEN", default=True)
 ACCOUNT_PREVENT_ENUMERATION = True
 # Tighter than allauth's defaults for SMS codes (each code costs money and is a
 # target for SMS-pumping fraud). The per-IP limit stays generous because many
@@ -276,12 +279,47 @@ TASKS = {"default": {"BACKEND": "django_tasks_db.DatabaseBackend"}}
 # --- Notifications ---------------------------------------------------------------
 
 # Dotted path of the SMS backend. Production refuses development backends
-# (see prod.py). The Africa's Talking backend arrives in Phase 5.
+# (see prod.py). Africa's Talking: apps.notifications.sms.AfricasTalkingSmsBackend.
 SMS_BACKEND = env("SMS_BACKEND", default="apps.notifications.sms.DisabledSmsBackend").strip()
+# Africa's Talking (B-3, D-065). The key is never in the repository: the owner
+# sets it in their own environment. Username "sandbox" for the sandbox.
+AFRICASTALKING_USERNAME = env("AFRICASTALKING_USERNAME", default="")
+AFRICASTALKING_API_KEY = env("AFRICASTALKING_API_KEY", default="")
+AFRICASTALKING_SANDBOX = env.bool("AFRICASTALKING_SANDBOX", default=True)
+AFRICASTALKING_SENDER_ID = env("AFRICASTALKING_SENDER_ID", default="")
+AFRICASTALKING_TIMEOUT_SECONDS = env.float("AFRICASTALKING_TIMEOUT_SECONDS", default=10.0)
+# Most SMS sent per calendar day (Africa/Nairobi), all messages together
+# (KI-012, B-9). Owner to confirm the production value.
+SMS_DAILY_BUDGET = env.int("SMS_DAILY_BUDGET", default=500)
+
+# --- Sign-in code requests (B-8 to B-10) ------------------------------------------
+
+# Cloudflare Turnstile. Defaults are Cloudflare's published test keys (always
+# pass); production refuses them (prod.py).
+TURNSTILE_SITE_KEY = env("TURNSTILE_SITE_KEY", default="1x00000000000000000000AA")
+TURNSTILE_SECRET_KEY = env("TURNSTILE_SECRET_KEY", default="1x0000000000000000000000000000000AA")
+TURNSTILE_TIMEOUT_SECONDS = env.float("TURNSTILE_TIMEOUT_SECONDS", default=5.0)
+# Atomic limits on POST /_allauth/browser/v1/auth/code/request, checked before
+# allauth's own (cache-based) limits: per client IP, and per phone number.
+LOGIN_CODE_RATE_LIMITS = {
+    "ip": env("DJANGO_LOGIN_CODE_LIMIT_IP", default="30/min"),
+    "phone_short": env("DJANGO_LOGIN_CODE_LIMIT_PHONE", default="3/600s"),
+    "phone_day": env("DJANGO_LOGIN_CODE_LIMIT_PHONE_DAY", default="10/day"),
+}
+# Customer accounts created by a code request but never confirmed are deleted
+# after this many hours (purge_unverified_accounts).
+UNVERIFIED_ACCOUNT_MAX_AGE_HOURS = 24
 
 # --- Outbound HTTP (SSRF protection: only these hosts may be called) -----------
 
-OUTBOUND_HTTP_ALLOWED_HOSTS: list[str] = env.list("OUTBOUND_HTTP_ALLOWED_HOSTS", default=[])
+# The providers SokoFresh calls are always allowed; OUTBOUND_HTTP_ALLOWED_HOSTS
+# adds more (e.g. for a test).
+OUTBOUND_HTTP_ALLOWED_HOSTS: list[str] = [
+    "challenges.cloudflare.com",  # Turnstile siteverify
+    "api.africastalking.com",  # SMS, live
+    "api.sandbox.africastalking.com",  # SMS, sandbox
+    *env.list("OUTBOUND_HTTP_ALLOWED_HOSTS", default=[]),
+]
 OUTBOUND_HTTP_TIMEOUT_SECONDS = env.float("OUTBOUND_HTTP_TIMEOUT_SECONDS", default=10.0)
 
 # --- Security headers --------------------------------------------------------------

@@ -43,7 +43,11 @@ class Hit:
 
 
 def parse_rate(rate: str) -> tuple[int, int]:
-    """'30/min' -> (30, 60); same format as DRF ('s', 'm', 'h', 'd' prefixes)."""
+    """'30/min' -> (30, 60) (DRF format: 's', 'm', 'h', 'd' prefixes), plus
+    '3/600s' -> (3, 600) for windows of any number of seconds."""
+    number, _, period = rate.partition("/")
+    if period[:-1].isdigit() and period.endswith("s"):
+        return int(number), int(period[:-1])
     return SimpleRateThrottle.parse_rate(None, rate)
 
 

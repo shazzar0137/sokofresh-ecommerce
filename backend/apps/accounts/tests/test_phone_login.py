@@ -7,6 +7,7 @@ sending is captured in memory instead of reaching Africa's Talking.
 import re
 
 import pytest
+from django.test import Client
 
 from apps.accounts.tests.factories import UserFactory
 from apps.notifications import sms
@@ -93,14 +94,52 @@ def test_invalid_phone_is_rejected_without_sending_sms(client):
     assert sms.outbox == []
 
 
-def test_unknown_number_gets_no_sms_and_no_account_is_revealed(client):
-    response = client.post(
+def test_unknown_number_gets_a_code_and_the_same_answer(client):
+    """Phase 5 (S-1): a new number is treated exactly like an existing one."""
+    from apps.accounts.models import User
+
+    UserFactory(phone="+254712345678")
+    known = client.post(
+        f"{BASE}/auth/code/request", {"phone": "+254712345678"}, content_type="application/json"
+    )
+    unknown = Client().post(
         f"{BASE}/auth/code/request", {"phone": "+254799000001"}, content_type="application/json"
     )
-    # Same pending response as for a real account (enumeration prevention),
-    # and no SMS is paid for. Creating accounts at checkout is Phase 5.
-    assert response.status_code == 401
-    assert sms.outbox == []
+    assert known.status_code == unknown.status_code == 401
+    assert known.json() == unknown.json()
+    assert [m.to for m in sms.outbox] == ["+254712345678", "+254799000001"]
+    pending = User.objects.get(phone="+254799000001")
+    assert pending.pending_first_sign_in is True
+    assert pending.phone_verified is False
+    assert not pending.is_staff and not pending.has_usable_password()
+
+
+def test_first_sign_in_completes_the_new_account(client):
+    from apps.accounts.models import User
+
+    _request_code(client, "+254799000001")
+    response = _confirm(client, last_code())
+    assert response.status_code == 200
+    assert response.json()["meta"]["is_authenticated"] is True
+    user = User.objects.get(phone="+254799000001")
+    assert user.pending_first_sign_in is False
+    assert user.phone_verified is True
+
+
+def test_repeated_requests_for_a_new_number_create_one_account(client):
+    from apps.accounts.models import User
+
+    for _ in range(2):
+        _request_code(client, "+254799000001")
+    assert User.objects.filter(phone="+254799000001").count() == 1
+
+
+def test_invalid_number_creates_no_account(client):
+    from apps.accounts.models import User
+
+    response = _request_code(client, "+254201234567")
+    assert response.status_code == 400
+    assert User.objects.count() == 0
 
 
 def test_code_requests_for_one_number_are_rate_limited(client):
@@ -111,9 +150,9 @@ def test_code_requests_for_one_number_are_rate_limited(client):
         ).status_code
         for _ in range(5)
     ]
-    # allauth answers 400 with a stable error code once the limit is reached.
+    # Phase 5: the atomic per-number limit answers 429 once it is reached.
     assert statuses[:3] == [401, 401, 401]
-    assert statuses[3:] == [400, 400]
+    assert statuses[3:] == [429, 429]
     assert len(sms.outbox) == 3
 
 
@@ -126,7 +165,8 @@ def test_rate_limit_error_code_is_stable(client):
     response = client.post(
         f"{BASE}/auth/code/request", {"phone": "+254712345678"}, content_type="application/json"
     )
-    assert response.json()["errors"][0]["code"] == "too_many_login_attempts"
+    assert response.json()["errors"][0]["code"] == "too_many_requests"
+    assert 0 < int(response["Retry-After"]) <= 600
 
 
 def test_sign_out(client):
@@ -202,14 +242,17 @@ def test_staff_can_still_sign_in_to_admin_with_password(client):
     assert client.get(admin).status_code == 200
 
 
+@pytest.mark.parametrize(
+    "route", ["auth/signup", "auth/phone/verify", "auth/phone/verify/resend", "auth/code/resend"]
+)
 @pytest.mark.parametrize("phone", ["+254799111222", "+254712345678"])
-def test_sign_up_is_closed_and_reveals_nothing(client, phone):
-    """SEC-2 / QA-1: new and existing numbers get the same answer; no 500, no user."""
+def test_allauth_sign_up_routes_are_disabled(client, phone, route):
+    """SEC-2 / QA-1 and Phase 5 S-1: accounts are created only by a code request."""
     from apps.accounts.models import User
 
     UserFactory(phone="+254712345678")
-    response = client.post(f"{BASE}/auth/signup", {"phone": phone}, content_type="application/json")
-    assert response.status_code == 403
+    response = client.post(f"{BASE}/{route}", {"phone": phone}, content_type="application/json")
+    assert response.status_code == 404
     assert User.objects.count() == 1
     assert sms.outbox == []
 
@@ -252,14 +295,18 @@ def test_session_key_changes_at_sign_in(client):
     assert client.session.session_key != before
 
 
-def test_sms_provider_failure_gives_the_same_answer_as_unknown_number(client, settings):
-    """SEC-5: a send failure must not reveal that the number has an account."""
+def test_sms_provider_failure_gives_the_same_answer_for_any_number(client, settings):
+    """SEC-5: a send failure must not reveal that the number has an account.
+
+    Phase 5: every valid number gets a code, so a failure is 503 for all.
+    """
     settings.SMS_BACKEND = "apps.notifications.sms.DisabledSmsBackend"
     UserFactory(phone="+254712345678")
     known = _request_code(client)
-    unknown = _request_code(client, "+254799000001")
-    assert known.status_code == unknown.status_code == 401
+    unknown = _request_code(Client(), "+254799000001")
+    assert known.status_code == unknown.status_code == 503
     assert known.json() == unknown.json()
+    assert known.json()["errors"][0]["code"] == "sms_unavailable"
 
 
 def test_phone_change_endpoint_is_not_available(client):

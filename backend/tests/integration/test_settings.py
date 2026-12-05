@@ -36,11 +36,18 @@ PROD_ENV = {
     "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA": "true",
     "DJANGO_STOREFRONT_SERVER_KEY": "s" * 10 + "storefront-server-key-not-real" + "t" * 10,
     "DJANGO_MEDIA_URL": "https://media.sokofresh.example/",
+    # Not real keys: shaped like production ones (not Cloudflare's test keys).
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAAnot-a-real-site-key",
+    "TURNSTILE_SECRET_KEY": "0x4AAAAAAAnot-a-real-secret-key-for-tests",
 }
 
 
 def run_manage(*args: str, env_overrides: dict[str, str]) -> subprocess.CompletedProcess:
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "SMS_"))}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("DJANGO_", "SMS_", "TURNSTILE_", "AFRICASTALKING_"))
+    }
     env.update(env_overrides)
     return subprocess.run(  # noqa: S603 - fixed arguments, test only
         [sys.executable, "manage.py", *args],
@@ -108,6 +115,43 @@ def test_production_settings_pass_the_deploy_checklist():
             "Development SMS backends cannot be used in production",
         ),
         ({"SMS_BACKEND": "apps.nowhere.Backend"}, "SMS_BACKEND cannot be imported"),
+        # Phase 5: no paid SMS without real Turnstile keys, a budget and live AT.
+        ({"TURNSTILE_SITE_KEY": "1x00000000000000000000AA"}, "TURNSTILE_SITE_KEY must be"),
+        ({"TURNSTILE_SITE_KEY": ""}, "TURNSTILE_SITE_KEY must be"),
+        (
+            {"TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA"},
+            "TURNSTILE_SECRET_KEY must be",
+        ),
+        ({"TURNSTILE_SECRET_KEY": ""}, "TURNSTILE_SECRET_KEY must be"),
+        ({"SMS_DAILY_BUDGET": "0"}, "SMS_DAILY_BUDGET must be 1 or more"),
+        (
+            {
+                "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA",
+                "DJANGO_ALLOW_TURNSTILE_TEST_KEYS": "false",
+            },
+            "TURNSTILE_SECRET_KEY must be",
+        ),
+        (
+            {"SMS_BACKEND": "apps.notifications.sms.AfricasTalkingSmsBackend"},
+            "AFRICASTALKING_USERNAME and AFRICASTALKING_API_KEY are required",
+        ),
+        (
+            {
+                "SMS_BACKEND": "apps.notifications.sms.AfricasTalkingSmsBackend",
+                "AFRICASTALKING_USERNAME": "sandbox",
+                "AFRICASTALKING_API_KEY": "not-a-real-key",
+                "AFRICASTALKING_SANDBOX": "false",
+            },
+            "Production cannot use the Africa's Talking sandbox",
+        ),
+        (
+            {
+                "SMS_BACKEND": "apps.notifications.sms.AfricasTalkingSmsBackend",
+                "AFRICASTALKING_USERNAME": "sokofresh",
+                "AFRICASTALKING_API_KEY": "not-a-real-key",
+            },
+            "Production cannot use the Africa's Talking sandbox",
+        ),
         (
             {"SMS_BACKEND": " apps.notifications.sms.ConsoleSmsBackend"},
             "Development SMS backends cannot be used in production",
@@ -267,7 +311,11 @@ def test_production_cookies_and_https():
         "s.SECURE_PROXY_SSL_HEADER == ('HTTP_X_FORWARDED_PROTO', 'https'), "
         "s.REST_FRAMEWORK['NUM_PROXIES'] == s.ALLAUTH_TRUSTED_PROXY_COUNT == 1)"
     )
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("DJANGO_", "SMS_"))}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("DJANGO_", "SMS_", "TURNSTILE_", "AFRICASTALKING_"))
+    }
     env.update(PROD_ENV)
     result = subprocess.run(  # noqa: S603
         [sys.executable, "-c", script],
@@ -310,3 +358,18 @@ def test_dev_and_test_settings_read_env_file_before_defaults():
         assert source.index("from . import _env") < source.index("os.environ.setdefault")
     base = (BACKEND_DIR / "config" / "settings" / "base.py").read_text()
     assert "read_env" not in base  # production never reads a .env file
+
+
+def test_production_allows_turnstile_test_keys_only_with_the_ci_flag():
+    """The real-stack CI job has no Cloudflare account (see real-stack-ci.yml)."""
+    test_keys = {
+        "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+        "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA",
+    }
+    result = run_manage(
+        "check",
+        env_overrides={**PROD_ENV, **test_keys, "DJANGO_ALLOW_TURNSTILE_TEST_KEYS": "true"},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    result = run_manage("check", env_overrides={**PROD_ENV, **test_keys})
+    assert "TURNSTILE_SITE_KEY must be" in result.stderr

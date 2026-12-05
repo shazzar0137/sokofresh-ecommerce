@@ -26,6 +26,24 @@ def _clear_sms_outbox():
 
 
 @pytest.fixture(autouse=True)
+def _turnstile_passes(request, monkeypatch):
+    """Turnstile is a Cloudflare network call: tests pass it by default.
+
+    Tests of the Turnstile check itself use ``@pytest.mark.real_turnstile`` and
+    stub Cloudflare with respx; no test reaches the real service.
+    """
+    if request.node.get_closest_marker("real_turnstile"):
+        # A made-up secret that is not one of Cloudflare's test keys, so the
+        # code really calls siteverify (stubbed with respx by the test).
+        settings = request.getfixturevalue("settings")
+        settings.TURNSTILE_SECRET_KEY = "0x-fake-secret-not-real"  # noqa: S105
+        return
+    from apps.accounts import turnstile
+
+    monkeypatch.setattr(turnstile, "verify", lambda token, remote_ip=None: True)
+
+
+@pytest.fixture(autouse=True)
 def _clear_cache(request):
     """Rate-limit counters live in the (database) cache; reset them between tests.
 

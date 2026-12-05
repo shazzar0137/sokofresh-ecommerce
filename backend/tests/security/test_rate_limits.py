@@ -74,7 +74,9 @@ def test_flooding_does_not_reset_the_per_phone_code_limit(client):
         client.post(CODE_REQUEST, body, content_type="application/json")
     cache.set_many({f"throttle_anon_spoof_{i}": [1] for i in range(1000)}, 60)
     response = client.post(CODE_REQUEST, body, content_type="application/json")
-    assert response.json()["errors"][0]["code"] == "too_many_login_attempts"
+    # Phase 5: the atomic per-number limit (PostgreSQL) answers before allauth's.
+    assert response.status_code == 429
+    assert response.json()["errors"][0]["code"] == "too_many_requests"
     assert len(sms.outbox) == 3
 
 
@@ -100,4 +102,13 @@ def test_configured_limits():
     )
     assert settings.ACCOUNT_LOGIN_BY_CODE_MAX_ATTEMPTS == 3
     assert settings.SESSION_COOKIE_AGE == 14 * 24 * 3600
-    assert settings.ACCOUNT_SIGNUP_OPEN is False
+    # Phase 5: accounts are created by the code request (S-1); allauth's own
+    # sign-up stays closed in the adapter and its endpoint is disabled.
+    assert settings.ACCOUNT_SIGNUP_OPEN is True
+    assert settings.LOGIN_CODE_RATE_LIMITS == {
+        "ip": "30/min",
+        "phone_short": "3/600s",
+        "phone_day": "10/day",
+    }
+    assert settings.SMS_DAILY_BUDGET == 500
+    assert settings.UNVERIFIED_ACCOUNT_MAX_AGE_HOURS == 24

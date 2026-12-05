@@ -39,6 +39,9 @@ DJANGO_SETTINGS_MODULE = "config.settings.test"
 testpaths = ["apps", "tests"]
 python_files = ["test_*.py"]
 addopts = ["--strict-markers", "-ra", "--import-mode=importlib"]
+markers = [
+    "real_turnstile: run the real Turnstile check (Cloudflare stubbed with respx)",
+]
 filterwarnings = ["error::RuntimeWarning"]
 
 [tool.ruff]

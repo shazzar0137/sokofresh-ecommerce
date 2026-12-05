@@ -1,0 +1,264 @@
+"""The wrapped code-request endpoint (Phase 5: B-2, B-8 to B-10, proposal S-1).
+
+Order of checks: per-IP limit, Turnstile, per-number limits, SMS budget,
+account creation, then allauth. Cloudflare is stubbed with respx; SMS goes to
+the in-memory outbox. No real network call is made.
+"""
+
+import logging
+import threading
+from datetime import timedelta
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+import respx
+from django.core.management import call_command
+from django.db import connection
+from django.test import Client
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.accounts.tests.factories import UserFactory
+from apps.notifications import sms
+
+pytestmark = pytest.mark.django_db
+
+URL = "/_allauth/browser/v1/auth/code/request"
+SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+NEW = "+254799000001"
+
+
+def request_code(client=None, phone=NEW, token="tok", **headers):  # noqa: S107 - a placeholder Turnstile token
+    client = client or Client()
+    if token is not None:
+        headers["X-Turnstile-Token"] = token
+    return client.post(URL, {"phone": phone}, content_type="application/json", headers=headers)
+
+
+def code_of(response):
+    return response.json()["errors"][0]["code"]
+
+
+# --- Turnstile ----------------------------------------------------------------------
+
+
+@pytest.mark.real_turnstile
+@respx.mock
+def test_valid_turnstile_token_is_checked_with_cloudflare(settings):
+    settings.TURNSTILE_SECRET_KEY = "0x-fake-secret-not-real"  # noqa: S105
+    route = respx.post(SITEVERIFY).mock(return_value=httpx.Response(200, json={"success": True}))
+    response = request_code(token="good-token")
+    assert response.status_code == 401  # allauth's pending code flow
+    sent = parse_qs(route.calls.last.request.content.decode())
+    assert sent["secret"] == ["0x-fake-secret-not-real"]
+    assert sent["response"] == ["good-token"]
+    assert sent["remoteip"] == ["127.0.0.1"]
+    assert len(sms.outbox) == 1
+
+
+@pytest.mark.real_turnstile
+@pytest.mark.parametrize(
+    "cloudflare",
+    [
+        httpx.Response(200, json={"success": False, "error-codes": ["invalid-input-response"]}),
+        httpx.Response(200, json={"success": False, "error-codes": ["timeout-or-duplicate"]}),
+        httpx.Response(200, json={"success": "true"}),  # not the boolean true
+        httpx.Response(200, text="not json"),
+        httpx.Response(500, json={"success": True}),
+        httpx.ReadTimeout("slow"),
+        httpx.ConnectError("down"),
+    ],
+)
+@respx.mock
+def test_turnstile_failure_refuses_and_creates_nothing(cloudflare, caplog):
+    route = respx.post(SITEVERIFY)
+    if isinstance(cloudflare, Exception):
+        route.mock(side_effect=cloudflare)
+    else:
+        route.mock(return_value=cloudflare)
+    with caplog.at_level(logging.DEBUG):
+        response = request_code(token="bad-token")
+    assert response.status_code == 400
+    assert code_of(response) == "turnstile_failed"
+    assert not User.objects.exists()
+    assert sms.outbox == []
+    assert NEW not in caplog.text and "bad-token" not in caplog.text
+
+
+@pytest.mark.real_turnstile
+@pytest.mark.parametrize("token", [None, "", "x" * 2049])
+@respx.mock(assert_all_called=False)
+def test_missing_or_oversized_token_is_refused_without_calling_cloudflare(token, respx_mock):
+    route = respx_mock.post(SITEVERIFY)
+    response = request_code(token=token)
+    assert response.status_code == 400
+    assert code_of(response) == "turnstile_failed"
+    assert not route.called
+
+
+@pytest.mark.real_turnstile
+@respx.mock
+def test_failed_turnstile_does_not_use_up_the_number_limit():
+    route = respx.post(SITEVERIFY).mock(return_value=httpx.Response(200, json={"success": False}))
+    for _ in range(5):
+        assert request_code(token="bad").status_code == 400
+    route.mock(return_value=httpx.Response(200, json={"success": True}))
+    assert request_code(token="good").status_code == 401
+
+
+# --- Limits -------------------------------------------------------------------------
+
+
+def test_per_number_limit_is_exact():
+    statuses = [request_code().status_code for _ in range(4)]
+    assert statuses == [401, 401, 401, 429]
+    assert len(sms.outbox) == 3
+
+
+def test_per_number_limit_applies_to_local_and_international_formats(settings):
+    """The limit is keyed on the normalised number, so formats can't bypass it."""
+    for _ in range(3):
+        request_code(phone=NEW)
+    # Local format is rejected by allauth (400), but it is counted first.
+    assert request_code(phone="0799000001").status_code == 429
+
+
+def test_daily_number_limit(settings):
+    settings.LOGIN_CODE_RATE_LIMITS = {**settings.LOGIN_CODE_RATE_LIMITS, "phone_short": "100/min"}
+    statuses = [request_code().status_code for _ in range(11)]
+    assert statuses.count(429) == 1 and statuses[-1] == 429
+
+
+def test_per_ip_limit(settings):
+    settings.LOGIN_CODE_RATE_LIMITS = {**settings.LOGIN_CODE_RATE_LIMITS, "ip": "4/min"}
+    statuses = [request_code(phone=f"+2547990000{i:02d}").status_code for i in range(5)]
+    assert statuses == [401, 401, 401, 401, 429]
+    response = request_code(phone="+254799000099")
+    assert code_of(response) == "too_many_requests"
+    assert 0 < int(response["Retry-After"]) <= 60
+
+
+def test_spoofed_forwarded_for_does_not_bypass_the_ip_limit(settings):
+    settings.LOGIN_CODE_RATE_LIMITS = {**settings.LOGIN_CODE_RATE_LIMITS, "ip": "2/min"}
+    statuses = [
+        request_code(phone=f"+2547990000{i:02d}", **{"X-Forwarded-For": f"9.9.9.{i}"}).status_code
+        for i in range(3)
+    ]
+    assert statuses == [401, 401, 429]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_parallel_requests_never_exceed_the_number_limit():
+    results = []
+    barrier = threading.Barrier(10)
+
+    def worker():
+        try:
+            barrier.wait()
+            results.append(request_code().status_code)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker) for _ in range(10)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(results).count(429) == 7
+    assert len(sms.outbox) == 3
+    assert User.objects.filter(phone=NEW).count() == 1
+
+
+# --- Budget -------------------------------------------------------------------------
+
+
+def test_exhausted_budget_answers_503_before_creating_an_account(settings):
+    settings.SMS_DAILY_BUDGET = 1
+    assert request_code(phone="+254799000002").status_code == 401
+    response = request_code()
+    assert response.status_code == 503
+    assert code_of(response) == "sms_unavailable"
+    assert not User.objects.filter(phone=NEW).exists()
+    assert len(sms.outbox) == 1
+
+
+# --- Accounts, CSRF, privacy --------------------------------------------------------
+
+
+def test_staff_number_gets_the_customer_answer_and_no_sms():
+    UserFactory(phone=NEW, is_staff=True)
+    customer = request_code(phone="+254799000002")
+    staff = request_code()
+    assert staff.status_code == customer.status_code == 401
+    assert staff.json() == customer.json()
+    assert [m.to for m in sms.outbox] == ["+254799000002"]
+    assert User.objects.get(phone=NEW).pending_first_sign_in is False
+
+
+def test_csrf_is_enforced():
+    client = Client(enforce_csrf_checks=True)
+    response = request_code(client)
+    assert response.status_code == 403
+    assert not User.objects.exists()
+    assert sms.outbox == []
+
+
+def test_only_post_is_allowed():
+    assert Client().get(URL).status_code == 405
+
+
+@pytest.mark.parametrize("body", [b"not json", b"[]", b'{"phone": 712345678}', b"{}"])
+def test_malformed_bodies_create_nothing(body):
+    response = Client().post(
+        URL, body, content_type="application/json", headers={"X-Turnstile-Token": "t"}
+    )
+    assert response.status_code == 400
+    assert not User.objects.exists()
+    assert sms.outbox == []
+
+
+def test_logs_never_hold_the_code_or_the_full_number(caplog):
+    with caplog.at_level(logging.DEBUG):
+        request_code()
+    code = sms.outbox[-1].body.split()[4].rstrip(".")
+    assert code.isdigit()
+    assert code not in caplog.text
+    assert NEW not in caplog.text
+
+
+# --- Purge of never-confirmed accounts ----------------------------------------------
+
+
+def test_purge_deletes_only_old_pending_customer_accounts(settings):
+    old = timezone.now() - timedelta(hours=25)
+    stale = UserFactory(phone="+254799000011", pending_first_sign_in=True, date_joined=old)
+    fresh = UserFactory(phone="+254799000012", pending_first_sign_in=True)
+    confirmed = UserFactory(phone="+254799000013", date_joined=old)
+    staff = UserFactory(
+        phone="+254799000014", pending_first_sign_in=True, date_joined=old, is_staff=True
+    )
+    call_command("purge_unverified_accounts")
+    remaining = set(User.objects.values_list("pk", flat=True))
+    assert stale.pk not in remaining
+    assert {fresh.pk, confirmed.pk, staff.pk} <= remaining
+
+
+@pytest.mark.real_turnstile
+@pytest.mark.parametrize(
+    ("secret", "passes"),
+    [
+        ("1x0000000000000000000000000000000AA", True),
+        ("2x0000000000000000000000000000000AA", False),
+        ("3x0000000000000000000000000000000AA", False),
+    ],
+)
+@respx.mock(assert_all_called=False)
+def test_cloudflare_test_keys_are_answered_without_a_network_call(
+    settings, respx_mock, secret, passes
+):
+    settings.TURNSTILE_SECRET_KEY = secret
+    route = respx_mock.post(SITEVERIFY)
+    response = request_code(token="XXXX.DUMMY.TOKEN.XXXX")
+    assert (response.status_code == 401) is passes
+    assert not route.called
