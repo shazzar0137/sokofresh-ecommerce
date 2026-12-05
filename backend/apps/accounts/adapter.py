@@ -8,14 +8,14 @@ through the task queue) because they expire within minutes (ADR-0011 item 8).
 import logging
 
 from allauth.account.adapter import DefaultAccountAdapter
+from allauth.core import context
 from django import forms
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.http import HttpRequest, HttpResponse, JsonResponse
 
 from apps.core.phone import InvalidPhoneNumber, mask_phone, normalize_kenyan_mobile
-from apps.notifications.services import send_sms
+from apps.notifications.services import SmsError, send_sms
 
 logger = logging.getLogger("apps.accounts.adapter")
 
@@ -24,11 +24,18 @@ LOGIN_CODE_MESSAGE = (
 )
 
 
+def _mark_sms_failed() -> None:
+    """Tell the code-request view (apps/accounts/views.py) that no SMS went out."""
+    if context.request is not None:
+        context.request._sokofresh_sms_failed = True
+
+
 class AccountAdapter(DefaultAccountAdapter):
     def is_open_for_signup(self, request: HttpRequest) -> bool:
-        # Account creation (at checkout) is built in Phase 5 (ADR-0011 item 5).
-        # Until then sign-up is closed, so every number gets the same answer.
-        return settings.ACCOUNT_SIGNUP_OPEN
+        # Accounts are created by the code-request view (apps/accounts/views.py,
+        # S-1), never by allauth's sign-up endpoint, which is disabled
+        # (config/urls.py). Keep allauth's own sign-up closed as a second guard.
+        return False
 
     def pre_login(
         self, request: HttpRequest, user: AbstractBaseUser, **kwargs
@@ -106,7 +113,11 @@ class AccountAdapter(DefaultAccountAdapter):
         minutes = max(1, app_settings.LOGIN_BY_CODE_TIMEOUT // 60)
         try:
             send_sms(phone, LOGIN_CODE_MESSAGE.format(code=code, minutes=minutes))
+        except SmsError:
+            # Logged by send_sms (no code, masked number). The code-request view
+            # answers 503 "sms_unavailable"; every valid customer number gets a
+            # code (S-1), so the failure reveals nothing about accounts.
+            _mark_sms_failed()
         except Exception:  # noqa: BLE001
-            # A provider failure must not change the HTTP response (that would
-            # reveal which numbers have accounts). The error is logged for staff.
             logger.exception("Could not send sign-in code to %s", mask_phone(phone))
+            _mark_sms_failed()

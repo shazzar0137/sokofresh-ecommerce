@@ -1,6 +1,8 @@
 # 00 Handover
 
-_Last updated: 2026-12-05 (Phase 4 complete and merged: PR #6 and PR #5 on `main` at `583a62f`, CI green. Phase 5 approved to start; plan written; implementation not started)_
+_Last updated: 2026-12-05 (Phase 5 backend done on `feature/phase-5-backend`, PR open, not merged; frontend Phase 5 not verified here)_
+
+> **Phase 5 backend: quality gate passed for development, decisions open** (`backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`, review `PHASE_5_BACKEND_REVIEW.md`). Basket API, sign-in code request with Turnstile + atomic limits + daily SMS budget, Africa's Talking backend (not switched on), housekeeping, FB-1…FB-5; contract v0.3.1. 3 independent reviews + re-review: 1 High fixed (hourly purge reset the SMS budget). **Architect/owner to decide:** S-0, S-1 (D-067), guest basket lifetime, production SMS budget, KI-029/030/031. **Owner:** sandbox SMS check on your own computer; merge only after the Architect's verification. **Frontend:** contract v0.3.1, `X-Turnstile-Token`, provisional basket error wording in `src/api/errors.ts`. P5-MFA and P5-DEL not built (not confirmed).
 
 > **Phase 5 (Accounts & basket): plan ready, implementation not started** (`docs/PHASE_5_PLAN.md`). The owner runs separate Backend and Frontend sessions, which follow the plan's itineraries (B-1…B-13, F-1…F-11). The Architect verifies both at the end (§9) and writes `docs/reviews/PHASE_5_INTEGRATION_REVIEW.md`. Decided 2026-12-05: D-064 (combine baskets on sign-in), D-065 (simulated SMS in tests; owner's own sandbox check). **Open for the owner:** confirm P5-MFA (staff MFA) and P5-DEL (account deletion request) for Phase 5.
 
@@ -74,7 +76,7 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 
 ## Next action
 
-1. Backend and Frontend sessions: start Phase 5 from `docs/PHASE_5_PLAN.md` (backend publishes the contract first, B-1). Owner: confirm P5-MFA and P5-DEL; add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016). D-056 confirmation still open.
+1. **Phase 5 backend is on PR #8 (not merged).** Architect: verify per plan §9 and decide S-0/S-1 (D-067) with the owner; owner: decide guest basket lifetime, production SMS budget, KI-029/030/031, P5-MFA and P5-DEL; optional sandbox SMS check (`backend/documentation/integrations/AFRICAS_TALKING.md`). **Frontend session:** integration guide = `shared/documentation/CONTRACTS.md` Phase 5 section (request/response examples, error bodies) + `shared/contracts/openapi.yaml` v0.3.1. Owner: add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016). D-056 confirmation still open.
 2. Owner: decide KI-013 (recommended WhiteNoise) and KI-023 (Cloudflare R2) before Phase 8; KI-014 and KI-027 (edge per-visitor limit, private backend hop) in Phase 8. Production needs `DJANGO_STOREFRONT_SERVER_KEY` / `STOREFRONT_SERVER_KEY` and an https `DJANGO_MEDIA_URL`.
-3. Backend session: answer FB-1 to FB-5 in CONTRACTS.md (price minimums in the contract, store-level demo flag, seed announcement duplicate, suggestion ranking, kit-name language).
-4. Phase 5 (after go-ahead): basket API and frontend basket (`BASKET_AVAILABLE` switch, `AddToBasketButton` already carries `slug`/`kind`; plan first-load JS against the 170 KB budget, KI-018). Backend: accounts and basket; move remaining throttles to the atomic counter (KI-024); staff MFA (KI-007).
+3. Done on PR #8: FB-1 to FB-5 answered in CONTRACTS.md.
+4. Phase 5 frontend: basket (`BASKET_AVAILABLE` switch, `AddToBasketButton` already carries `slug`/`kind`; plan first-load JS against the 170 KB budget, KI-018). Backend: accounts and basket; move remaining throttles to the atomic counter (KI-024); staff MFA (KI-007).

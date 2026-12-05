@@ -4,6 +4,110 @@
  */
 
 export interface paths {
+    "/api/v1/basket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The visitor's basket
+         * @description Guest (session cookie) or signed-in customer. Never creates a basket: a visitor without one gets an empty basket. Prices, stock, delivery fee and free-delivery progress are today's.
+         */
+        get: operations["basket_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/basket/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a product or meal kit
+         * @description Adds to the existing line for the same item. Creates the basket (and, for a guest, the session) on first use. Refused when the item is not on sale, when stock (counting every line, kits included) is short, above 99 of one item, or at 50 different items.
+         */
+        post: operations["basket_lines_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/basket/lines/{line_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a line
+         * @description Session-aware, CSRF on every write, never cached.
+         */
+        delete: operations["basket_lines_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a line's quantity
+         * @description Lowering is always allowed (also for items no longer on sale); raising is checked against today's stock.
+         */
+        patch: operations["basket_lines_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/basket/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept today's prices
+         * @description Clears the `price_changed` warnings after the customer has seen them.
+         */
+        post: operations["basket_review_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/basket/zone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose or clear the delivery area
+         * @description The backend then adds the delivery fee and free-delivery progress to every basket response. Only active zones (GET /delivery-zones) are accepted.
+         */
+        put: operations["basket_zone_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories": {
         parameters: {
             query?: never;
@@ -168,6 +272,114 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AddLineRequest: {
+            /** @description Product slug (or `meal_kit`). */
+            product?: string;
+            /** @description Meal-kit slug (or `product`). */
+            meal_kit?: string;
+            /**
+             * @description How many to add to the basket (added to any quantity already there).
+             * @default 1
+             */
+            quantity: number;
+        };
+        Basket: {
+            lines: components["schemas"]["BasketLine"][];
+            /** @description Sum of all line quantities (header badge). */
+            item_count: number;
+            subtotal_kes: number;
+            kit_savings_kes: number;
+            zone: components["schemas"]["BasketZone"] | null;
+            /** @description Null until an available delivery area is chosen. */
+            delivery: components["schemas"]["BasketDelivery"] | null;
+            /** @description Subtotal + delivery fee; null without a delivery area. An estimate: checkout (Phase 6) confirms prices and stock again. */
+            total_kes: number | null;
+            warnings: components["schemas"]["BasketWarning"][];
+            /** Format: date-time */
+            updated_at: string | null;
+        };
+        BasketDelivery: {
+            /** @description 0 when free delivery applies. */
+            fee_kes: number;
+            standard_fee_kes: number;
+            /** @description Null: no free delivery in this area. */
+            free_delivery_threshold_kes: number | null;
+            /** @description "Add KES X more for free delivery"; 0 = reached. */
+            amount_to_free_delivery_kes: number | null;
+            is_free: boolean;
+        };
+        BasketKit: {
+            slug: string;
+            name_en: string;
+            name_sw: string | null;
+            image: components["schemas"]["Image"] | null;
+            tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
+            items: components["schemas"]["BasketKitItem"][];
+            is_demo: boolean;
+        };
+        BasketKitItem: {
+            product: components["schemas"]["BasketProduct"];
+            /** @description Units of this product per kit. */
+            quantity: number;
+        };
+        BasketLine: {
+            /**
+             * Format: uuid
+             * @description Line id for PATCH/DELETE /basket/lines/{id}.
+             */
+            id: string;
+            kind: components["schemas"]["BasketLineKindEnum"];
+            /** @description Set when kind = product. */
+            product: components["schemas"]["BasketProduct"] | null;
+            /** @description Set when kind = meal_kit. */
+            meal_kit: components["schemas"]["BasketKit"] | null;
+            quantity: number;
+            /** @description Today's price of one. */
+            unit_price_kes: number;
+            /** @description How many count in the totals: 0 when unavailable, at most what stock allows. */
+            counted_quantity: number;
+            line_total_kes: number;
+            /** @description Meal kits: saving against buying the items separately. */
+            kit_saving_kes: number;
+            is_available: boolean;
+            warnings: components["schemas"]["LineWarning"][];
+        };
+        /**
+         * @description * `product` - product
+         *     * `meal_kit` - meal_kit
+         * @enum {string}
+         */
+        BasketLineKindEnum: "product" | "meal_kit";
+        BasketProduct: {
+            slug: string;
+            name_en: string;
+            name_sw: string | null;
+            unit_label: string;
+            image: components["schemas"]["Image"] | null;
+            tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
+            is_demo: boolean;
+        };
+        BasketWarning: {
+            code: components["schemas"]["BasketWarningCodeEnum"];
+            /** @description `zone_unavailable`: the slug that is no longer offered. */
+            zone: string | null;
+            lines_added: number | null;
+            lines_combined: number | null;
+            quantity_capped: number | null;
+            lines_not_merged: number | null;
+            /** @description `basket_merged`: slugs of the guest items that did not fit (50 lines). */
+            items_not_merged: string[] | null;
+        };
+        /**
+         * @description * `basket_merged` - basket_merged
+         *     * `zone_unavailable` - zone_unavailable
+         * @enum {string}
+         */
+        BasketWarningCodeEnum: "basket_merged" | "zone_unavailable";
+        BasketZone: {
+            slug: string;
+            name: string;
+        };
         Category: {
             /** @description URL slug, e.g. `mboga`; use it as the `category` filter. */
             readonly slug: string;
@@ -221,6 +433,29 @@ export interface components {
             width: number | null;
             height: number | null;
         };
+        LineWarning: {
+            code: components["schemas"]["LineWarningCodeEnum"];
+            /**
+             * @description `unavailable` only: `not_sold` (hidden by the shop) or `out_of_stock`.
+             *
+             *     * `not_sold` - not_sold
+             *     * `out_of_stock` - out_of_stock
+             */
+            reason: (components["schemas"]["ReasonEnum"] | components["schemas"]["NullEnum"]) | null;
+            /** @description `limited_stock` only: how many can be bought now. */
+            available_quantity: number | null;
+            /** @description `price_changed` only: the price last seen. */
+            previous_price_kes: number | null;
+            /** @description `price_changed` only: today's price. */
+            price_kes: number | null;
+        };
+        /**
+         * @description * `unavailable` - unavailable
+         *     * `limited_stock` - limited_stock
+         *     * `price_changed` - price_changed
+         * @enum {string}
+         */
+        LineWarningCodeEnum: "unavailable" | "limited_stock" | "price_changed";
         MealKit: {
             /** @description URL slug for /meal-kits/{slug}. */
             readonly slug: string;
@@ -287,6 +522,10 @@ export interface components {
             previous: string | null;
             results: components["schemas"]["ProductSummary"][];
         };
+        PatchedUpdateLineRequest: {
+            /** @description New quantity (remove the line for 0). */
+            quantity?: number;
+        };
         ProductDetail: {
             /** @description URL slug for /products/{slug}. */
             readonly slug: string;
@@ -334,6 +573,12 @@ export interface components {
             /** @description Sample data from the demo seed command (not real prices or stock). */
             readonly is_demo: boolean;
         };
+        /**
+         * @description * `not_sold` - not_sold
+         *     * `out_of_stock` - out_of_stock
+         * @enum {string}
+         */
+        ReasonEnum: "not_sold" | "out_of_stock";
         SourceDetail: {
             readonly slug: string;
             readonly name: string;
@@ -379,6 +624,8 @@ export interface components {
             readonly free_delivery_threshold_kes: number | null;
             readonly allow_pay_now: boolean;
             readonly allow_pay_on_delivery: boolean;
+            /** @description True while sample records from the demo seed are on sale (products, meal kits or delivery areas). The storefront shows its demo notice when true (FB-2). */
+            readonly has_demo_data: boolean;
         };
         /**
          * @description * `green` - Green
@@ -399,6 +646,10 @@ export interface components {
          * @enum {string}
          */
         TileToneEnum: "green" | "rose" | "lilac" | "lime" | "mango" | "avocado" | "lemon" | "maize" | "rice" | "wheat" | "sky" | "shell" | "lake" | "peach" | "mint";
+        ZoneRequest: {
+            /** @description Delivery-zone slug from GET /delivery-zones, or null to clear. */
+            zone: string | null;
+        };
         /** @description RFC 9457 problem details. Returned for every error response. */
         ProblemDetail: {
             /** @example about:blank */
@@ -414,8 +665,13 @@ export interface components {
              * @example validation_error
              * @enum {string}
              */
-            code: "validation_error" | "malformed_request" | "not_authenticated" | "authentication_failed" | "permission_denied" | "not_found" | "method_not_allowed" | "not_acceptable" | "unsupported_media_type" | "rate_limited" | "csrf_failed" | "bad_request" | "service_unavailable" | "error" | "server_error";
+            code: "validation_error" | "malformed_request" | "not_authenticated" | "authentication_failed" | "permission_denied" | "not_found" | "method_not_allowed" | "not_acceptable" | "unsupported_media_type" | "rate_limited" | "csrf_failed" | "bad_request" | "service_unavailable" | "item_unavailable" | "insufficient_stock" | "quantity_limit" | "basket_full" | "error" | "server_error";
             errors: components["schemas"]["FieldError"][];
+            /**
+             * @description Only on `insufficient_stock` and `quantity_limit` (basket): the most this line can hold now. Absent on other errors.
+             * @example 3
+             */
+            max_quantity?: number;
         };
         FieldError: {
             /**
@@ -437,6 +693,399 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    basket_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Basket"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    basket_lines_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AddLineRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Basket"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The basket or today's stock does not allow the change. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many basket changes; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    basket_lines_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Line `id` (UUID). */
+                line_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Basket"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The line is not in this visitor's basket. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many basket changes; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    basket_lines_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Line `id` (UUID). */
+                line_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedUpdateLineRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Basket"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The line is not in this visitor's basket. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The basket or today's stock does not allow the change. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many basket changes; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    basket_review_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Basket"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many basket changes; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    basket_zone_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZoneRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Basket"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Invalid request body. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many basket changes; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     categories_list: {
         parameters: {
             query?: never;

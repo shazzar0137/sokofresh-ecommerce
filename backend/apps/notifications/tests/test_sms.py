@@ -5,6 +5,9 @@ from django.test import override_settings
 
 from apps.notifications import sms
 
+# send_sms spends the daily budget (a PostgreSQL counter).
+pytestmark = pytest.mark.django_db
+
 
 def test_locmem_backend_records_normalised_number():
     sms.send_sms("0712 345 678", "hello")

@@ -50,4 +50,6 @@ def test_csrf_bootstrap_path_exists_and_sets_the_cookie(client):
     ],
 )
 def test_sign_in_paths_the_frontend_will_use_exist(path):
-    assert resolve(path).func.__module__.startswith("allauth.headless")
+    # code/request is wrapped (Turnstile, limits, budget) and then calls allauth.
+    expected = "apps.accounts.views" if path.endswith("code/request") else "allauth.headless"
+    assert resolve(path).func.__module__.startswith(expected)

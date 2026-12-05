@@ -578,3 +578,20 @@ def test_catalogue_throttle_limits_per_ip(api, monkeypatch):
     response = api.get(f"{API}/products")
     assert response.status_code == 429 and response.json()["code"] == "rate_limited"
     assert response["Cache-Control"] == "no-store"
+
+
+def test_names_starting_with_the_search_come_first(api):
+    """FB-4: "nya" puts Nyanya before Kenya tea, and both before the Nyama category."""
+    meat = CategoryFactory(slug="nyama-samaki", name_en="Meat and fish", name_sw="Nyama")
+    ProductFactory(
+        slug="kenya-tea", name_en="Kenya tea 250g", name_sw="Majani ya chai", sort_order=0
+    )
+    ProductFactory(slug="tilapia", name_en="Tilapia 1kg", name_sw="Samaki", category=meat)
+    ProductFactory(slug="tomatoes", name_en="Tomatoes 1kg", name_sw="Nyanya", sort_order=9)
+    ProductFactory(
+        slug="red-onion", name_en="Red onions", name_sw="Vitunguu vya nyanya", sort_order=5
+    )
+    slugs = [p["slug"] for p in _get(api, "/products", q="nya")[1]["results"]]
+    assert slugs[:2] == ["red-onion", "tomatoes"] or slugs[:2] == ["tomatoes", "red-onion"]
+    assert slugs.index("kenya-tea") > 1
+    assert slugs[-1] == "tilapia"

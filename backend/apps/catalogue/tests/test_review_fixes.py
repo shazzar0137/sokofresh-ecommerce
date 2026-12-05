@@ -366,3 +366,78 @@ def test_replacing_a_product_photo_deletes_the_old_file():
     image.save()
     assert storage.exists(image.image.name)
     assert not storage.exists(old_name)
+
+
+# --- Phase 5 carry-overs: BSEC-2 and BSEC-3 (Phase 4 integration review) -------------
+
+
+def _png_named_jpg():
+    import io
+
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (20, 10), (10, 200, 10)).save(buffer, format="PNG")
+    return SimpleUploadedFile("photo.jpg", buffer.getvalue(), content_type="image/jpeg")
+
+
+def test_stored_extension_follows_the_real_format():
+    """BSEC-3: a PNG uploaded as "photo.jpg" is stored as .png."""
+    from apps.catalogue.models import ProductImage
+    from apps.catalogue.tests.factories import ProductFactory
+
+    image = ProductImage(product=ProductFactory(), image=_png_named_jpg(), alt_text="Kale")
+    image.save()
+    assert image.image.name.endswith(".png")
+
+
+def _jpeg_with_icc(profile: bytes) -> bytes:
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (16, 16), (1, 2, 3)).save(buffer, format="JPEG", icc_profile=profile)
+    return buffer.getvalue()
+
+
+def test_fake_colour_profile_is_dropped():
+    """BSEC-2: bytes posing as a colour profile do not survive re-encoding."""
+    import io
+
+    from PIL import Image
+
+    from apps.catalogue.images import reencode_image
+
+    clean = reencode_image(io.BytesIO(_jpeg_with_icc(b"hidden data, not an ICC profile" * 10)))
+    with Image.open(io.BytesIO(clean.read())) as image:
+        assert "icc_profile" not in image.info
+
+
+def test_real_colour_profile_is_kept():
+    import io
+
+    from PIL import Image, ImageCms
+
+    from apps.catalogue.images import reencode_image
+
+    srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    clean = reencode_image(io.BytesIO(_jpeg_with_icc(srgb)))
+    with Image.open(io.BytesIO(clean.read())) as image:
+        assert image.info.get("icc_profile") == srgb
+
+
+def test_oversized_colour_profile_is_dropped():
+    import io
+
+    from PIL import Image, ImageCms
+
+    from apps.catalogue import images
+
+    srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    assert images._valid_icc_profile(srgb) == srgb
+    assert images._valid_icc_profile(srgb + b"\0" * images.MAX_ICC_PROFILE_BYTES) is None
+    clean = images.reencode_image(io.BytesIO(_jpeg_with_icc(b"x" * 70_000)))
+    with Image.open(io.BytesIO(clean.read())) as image:
+        assert "icc_profile" not in image.info

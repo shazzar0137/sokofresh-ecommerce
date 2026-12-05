@@ -116,9 +116,10 @@ DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = env.bool(
     "DATABASE_TRANSACTION_POOLER", default=False
 )
 
-# Shared cache (rate limits for allauth and DRF need one cache for all
-# processes). Database cache: no Redis needed (ADR-0010). Create the table with
-# `manage.py createcachetable` at deploy time.
+# Shared cache (allauth's own rate limits, e.g. admin login, and the SMS outage
+# flag need one cache for all processes; the API limits use the atomic
+# PostgreSQL counter in apps/core/ratelimit.py). Database cache: no Redis
+# needed (ADR-0010).
 # The table is created by migration core.0001. Django's default limit (300
 # entries) let a burst of throttle keys evict the sign-in rate-limit counters
 # (review findings PERF-1 / DB-2), so the limit is set far above normal use.
@@ -129,7 +130,7 @@ CACHES = {
         # 100,000 rows (~40 MB) keeps the per-write COUNT(*) cheap and the table
         # small on Neon; expired rows are removed by `manage.py purge_expired_cache`
         # (run by host cron, ADR-0011 item 9). Residual risk: a flood from many
-        # IPs can still evict counters; Turnstile (Phase 5) closes it (KI-012).
+        # IPs can still evict counters; Turnstile and the SMS budget (Phase 5) limit it (KI-012).
         "OPTIONS": {"MAX_ENTRIES": 100_000, "CULL_FREQUENCY": 4},
     }
 }
@@ -183,12 +184,19 @@ ACCOUNT_LOGIN_BY_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}
 ACCOUNT_PHONE_VERIFICATION_ENABLED = True
 ACCOUNT_PHONE_VERIFICATION_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}
 ACCOUNT_PHONE_VERIFICATION_TIMEOUT = 5 * 60  # same as login codes (the SMS text says so)
-# Sign-up opens in Phase 5 (account creation at checkout, ADR-0011 item 5).
-ACCOUNT_SIGNUP_OPEN = False
+# Phase 5 proposal S-1 (D-067, awaiting Architect/owner): the first successful
+# sign-in code creates the customer account, through the code-request view
+# (apps/accounts/views.py) after Turnstile and the limits; allauth's own sign-up
+# endpoint stays disabled (config/urls.py). **Off by default** (production
+# unchanged) until the owner approves; development and tests switch it on.
+ACCOUNT_SIGNUP_OPEN = env.bool("DJANGO_ACCOUNT_SIGNUP_OPEN", default=False)
 ACCOUNT_PREVENT_ENUMERATION = True
 # Tighter than allauth's defaults for SMS codes (each code costs money and is a
 # target for SMS-pumping fraud). The per-IP limit stays generous because many
-# Kenyan mobile users share carrier IP addresses. Turnstile is added in Phase 5.
+# Kenyan mobile users share carrier IP addresses. Since Phase 5 the code-request
+# view checks Turnstile and the atomic LOGIN_CODE_RATE_LIMITS first; allauth's
+# request_login_code entry below is a backstop with the same default numbers.
+# Raising LOGIN_CODE_RATE_LIMITS above it has no effect (ARCH-2): change both.
 ACCOUNT_RATE_LIMITS = {
     "request_login_code": "30/m/ip,3/10m/key,10/d/key",
     "login": "30/m/ip",
@@ -221,13 +229,17 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "apps.core.exceptions.problem_details_exception_handler",
     # Must match TRUSTED_PROXY_COUNT (None would make DRF trust any X-Forwarded-For).
     "NUM_PROXIES": TRUSTED_PROXY_COUNT,
+    # Atomic PostgreSQL counters (apps/core/ratelimit.py), not DRF's cache-based
+    # throttles, which undercount parallel requests (KI-024, Phase 5).
     "DEFAULT_THROTTLE_CLASSES": [
-        "rest_framework.throttling.AnonRateThrottle",
-        "rest_framework.throttling.UserRateThrottle",
+        "apps.core.ratelimit.AnonAtomicThrottle",
+        "apps.core.ratelimit.UserAtomicThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "120/min",
-        "user": "240/min",
+        "anon": env("DJANGO_THROTTLE_ANON", default="120/min"),
+        "user": env("DJANGO_THROTTLE_USER", default="240/min"),
+        # Basket changes per signed-in user, or per IP for guests (Phase 5).
+        "basket": env("DJANGO_THROTTLE_BASKET", default="60/min"),
         # Public catalogue reads (Phase 4). Server-rendered storefront pages share
         # the Next.js server's IP address, so this per-IP limit is higher (KI-022).
         "catalogue": env("DJANGO_THROTTLE_CATALOGUE", default="600/min"),
@@ -244,10 +256,11 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": (
         "REST API for the SokoFresh storefront and rider screens. Generated from the "
         "Django code by drf-spectacular; do not edit the generated file by hand. "
-        "Sign-in endpoints are provided by django-allauth headless under /_allauth/ "
-        "and are documented by allauth, not in this file."
+        "Sign-in endpoints are provided by django-allauth headless under /_allauth/; "
+        "they are not in this file. Their paths, payloads and errors are documented "
+        "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.2.0",
+    "VERSION": "0.3.2",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
@@ -271,12 +284,55 @@ TASKS = {"default": {"BACKEND": "django_tasks_db.DatabaseBackend"}}
 # --- Notifications ---------------------------------------------------------------
 
 # Dotted path of the SMS backend. Production refuses development backends
-# (see prod.py). The Africa's Talking backend arrives in Phase 5.
+# (see prod.py). Africa's Talking: apps.notifications.sms.AfricasTalkingSmsBackend.
 SMS_BACKEND = env("SMS_BACKEND", default="apps.notifications.sms.DisabledSmsBackend").strip()
+# Africa's Talking (B-3, D-065). The key is never in the repository: the owner
+# sets it in their own environment. Username "sandbox" for the sandbox.
+AFRICASTALKING_USERNAME = env("AFRICASTALKING_USERNAME", default="")
+AFRICASTALKING_API_KEY = env("AFRICASTALKING_API_KEY", default="")
+AFRICASTALKING_SANDBOX = env.bool("AFRICASTALKING_SANDBOX", default=True)
+AFRICASTALKING_SENDER_ID = env("AFRICASTALKING_SENDER_ID", default="")
+AFRICASTALKING_TIMEOUT_SECONDS = env.float("AFRICASTALKING_TIMEOUT_SECONDS", default=10.0)
+# Most SMS sent per calendar day (Africa/Nairobi), all messages together
+# (KI-012, B-9). Owner to confirm the production value.
+SMS_DAILY_BUDGET = env.int("SMS_DAILY_BUDGET", default=500)
+
+# --- Sign-in code requests (B-8 to B-10) ------------------------------------------
+
+# Cloudflare Turnstile. Defaults are Cloudflare's published test keys (always
+# pass); production refuses them (prod.py).
+TURNSTILE_SITE_KEY = env("TURNSTILE_SITE_KEY", default="1x00000000000000000000AA")
+TURNSTILE_SECRET_KEY = env("TURNSTILE_SECRET_KEY", default="1x0000000000000000000000000000000AA")
+TURNSTILE_TIMEOUT_SECONDS = env.float("TURNSTILE_TIMEOUT_SECONDS", default=5.0)
+# Atomic limits on POST /_allauth/browser/v1/auth/code/request, checked before
+# allauth's own (cache-based) limits: per client IP, and per phone number.
+LOGIN_CODE_RATE_LIMITS = {
+    # Before Turnstile: only a high cap (shared carrier IPs, SEC-P5-5).
+    "ip_pre": env("DJANGO_LOGIN_CODE_LIMIT_IP_PRE", default="300/min"),
+    # After Turnstile passed.
+    "ip": env("DJANGO_LOGIN_CODE_LIMIT_IP", default="30/min"),
+    # One address's share of the daily SMS budget (adversarial ADV-2): 50 of
+    # the default 500, so one address cannot use it all up.
+    "ip_day": env("DJANGO_LOGIN_CODE_LIMIT_IP_DAY", default="50/day"),
+    "phone_short": env("DJANGO_LOGIN_CODE_LIMIT_PHONE", default="3/600s"),
+    "phone_day": env("DJANGO_LOGIN_CODE_LIMIT_PHONE_DAY", default="10/day"),
+}
+# Customer accounts created by a code request but never confirmed are deleted
+# after this many hours (purge_unverified_accounts).
+UNVERIFIED_ACCOUNT_MAX_AGE_HOURS = 24
+# Guest baskets not changed for this many days are deleted (purge_guest_baskets).
+GUEST_BASKET_MAX_IDLE_DAYS = 30
 
 # --- Outbound HTTP (SSRF protection: only these hosts may be called) -----------
 
-OUTBOUND_HTTP_ALLOWED_HOSTS: list[str] = env.list("OUTBOUND_HTTP_ALLOWED_HOSTS", default=[])
+# The providers SokoFresh calls are always allowed; OUTBOUND_HTTP_ALLOWED_HOSTS
+# adds more (e.g. for a test).
+OUTBOUND_HTTP_ALLOWED_HOSTS: list[str] = [
+    "challenges.cloudflare.com",  # Turnstile siteverify
+    "api.africastalking.com",  # SMS, live
+    "api.sandbox.africastalking.com",  # SMS, sandbox
+    *env.list("OUTBOUND_HTTP_ALLOWED_HOSTS", default=[]),
+]
 OUTBOUND_HTTP_TIMEOUT_SECONDS = env.float("OUTBOUND_HTTP_TIMEOUT_SECONDS", default=10.0)
 
 # --- Security headers --------------------------------------------------------------

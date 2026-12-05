@@ -26,6 +26,39 @@ def _clear_sms_outbox():
 
 
 @pytest.fixture(autouse=True)
+def _turnstile_passes(request, monkeypatch):
+    """Turnstile is a Cloudflare network call: tests pass it by default.
+
+    Tests of the Turnstile check itself use ``@pytest.mark.real_turnstile`` and
+    stub Cloudflare with respx; no test reaches the real service.
+    """
+    if request.node.get_closest_marker("real_turnstile"):
+        # A made-up secret that is not one of Cloudflare's test keys, so the
+        # code really calls siteverify (stubbed with respx by the test).
+        settings = request.getfixturevalue("settings")
+        settings.TURNSTILE_SECRET_KEY = "0x-fake-secret-not-real"  # noqa: S105
+        return
+    from apps.accounts import turnstile
+
+    monkeypatch.setattr(turnstile, "verify", lambda token, remote_ip=None: True)
+
+
+@pytest.fixture(autouse=True)
+def _rate_limit_clock_away_from_window_edges(monkeypatch):
+    """Fixed-window counters reset at window edges (every 60/600/3600 s since the
+    epoch). A test that straddled an edge saw its count reset and failed now and
+    then (re-review RR-3). Rate-limit windows therefore see a fixed time: 30 s
+    after today's UTC midnight, the start of every window length in use."""
+    from datetime import UTC, datetime, time
+
+    from apps.core import ratelimit
+
+    fixed = datetime.combine(datetime.now(UTC).date(), time(0, 0, 30), tzinfo=UTC)
+    assert fixed.timestamp() % 86_400 == 30
+    monkeypatch.setattr(ratelimit, "_now", lambda: fixed)
+
+
+@pytest.fixture(autouse=True)
 def _clear_cache(request):
     """Rate-limit counters live in the (database) cache; reset them between tests.
 

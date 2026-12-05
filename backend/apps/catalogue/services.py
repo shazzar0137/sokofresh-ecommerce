@@ -46,3 +46,16 @@ def kit_item_available(item: MealKitItem, kits: int = 1) -> bool:
 def kit_available(kit: MealKit, items: list[MealKitItem] | None = None, kits: int = 1) -> bool:
     items = kit_items(kit) if items is None else items
     return bool(items) and all(kit_item_available(item, kits) for item in items)
+
+
+def kit_is_public(kit: MealKit, items: list[MealKitItem] | None = None) -> bool:
+    """On sale on the website: the kit is active, has items, and every item's
+    product is public. Same rule as the public kit list (``selectors.meal_kits``)."""
+    items = kit_items(kit) if items is None else items
+    return kit.is_active and bool(items) and all(is_public(item.product) for item in items)
+
+
+def stock_of(product: Product) -> int:
+    """Units available now (0 when no stock row). Uses the loaded ``stock_level``."""
+    level = getattr(product, "stock_level", None)
+    return level.quantity_available if level is not None else 0

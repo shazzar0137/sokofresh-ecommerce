@@ -12,6 +12,7 @@ os.environ.setdefault(
 from .base import *  # noqa: E402, F403
 
 DEBUG = False
+ACCOUNT_SIGNUP_OPEN = True  # Phase 5 S-1 (proposed); production default is off
 ALLOWED_HOSTS = ["testserver", "localhost"]
 
 # Fast, insecure hashing is acceptable only for tests.
@@ -26,7 +27,9 @@ SMS_BACKEND = "apps.notifications.sms.LocMemSmsBackend"
 # Tasks run immediately inside the test.
 TASKS = {"default": {"BACKEND": "django.tasks.backends.immediate.ImmediateBackend"}}
 
-OUTBOUND_HTTP_ALLOWED_HOSTS = ["sandbox.example-provider.test"]
+# Provider hosts from base.py (Turnstile, Africa's Talking; always stubbed with
+# respx in tests) plus a made-up host for the outbound_client tests.
+OUTBOUND_HTTP_ALLOWED_HOSTS = [*OUTBOUND_HTTP_ALLOWED_HOSTS, "sandbox.example-provider.test"]  # noqa: F405
 
 API_DOCS_ENABLED = False
 

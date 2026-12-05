@@ -14,12 +14,18 @@ from django.utils.module_loading import import_string
 from .base import *  # noqa: F403
 from .base import (
     ADMIN_URL,
+    AFRICASTALKING_API_KEY,
+    AFRICASTALKING_SANDBOX,
+    AFRICASTALKING_USERNAME,
     DEMO_SEED_ALLOWED,
     MEDIA_URL,
     PHONE_HASH_KEY,
     SECRET_KEY,
     SMS_BACKEND,
+    SMS_DAILY_BUDGET,
     STOREFRONT_SERVER_KEY,
+    TURNSTILE_SECRET_KEY,
+    TURNSTILE_SITE_KEY,
     env,
 )
 
@@ -154,6 +160,37 @@ except ImportError as exc:
     raise ImproperlyConfigured(f"SMS_BACKEND cannot be imported: {SMS_BACKEND!r}") from exc
 if getattr(_sms_backend, "dev_only", True):
     raise ImproperlyConfigured("Development SMS backends cannot be used in production.")
+
+# Phase 5 (B-8 to B-10): no paid SMS without Turnstile and a daily budget.
+# DJANGO_ALLOW_TURNSTILE_TEST_KEYS exists only for the real-stack CI job (which
+# has no Cloudflare account); never set it on a real host.
+_TEST_KEY_PREFIXES = ("1x0", "2x0", "3x0")
+if env.bool("DJANGO_ALLOW_TURNSTILE_TEST_KEYS", default=False):
+    # Never with a backend that can send real, paid SMS (SEC-P5-7, RR-5): only
+    # a backend that never sends is allowed with this CI flag.
+    if not getattr(_sms_backend, "never_sends", False):
+        raise ImproperlyConfigured(
+            "DJANGO_ALLOW_TURNSTILE_TEST_KEYS is for CI only; it cannot be used with "
+            "Africa's Talking."
+        )
+else:
+    if not TURNSTILE_SITE_KEY or TURNSTILE_SITE_KEY.startswith(_TEST_KEY_PREFIXES):
+        raise ImproperlyConfigured("TURNSTILE_SITE_KEY must be the site's real Turnstile key.")
+    if not TURNSTILE_SECRET_KEY or TURNSTILE_SECRET_KEY.startswith(_TEST_KEY_PREFIXES):
+        raise ImproperlyConfigured("TURNSTILE_SECRET_KEY must be the site's real Turnstile secret.")
+if SMS_DAILY_BUDGET < 1:
+    raise ImproperlyConfigured("SMS_DAILY_BUDGET must be 1 or more.")
+from apps.notifications.sms import AfricasTalkingSmsBackend  # noqa: E402
+
+if issubclass(_sms_backend, AfricasTalkingSmsBackend):
+    if not AFRICASTALKING_USERNAME or not AFRICASTALKING_API_KEY:
+        raise ImproperlyConfigured(
+            "AFRICASTALKING_USERNAME and AFRICASTALKING_API_KEY are required."
+        )
+    if AFRICASTALKING_SANDBOX or AFRICASTALKING_USERNAME == "sandbox":
+        raise ImproperlyConfigured(
+            "Production cannot use the Africa's Talking sandbox (AFRICASTALKING_SANDBOX=false)."
+        )
 
 # Required: how many proxies (Cloudflare, host load balancer) sit in front of
 # Django. Wrong values either let clients spoof their IP or make all users share
