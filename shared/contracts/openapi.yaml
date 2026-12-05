@@ -1,12 +1,548 @@
 openapi: 3.0.3
 info:
   title: SokoFresh API
-  version: 0.2.0
+  version: 0.3.0
   description: REST API for the SokoFresh storefront and rider screens. Generated
     from the Django code by drf-spectacular; do not edit the generated file by hand.
-    Sign-in endpoints are provided by django-allauth headless under /_allauth/ and
-    are documented by allauth, not in this file.
+    Sign-in endpoints are provided by django-allauth headless under /_allauth/; they
+    are not in this file. Their paths, payloads and errors are documented and pinned
+    by tests in shared/documentation/CONTRACTS.md (Phase 5).
 paths:
+  /api/v1/basket:
+    get:
+      operationId: basket_retrieve
+      description: 'Guest (session cookie) or signed-in customer. Never creates a
+        basket: a visitor without one gets an empty basket. Prices, stock, delivery
+        fee and free-delivery progress are today''s.'
+      summary: The visitor's basket
+      tags:
+      - basket
+      security:
+      - sessionCookie: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Basket'
+          description: ''
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/basket/lines:
+    post:
+      operationId: basket_lines_create
+      description: Adds to the existing line for the same item. Creates the basket
+        (and, for a guest, the session) on first use. Refused when the item is not
+        on sale, when stock (counting every line, kits included) is short, above 99
+        of one item, or at 50 different items.
+      summary: Add a product or meal kit
+      tags:
+      - basket
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddLineRequest'
+            examples:
+              Product:
+                value:
+                  product: sukuma-wiki
+                  quantity: 2
+              MealKit:
+                value:
+                  meal_kit: ugali-na-sukuma
+                summary: Meal kit
+      security:
+      - sessionCookie: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Basket'
+          description: ''
+        '409':
+          description: The basket or today's stock does not allow the change.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                insufficient_stock:
+                  value:
+                    type: about:blank
+                    title: Insufficient stock
+                    status: 409
+                    detail: Only 3 can be added now.
+                    code: insufficient_stock
+                    errors: []
+                    max_quantity: 3
+                item_unavailable:
+                  value:
+                    type: about:blank
+                    title: Item unavailable
+                    status: 409
+                    detail: This item is not on sale.
+                    code: item_unavailable
+                    errors: []
+                quantity_limit:
+                  value:
+                    type: about:blank
+                    title: Quantity limit
+                    status: 409
+                    detail: At most 99 of one item per basket.
+                    code: quantity_limit
+                    errors: []
+                    max_quantity: 99
+                basket_full:
+                  value:
+                    type: about:blank
+                    title: Basket full
+                    status: 409
+                    detail: A basket can hold at most 50 different items.
+                    code: basket_full
+                    errors: []
+        '422':
+          description: Invalid request body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation error
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Csrf failed
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '429':
+          description: Too many basket changes; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Rate limited
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/basket/lines/{line_id}:
+    patch:
+      operationId: basket_lines_partial_update
+      description: Lowering is always allowed (also for items no longer on sale);
+        raising is checked against today's stock.
+      summary: Change a line's quantity
+      parameters:
+      - in: path
+        name: line_id
+        schema:
+          type: string
+        description: Line `id` (UUID).
+        required: true
+      tags:
+      - basket
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedUpdateLineRequest'
+            examples:
+              Quantity:
+                value:
+                  quantity: 3
+      security:
+      - sessionCookie: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Basket'
+          description: ''
+        '409':
+          description: The basket or today's stock does not allow the change.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                insufficient_stock:
+                  value:
+                    type: about:blank
+                    title: Insufficient stock
+                    status: 409
+                    detail: Only 3 can be added now.
+                    code: insufficient_stock
+                    errors: []
+                    max_quantity: 3
+                item_unavailable:
+                  value:
+                    type: about:blank
+                    title: Item unavailable
+                    status: 409
+                    detail: This item is not on sale.
+                    code: item_unavailable
+                    errors: []
+                quantity_limit:
+                  value:
+                    type: about:blank
+                    title: Quantity limit
+                    status: 409
+                    detail: At most 99 of one item per basket.
+                    code: quantity_limit
+                    errors: []
+                    max_quantity: 99
+                basket_full:
+                  value:
+                    type: about:blank
+                    title: Basket full
+                    status: 409
+                    detail: A basket can hold at most 50 different items.
+                    code: basket_full
+                    errors: []
+        '404':
+          description: The line is not in this visitor's basket.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_found:
+                  value:
+                    type: about:blank
+                    title: Not found
+                    status: 404
+                    detail: This item is not in the basket.
+                    code: not_found
+                    errors: []
+        '422':
+          description: Invalid request body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation error
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Csrf failed
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '429':
+          description: Too many basket changes; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Rate limited
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    delete:
+      operationId: basket_lines_destroy
+      description: Session-aware, CSRF on every write, never cached.
+      summary: Remove a line
+      parameters:
+      - in: path
+        name: line_id
+        schema:
+          type: string
+        description: Line `id` (UUID).
+        required: true
+      tags:
+      - basket
+      security:
+      - sessionCookie: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Basket'
+          description: ''
+        '404':
+          description: The line is not in this visitor's basket.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_found:
+                  value:
+                    type: about:blank
+                    title: Not found
+                    status: 404
+                    detail: This item is not in the basket.
+                    code: not_found
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Csrf failed
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '429':
+          description: Too many basket changes; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Rate limited
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/basket/review:
+    post:
+      operationId: basket_review_create
+      description: Clears the `price_changed` warnings after the customer has seen
+        them.
+      summary: Accept today's prices
+      tags:
+      - basket
+      security:
+      - sessionCookie: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Basket'
+          description: ''
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Csrf failed
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '429':
+          description: Too many basket changes; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Rate limited
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/basket/zone:
+    put:
+      operationId: basket_zone_update
+      description: The backend then adds the delivery fee and free-delivery progress
+        to every basket response. Only active zones (GET /delivery-zones) are accepted.
+      summary: Choose or clear the delivery area
+      tags:
+      - basket
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ZoneRequest'
+            examples:
+              Zone:
+                value:
+                  zone: kilimani
+        required: true
+      security:
+      - sessionCookie: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Basket'
+          description: ''
+        '422':
+          description: Invalid request body.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation error
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Csrf failed
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '429':
+          description: Too many basket changes; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Rate limited
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
   /api/v1/categories:
     get:
       operationId: categories_list
@@ -331,6 +867,293 @@ paths:
                 $ref: '#/components/schemas/ProblemDetail'
 components:
   schemas:
+    AddLineRequest:
+      type: object
+      properties:
+        product:
+          type: string
+          minLength: 1
+          description: Product slug (or `meal_kit`).
+          maxLength: 80
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        meal_kit:
+          type: string
+          minLength: 1
+          description: Meal-kit slug (or `product`).
+          maxLength: 80
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+        quantity:
+          type: integer
+          maximum: 99
+          minimum: 1
+          default: 1
+          description: How many to add to the basket (added to any quantity already
+            there).
+    Basket:
+      type: object
+      properties:
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/BasketLine'
+        item_count:
+          type: integer
+          minimum: 0
+          description: Sum of all line quantities (header badge).
+        subtotal_kes:
+          type: integer
+          minimum: 0
+        kit_savings_kes:
+          type: integer
+          minimum: 0
+        zone:
+          allOf:
+          - $ref: '#/components/schemas/BasketZone'
+          nullable: true
+        delivery:
+          allOf:
+          - $ref: '#/components/schemas/BasketDelivery'
+          nullable: true
+          description: Null until an available delivery area is chosen.
+        total_kes:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: 'Subtotal + delivery fee; null without a delivery area. An
+            estimate: checkout (Phase 6) confirms prices and stock again.'
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/BasketWarning'
+        updated_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - delivery
+      - item_count
+      - kit_savings_kes
+      - lines
+      - subtotal_kes
+      - total_kes
+      - updated_at
+      - warnings
+      - zone
+    BasketDelivery:
+      type: object
+      properties:
+        fee_kes:
+          type: integer
+          minimum: 0
+          description: 0 when free delivery applies.
+        standard_fee_kes:
+          type: integer
+          minimum: 0
+        free_delivery_threshold_kes:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: 'Null: no free delivery in this area.'
+        amount_to_free_delivery_kes:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: '"Add KES X more for free delivery"; 0 = reached.'
+        is_free:
+          type: boolean
+      required:
+      - amount_to_free_delivery_kes
+      - fee_kes
+      - free_delivery_threshold_kes
+      - is_free
+      - standard_fee_kes
+    BasketKit:
+      type: object
+      properties:
+        slug:
+          type: string
+        name_en:
+          type: string
+        name_sw:
+          type: string
+          nullable: true
+        image:
+          allOf:
+          - $ref: '#/components/schemas/Image'
+          nullable: true
+        tile_tone:
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/TileToneEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BasketKitItem'
+        is_demo:
+          type: boolean
+      required:
+      - image
+      - is_demo
+      - items
+      - name_en
+      - name_sw
+      - slug
+      - tile_tone
+    BasketKitItem:
+      type: object
+      properties:
+        product:
+          $ref: '#/components/schemas/BasketProduct'
+        quantity:
+          type: integer
+          minimum: 1
+          description: Units of this product per kit.
+      required:
+      - product
+      - quantity
+    BasketLine:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Line id for PATCH/DELETE /basket/lines/{id}.
+        kind:
+          $ref: '#/components/schemas/BasketLineKindEnum'
+        product:
+          allOf:
+          - $ref: '#/components/schemas/BasketProduct'
+          nullable: true
+          description: Set when kind = product.
+        meal_kit:
+          allOf:
+          - $ref: '#/components/schemas/BasketKit'
+          nullable: true
+          description: Set when kind = meal_kit.
+        quantity:
+          type: integer
+          maximum: 99
+          minimum: 1
+        unit_price_kes:
+          type: integer
+          minimum: 1
+          description: Today's price of one.
+        counted_quantity:
+          type: integer
+          minimum: 0
+          description: 'How many count in the totals: 0 when unavailable, at most
+            what stock allows.'
+        line_total_kes:
+          type: integer
+          minimum: 0
+        kit_saving_kes:
+          type: integer
+          minimum: 0
+          description: 'Meal kits: saving against buying the items separately.'
+        is_available:
+          type: boolean
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineWarning'
+      required:
+      - counted_quantity
+      - id
+      - is_available
+      - kind
+      - kit_saving_kes
+      - line_total_kes
+      - meal_kit
+      - product
+      - quantity
+      - unit_price_kes
+      - warnings
+    BasketLineKindEnum:
+      enum:
+      - product
+      - meal_kit
+      type: string
+      description: |-
+        * `product` - product
+        * `meal_kit` - meal_kit
+    BasketProduct:
+      type: object
+      properties:
+        slug:
+          type: string
+        name_en:
+          type: string
+        name_sw:
+          type: string
+          nullable: true
+        unit_label:
+          type: string
+        image:
+          allOf:
+          - $ref: '#/components/schemas/Image'
+          nullable: true
+        tile_tone:
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/TileToneEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        is_demo:
+          type: boolean
+      required:
+      - image
+      - is_demo
+      - name_en
+      - name_sw
+      - slug
+      - tile_tone
+      - unit_label
+    BasketWarning:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/BasketWarningCodeEnum'
+        zone:
+          type: string
+          nullable: true
+          description: '`zone_unavailable`: the slug that is no longer offered.'
+        lines_added:
+          type: integer
+          nullable: true
+        lines_combined:
+          type: integer
+          nullable: true
+        quantity_capped:
+          type: integer
+          nullable: true
+        lines_not_merged:
+          type: integer
+          nullable: true
+      required:
+      - code
+      - lines_added
+      - lines_combined
+      - lines_not_merged
+      - quantity_capped
+      - zone
+    BasketWarningCodeEnum:
+      enum:
+      - basket_merged
+      - zone_unavailable
+      type: string
+      description: |-
+        * `basket_merged` - basket_merged
+        * `zone_unavailable` - zone_unavailable
+    BasketZone:
+      type: object
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+      required:
+      - name
+      - slug
     Category:
       type: object
       properties:
@@ -460,6 +1283,51 @@ components:
       - height
       - url
       - width
+    LineWarning:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/LineWarningCodeEnum'
+        reason:
+          nullable: true
+          description: |-
+            `unavailable` only: `not_sold` (hidden by the shop) or `out_of_stock`.
+
+            * `not_sold` - not_sold
+            * `out_of_stock` - out_of_stock
+          oneOf:
+          - $ref: '#/components/schemas/ReasonEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        available_quantity:
+          type: integer
+          nullable: true
+          description: '`limited_stock` only: how many can be bought now.'
+        previous_price_kes:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: '`price_changed` only: the price last seen.'
+        price_kes:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: '`price_changed` only: today''s price.'
+      required:
+      - available_quantity
+      - code
+      - previous_price_kes
+      - price_kes
+      - reason
+    LineWarningCodeEnum:
+      enum:
+      - unavailable
+      - limited_stock
+      - price_changed
+      type: string
+      description: |-
+        * `unavailable` - unavailable
+        * `limited_stock` - limited_stock
+        * `price_changed` - price_changed
     MealKit:
       type: object
       properties:
@@ -632,6 +1500,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProductSummary'
+    PatchedUpdateLineRequest:
+      type: object
+      properties:
+        quantity:
+          type: integer
+          maximum: 99
+          minimum: 1
+          description: New quantity (remove the line for 0).
     ProductDetail:
       type: object
       properties:
@@ -812,6 +1688,14 @@ components:
       - stock
       - tile_tone
       - unit_label
+    ReasonEnum:
+      enum:
+      - not_sold
+      - out_of_stock
+      type: string
+      description: |-
+        * `not_sold` - not_sold
+        * `out_of_stock` - out_of_stock
     SourceDetail:
       type: object
       properties:
@@ -990,6 +1874,18 @@ components:
         * `lake` - Lake
         * `peach` - Peach
         * `mint` - Mint
+    ZoneRequest:
+      type: object
+      properties:
+        zone:
+          type: string
+          nullable: true
+          minLength: 1
+          description: Delivery-zone slug from GET /delivery-zones, or null to clear.
+          maxLength: 80
+          pattern: ^[a-z0-9]+(?:-[a-z0-9]+)*$
+      required:
+      - zone
     ProblemDetail:
       type: object
       description: RFC 9457 problem details. Returned for every error response.
@@ -1022,6 +1918,10 @@ components:
           - csrf_failed
           - bad_request
           - service_unavailable
+          - item_unavailable
+          - insufficient_stock
+          - quantity_limit
+          - basket_full
           - error
           - server_error
           description: Stable machine-readable error code (switch on this, not on
@@ -1031,6 +1931,12 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FieldError'
+        max_quantity:
+          type: integer
+          minimum: 0
+          description: 'Only on `insufficient_stock` and `quantity_limit` (basket):
+            the most this line can hold now. Absent on other errors.'
+          example: 3
       required:
       - type
       - title
@@ -1056,3 +1962,10 @@ components:
       - field
       - code
       - message
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sessionid
+      description: Django session cookie set by allauth headless sign-in (HttpOnly).
+        Writes also need the `X-CSRFToken` header (value of the `csrftoken` cookie).

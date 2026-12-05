@@ -1,0 +1,481 @@
+"""Basket rules: finding the basket, changing it, reading it, and merging at sign-in.
+
+All writes lock the basket row (``SELECT … FOR UPDATE``) first, so two tabs
+adding the same item at the same moment cannot create two lines or lose an
+update; the database constraints (models.py, migration 0002) are the backstop.
+
+Stock: lines draw on shared stock. When checking an add or a quantity change,
+the demand of **all** lines is counted (a product line and a kit containing the
+same product use the same units). No stock is reserved (Phase 6).
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any
+
+from django.db import IntegrityError, transaction
+from django.db.models import Prefetch
+
+from apps.catalogue import services as catalogue
+from apps.catalogue.models import MealKit, MealKitItem, Product, ProductImage
+from apps.delivery.models import DeliveryZone
+from apps.store.models import StoreSettings
+
+from .models import MAX_LINES, MAX_QUANTITY, Basket, BasketLine
+
+# Session keys (values live in the Django session, server-side).
+GUEST_TOKEN_SESSION_KEY = "sokofresh_guest_basket"  # noqa: S105 - a key name, not a secret
+MERGE_NOTICE_SESSION_KEY = "sokofresh_basket_merge_notice"
+
+
+class BasketError(Exception):
+    """A basket change that cannot be made. ``code`` is the problem-details code."""
+
+    def __init__(self, code: str, message: str, *, status: int = 409, **extensions: Any) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+        self.extensions = extensions
+
+
+# --- Loading -----------------------------------------------------------------------
+
+_PRODUCT_RELATED = ("category", "stock_level")
+
+
+def _lines_queryset():
+    images = ProductImage.objects.order_by("sort_order", "id")
+    kit_items = (
+        MealKitItem.objects.select_related("product", "product__category", "product__stock_level")
+        .prefetch_related(Prefetch("product__images", queryset=images))
+        .order_by("sort_order", "id")
+    )
+    return BasketLine.objects.select_related(
+        "product", "product__category", "product__stock_level", "meal_kit"
+    ).prefetch_related(
+        Prefetch("product__images", queryset=images),
+        Prefetch("meal_kit__items", queryset=kit_items),
+    )
+
+
+def _with_lines(queryset):
+    return queryset.select_related("zone").prefetch_related(
+        Prefetch("lines", queryset=_lines_queryset())
+    )
+
+
+def find_basket(request) -> Basket | None:
+    """The visitor's basket, with lines loaded, or None (reads never create one)."""
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
+        return _with_lines(Basket.objects.filter(user=user)).first()
+    token = request.session.get(GUEST_TOKEN_SESSION_KEY)
+    if not token:
+        return None
+    return _with_lines(Basket.objects.filter(guest_token=token)).first()
+
+
+def _lock_or_create_for_user(user) -> tuple[Basket, bool]:
+    """The user's basket, locked; created (True) if they had none."""
+    basket = Basket.objects.select_for_update().filter(user=user).first()
+    if basket is not None:
+        return basket, False
+    created = False
+    try:
+        with transaction.atomic():
+            Basket.objects.create(user=user)
+            created = True
+    except IntegrityError:
+        pass  # created by a parallel request
+    return Basket.objects.select_for_update().get(user=user), created
+
+
+def _lock_or_create(request) -> Basket:
+    """The visitor's basket, created if needed, locked for this transaction."""
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
+        return _lock_or_create_for_user(user)[0]
+    token = request.session.get(GUEST_TOKEN_SESSION_KEY)
+    if token:
+        basket = Basket.objects.select_for_update().filter(guest_token=token).first()
+        if basket is not None:
+            return basket
+    basket = Basket.objects.create(guest_token=uuid.uuid4())
+    request.session[GUEST_TOKEN_SESSION_KEY] = str(basket.guest_token)
+    return basket
+
+
+def _reload(basket: Basket) -> Basket:
+    return _with_lines(Basket.objects.filter(pk=basket.pk)).get()
+
+
+# --- Stock arithmetic ----------------------------------------------------------------
+
+
+def _kit_items(kit: MealKit) -> list[MealKitItem]:
+    return list(kit.items.all())
+
+
+def _demand(lines, exclude: BasketLine | None = None) -> dict[int, int]:
+    """Units of each product the lines ask for (kits count their items)."""
+    demand: dict[int, int] = defaultdict(int)
+    for line in lines:
+        if exclude is not None and line.pk == exclude.pk:
+            continue
+        if line.product_id:
+            demand[line.product_id] += line.quantity
+        else:
+            for item in _kit_items(line.meal_kit):
+                demand[item.product_id] += item.quantity * line.quantity
+    return demand
+
+
+def _parts(item: Product | MealKit) -> list[tuple[Product, int]]:
+    """(product, units per 1 of the item) for a product or a kit."""
+    if isinstance(item, Product):
+        return [(item, 1)]
+    return [(ki.product, ki.quantity) for ki in _kit_items(item)]
+
+
+def _max_quantity(item: Product | MealKit, other_demand: dict[int, int]) -> int:
+    """Most of ``item`` this basket could hold, given the other lines' demand."""
+    best = MAX_QUANTITY
+    for product, per_item in _parts(item):
+        free = catalogue.stock_of(product) - other_demand.get(product.pk, 0)
+        best = min(best, max(free, 0) // per_item)
+    return best
+
+
+def _is_on_sale(item: Product | MealKit) -> bool:
+    if isinstance(item, Product):
+        return catalogue.is_public(item)
+    return catalogue.kit_is_public(item)
+
+
+def _price(item: Product | MealKit) -> int:
+    return item.price_kes
+
+
+# --- Writes --------------------------------------------------------------------------
+
+
+def _check_quantity(quantity: int) -> None:
+    if not isinstance(quantity, int) or isinstance(quantity, bool) or not 1 <= quantity:
+        raise BasketError("validation_error", "Quantity must be a whole number from 1.")
+    if quantity > MAX_QUANTITY:
+        raise BasketError(
+            "quantity_limit",
+            f"At most {MAX_QUANTITY} of one item per basket.",
+            max_quantity=MAX_QUANTITY,
+        )
+
+
+def _check_stock(item, quantity: int, lines, exclude: BasketLine | None) -> None:
+    limit = _max_quantity(item, _demand(lines, exclude=exclude))
+    if quantity > limit:
+        if limit == 0:
+            raise BasketError("insufficient_stock", "This item is sold out.", max_quantity=0)
+        raise BasketError(
+            "insufficient_stock",
+            f"Only {limit} can be added now.",
+            max_quantity=limit,
+        )
+
+
+def _locked_lines(basket: Basket) -> list[BasketLine]:
+    return list(_lines_queryset().filter(basket=basket))
+
+
+def add_item(request, item: Product | MealKit, quantity: int = 1) -> Basket:
+    """Add ``quantity`` of a product or kit (added to an existing line)."""
+    _check_quantity(quantity)
+    if not _is_on_sale(item):
+        raise BasketError("item_unavailable", "This item is not on sale.")
+    with transaction.atomic():
+        basket = _lock_or_create(request)
+        lines = _locked_lines(basket)
+        key = "product_id" if isinstance(item, Product) else "meal_kit_id"
+        existing = next((ln for ln in lines if getattr(ln, key) == item.pk), None)
+        new_quantity = quantity + (existing.quantity if existing else 0)
+        if new_quantity > MAX_QUANTITY:
+            raise BasketError(
+                "quantity_limit",
+                f"At most {MAX_QUANTITY} of one item per basket.",
+                max_quantity=MAX_QUANTITY,
+            )
+        _check_stock(item, new_quantity, lines, exclude=existing)
+        if existing is not None:
+            existing.quantity = new_quantity
+            existing.price_seen_kes = _price(item)
+            existing.save(update_fields=["quantity", "price_seen_kes", "updated_at"])
+        else:
+            if len(lines) >= MAX_LINES:
+                raise BasketError(
+                    "basket_full", f"A basket can hold at most {MAX_LINES} different items."
+                )
+            BasketLine.objects.create(
+                basket=basket,
+                product=item if isinstance(item, Product) else None,
+                meal_kit=item if isinstance(item, MealKit) else None,
+                quantity=new_quantity,
+                price_seen_kes=_price(item),
+            )
+        basket.save(update_fields=["updated_at"])
+    return _reload(basket)
+
+
+def _locked_line(request, line_id) -> tuple[Basket, BasketLine, list[BasketLine]]:
+    basket = _locked_existing(request)
+    lines = _locked_lines(basket)
+    line = next((ln for ln in lines if str(ln.public_id) == str(line_id)), None)
+    if line is None:
+        raise BasketError("not_found", "This item is not in the basket.", status=404)
+    return basket, line, lines
+
+
+def _locked_existing(request) -> Basket:
+    user = getattr(request, "user", None)
+    if user is not None and user.is_authenticated:
+        basket = Basket.objects.select_for_update().filter(user=user).first()
+    else:
+        token = request.session.get(GUEST_TOKEN_SESSION_KEY)
+        basket = (
+            Basket.objects.select_for_update().filter(guest_token=token).first() if token else None
+        )
+    if basket is None:
+        raise BasketError("not_found", "This item is not in the basket.", status=404)
+    return basket
+
+
+def set_quantity(request, line_id, quantity: int) -> Basket:
+    """Set a line's quantity. Lowering is always allowed (even if the item is no
+    longer on sale or short of stock); raising is checked against stock."""
+    _check_quantity(quantity)
+    with transaction.atomic():
+        basket, line, lines = _locked_line(request, line_id)
+        item = line.product or line.meal_kit
+        if quantity > line.quantity:
+            if not _is_on_sale(item):
+                raise BasketError("item_unavailable", "This item is not on sale.")
+            _check_stock(item, quantity, lines, exclude=line)
+        line.quantity = quantity
+        line.price_seen_kes = _price(item)
+        line.save(update_fields=["quantity", "price_seen_kes", "updated_at"])
+        basket.save(update_fields=["updated_at"])
+    return _reload(basket)
+
+
+def remove_line(request, line_id) -> Basket:
+    with transaction.atomic():
+        basket, line, _ = _locked_line(request, line_id)
+        line.delete()
+        basket.save(update_fields=["updated_at"])
+    return _reload(basket)
+
+
+def set_zone(request, zone_slug: str | None) -> Basket:
+    """Choose the delivery area (an active zone) or clear it (None)."""
+    zone = None
+    if zone_slug:
+        zone = DeliveryZone.objects.filter(slug=zone_slug, is_active=True).first()
+        if zone is None:
+            raise BasketError("validation_error", "Choose an available delivery area.", status=422)
+    with transaction.atomic():
+        basket = _lock_or_create(request)
+        basket.zone = zone
+        basket.save(update_fields=["zone", "updated_at"])
+    return _reload(basket)
+
+
+def acknowledge_prices(request) -> Basket | None:
+    """The customer has seen today's prices: clear the ``price_changed`` warnings."""
+    with transaction.atomic():
+        basket = find_basket(request)
+        if basket is None:
+            return None
+        basket = Basket.objects.select_for_update().get(pk=basket.pk)
+        for line in _locked_lines(basket):
+            price = _price(line.product or line.meal_kit)
+            if line.price_seen_kes != price:
+                line.price_seen_kes = price
+                line.save(update_fields=["price_seen_kes", "updated_at"])
+    return _reload(basket)
+
+
+# --- Merge at sign-in (D-064) ----------------------------------------------------------
+
+
+def merge_guest_basket(request, user) -> dict[str, int] | None:
+    """Combine the session's guest basket into ``user``'s basket, then delete it.
+
+    - Same item in both: quantities added, capped at what stock allows (and 99).
+      If the item is sold out, the larger of the two quantities is kept (the
+      line shows as unavailable; nothing is dropped).
+    - New items move across while the account basket has room (50 lines);
+      items that do not fit are reported (``lines_not_merged``).
+    - Zone: the zone of the basket changed most recently (``updated_at``; the
+      guest basket wins a tie) if it has one, else the other basket's zone.
+    - Idempotent: the guest basket is deleted and the session key removed, so a
+      repeated sign-in merges nothing.
+    Returns a notice dict (also kept in the session for the next basket read),
+    or None when there was nothing to merge.
+    """
+    token = request.session.get(GUEST_TOKEN_SESSION_KEY)
+    if not token:
+        return None
+    with transaction.atomic():
+        guest = Basket.objects.select_for_update().filter(guest_token=token).first()
+        if guest is None:
+            request.session.pop(GUEST_TOKEN_SESSION_KEY, None)
+            return None
+        account, account_is_new = _lock_or_create_for_user(user)
+        account_lines = _locked_lines(account)
+        guest_lines = _locked_lines(guest)
+        notice = {
+            "lines_added": 0,
+            "lines_combined": 0,
+            "quantity_capped": 0,
+            "lines_not_merged": 0,
+        }
+
+        by_item = {(ln.product_id, ln.meal_kit_id): ln for ln in account_lines}
+        for gl in guest_lines:
+            target = by_item.get((gl.product_id, gl.meal_kit_id))
+            item = gl.product or gl.meal_kit
+            if target is not None:
+                wanted = min(target.quantity + gl.quantity, MAX_QUANTITY)
+                others = _demand(account_lines, exclude=target)
+                limit = _max_quantity(item, others)
+                quantity = wanted if limit >= wanted else max(limit, target.quantity, gl.quantity)
+                quantity = min(max(quantity, 1), MAX_QUANTITY)
+                if quantity < wanted:
+                    notice["quantity_capped"] += 1
+                target.quantity = quantity
+                target.save(update_fields=["quantity", "updated_at"])
+                notice["lines_combined"] += 1
+            elif len(account_lines) < MAX_LINES:
+                limit = _max_quantity(item, _demand(account_lines))
+                if 1 <= limit < gl.quantity:
+                    gl.quantity = limit
+                    notice["quantity_capped"] += 1
+                gl.basket = account
+                gl.save(update_fields=["basket", "quantity", "updated_at"])
+                account_lines.append(gl)
+                notice["lines_added"] += 1
+            else:
+                notice["lines_not_merged"] += 1
+
+        guest_is_newer = account_is_new or guest.updated_at >= account.updated_at
+        newest, other = (guest, account) if guest_is_newer else (account, guest)
+        account.zone_id = newest.zone_id or other.zone_id
+        guest.delete()
+        account.save(update_fields=["zone", "updated_at"])
+    request.session.pop(GUEST_TOKEN_SESSION_KEY, None)
+    if any(notice.values()):
+        request.session[MERGE_NOTICE_SESSION_KEY] = notice
+    return notice
+
+
+# --- Reading ---------------------------------------------------------------------------
+
+
+@dataclass
+class LineView:
+    line: BasketLine
+    kind: str
+    item: Product | MealKit
+    unit_price_kes: int
+    counted_quantity: int
+    line_total_kes: int
+    kit_saving_kes: int
+    is_available: bool
+    warnings: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class BasketView:
+    basket: Basket | None
+    lines: list[LineView]
+    item_count: int
+    subtotal_kes: int
+    kit_savings_kes: int
+    zone: DeliveryZone | None
+    delivery: dict[str, Any] | None
+    total_kes: int | None
+    warnings: list[dict[str, Any]]
+
+
+def _line_view(line: BasketLine, all_lines: list[BasketLine]) -> LineView:
+    item = line.product or line.meal_kit
+    kind = "product" if line.product_id else "meal_kit"
+    price = _price(item)
+    warnings: list[dict[str, Any]] = []
+    if not _is_on_sale(item):
+        warnings.append({"code": "unavailable", "reason": "not_sold"})
+        return LineView(line, kind, item, price, 0, 0, 0, False, warnings)
+    alone = _max_quantity(item, {})
+    if alone == 0:
+        warnings.append({"code": "unavailable", "reason": "out_of_stock"})
+        return LineView(line, kind, item, price, 0, 0, 0, False, warnings)
+    counted = min(line.quantity, alone)
+    shared = _max_quantity(item, _demand(all_lines, exclude=line))
+    if line.quantity > alone or line.quantity > shared:
+        warnings.append({"code": "limited_stock", "available_quantity": min(alone, shared)})
+    if line.price_seen_kes != price:
+        warnings.append(
+            {"code": "price_changed", "previous_price_kes": line.price_seen_kes, "price_kes": price}
+        )
+    saving = 0
+    if kind == "meal_kit":
+        saving = (catalogue.kit_pricing(item, _kit_items(item)).saving_kes or 0) * counted
+    return LineView(line, kind, item, price, counted, price * counted, saving, True, warnings)
+
+
+def build_view(basket: Basket | None, request=None) -> BasketView:
+    """Everything the basket screen shows, computed from today's data."""
+    lines = list(basket.lines.all()) if basket is not None else []
+    views = [_line_view(line, lines) for line in lines]
+    subtotal = sum(v.line_total_kes for v in views)
+    savings = sum(v.kit_saving_kes for v in views)
+    warnings: list[dict[str, Any]] = []
+    if request is not None:
+        notice = request.session.pop(MERGE_NOTICE_SESSION_KEY, None)
+        if notice:
+            warnings.append({"code": "basket_merged", **notice})
+    zone = basket.zone if basket is not None else None
+    if zone is not None and not zone.is_active:
+        warnings.append({"code": "zone_unavailable", "zone": zone.slug})
+        zone = None
+    delivery = None
+    total = None
+    if zone is not None:
+        threshold = zone.effective_free_delivery_threshold(
+            StoreSettings.current().free_delivery_threshold_kes
+        )
+        free = threshold is not None and subtotal >= threshold
+        fee = 0 if free else zone.fee_kes
+        delivery = {
+            "fee_kes": fee,
+            "standard_fee_kes": zone.fee_kes,
+            "free_delivery_threshold_kes": threshold,
+            "amount_to_free_delivery_kes": (
+                None if threshold is None else max(threshold - subtotal, 0)
+            ),
+            "is_free": free,
+        }
+        total = subtotal + fee
+    return BasketView(
+        basket=basket,
+        lines=views,
+        item_count=sum(line.quantity for line in lines),
+        subtotal_kes=subtotal,
+        kit_savings_kes=savings,
+        zone=zone,
+        delivery=delivery,
+        total_kes=total,
+        warnings=warnings,
+    )

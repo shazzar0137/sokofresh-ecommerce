@@ -22,6 +22,15 @@ PROBLEM_DETAIL_SCHEMA: dict[str, Any] = {
             "type": "array",
             "items": {"$ref": "#/components/schemas/FieldError"},
         },
+        "max_quantity": {
+            "type": "integer",
+            "minimum": 0,
+            "description": (
+                "Only on `insufficient_stock` and `quantity_limit` (basket): the most this "
+                "line can hold now. Absent on other errors."
+            ),
+            "example": 3,
+        },
     },
     "required": ["type", "title", "status", "detail", "code", "errors"],
 }
@@ -61,6 +70,18 @@ def add_problem_details_responses(
             if method not in {"get", "post", "put", "patch", "delete"}:
                 continue
             responses = operation.setdefault("responses", {})
+            # Operations list their specific error statuses (with examples) in the
+            # "x-errors" extension, set with @extend_schema(extensions=...).
+            for status_code, spec in operation.pop("x-errors", {}).items():
+                responses[str(status_code)] = {
+                    "description": spec["description"],
+                    "content": {
+                        "application/problem+json": {
+                            "schema": {"$ref": "#/components/schemas/ProblemDetail"},
+                            "examples": spec.get("examples", {}),
+                        }
+                    },
+                }
             responses.setdefault("4XX", {"description": "Client error", **_PROBLEM_REF})
             responses.setdefault("5XX", {"description": "Server error", **_PROBLEM_REF})
     return result

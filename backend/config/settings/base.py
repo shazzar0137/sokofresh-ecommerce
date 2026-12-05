@@ -221,13 +221,17 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "apps.core.exceptions.problem_details_exception_handler",
     # Must match TRUSTED_PROXY_COUNT (None would make DRF trust any X-Forwarded-For).
     "NUM_PROXIES": TRUSTED_PROXY_COUNT,
+    # Atomic PostgreSQL counters (apps/core/ratelimit.py), not DRF's cache-based
+    # throttles, which undercount parallel requests (KI-024, Phase 5).
     "DEFAULT_THROTTLE_CLASSES": [
-        "rest_framework.throttling.AnonRateThrottle",
-        "rest_framework.throttling.UserRateThrottle",
+        "apps.core.ratelimit.AnonAtomicThrottle",
+        "apps.core.ratelimit.UserAtomicThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "120/min",
-        "user": "240/min",
+        "anon": env("DJANGO_THROTTLE_ANON", default="120/min"),
+        "user": env("DJANGO_THROTTLE_USER", default="240/min"),
+        # Basket changes per signed-in user, or per IP for guests (Phase 5).
+        "basket": env("DJANGO_THROTTLE_BASKET", default="60/min"),
         # Public catalogue reads (Phase 4). Server-rendered storefront pages share
         # the Next.js server's IP address, so this per-IP limit is higher (KI-022).
         "catalogue": env("DJANGO_THROTTLE_CATALOGUE", default="600/min"),
@@ -244,10 +248,11 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": (
         "REST API for the SokoFresh storefront and rider screens. Generated from the "
         "Django code by drf-spectacular; do not edit the generated file by hand. "
-        "Sign-in endpoints are provided by django-allauth headless under /_allauth/ "
-        "and are documented by allauth, not in this file."
+        "Sign-in endpoints are provided by django-allauth headless under /_allauth/; "
+        "they are not in this file. Their paths, payloads and errors are documented "
+        "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.2.0",
+    "VERSION": "0.3.0",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,

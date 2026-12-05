@@ -88,7 +88,12 @@ def test_configured_limits():
         "user": "240/min",
         "catalogue": "600/min",  # Phase 4 public reads (KI-022)
         "catalogue_storefront": "6000/min",  # the storefront server's own bucket (D-061)
+        "basket": "60/min",  # Phase 5 basket writes
     }
+    assert settings.REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] == [
+        "apps.core.ratelimit.AnonAtomicThrottle",
+        "apps.core.ratelimit.UserAtomicThrottle",
+    ]
     assert settings.REST_FRAMEWORK["NUM_PROXIES"] == settings.ALLAUTH_TRUSTED_PROXY_COUNT == 0
     assert (
         settings.ACCOUNT_LOGIN_BY_CODE_TIMEOUT == settings.ACCOUNT_PHONE_VERIFICATION_TIMEOUT == 300
