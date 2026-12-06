@@ -229,6 +229,10 @@ describe("BasketView (F-4)", () => {
       </>,
     );
     expect(await screen.findByText("Price changed from KES 30 to KES 35.")).toBeInTheDocument();
+    // Changing the quantity does not count as seeing the change (F-32, corrected 2026-12-05).
+    await user.click(screen.getByRole("button", { name: "One more Sukuma wiki bunch" }));
+    await waitFor(() => expect(within(screen.getByRole("group")).getByText("2")).toBeInTheDocument());
+    expect(screen.getByText("Price changed from KES 30 to KES 35.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "OK, got it" }));
     await waitFor(() => expect(screen.queryByText("Price changed from KES 30 to KES 35.")).not.toBeInTheDocument());
   });
@@ -243,6 +247,17 @@ describe("BasketView (F-4)", () => {
     expect(screen.getByText("Sold out right now. It is not counted in your total.")).toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
     expect(screen.getByText("Not counted")).toBeInTheDocument();
+  });
+
+  it("a line whose stock is used by earlier lines counts 0, with a plain reason (contract v0.3.2)", async () => {
+    mockStore().setStock("sukuma-wiki", 4);
+    await addThroughApi({ meal_kit: "ugali-na-sukuma" }); // the kit uses 3 sukuma
+    await addThroughApi({ product: "sukuma-wiki" }); // 4 in total: fits
+    mockStore().setStock("sukuma-wiki", 3); // now the kit (first line) takes all of it
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    expect(await screen.findByText("Other items in your basket use the stock of this item, so it is not counted in your total.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "One more Sukuma wiki bunch" })).toHaveAccessibleDescription("None left for this line");
+    expect(screen.getByRole("region", { name: "Basket summary" })).toHaveTextContent("SubtotalKES 360"); // the kit only
   });
 
   it("Remove keeps keyboard focus inside the basket", async () => {

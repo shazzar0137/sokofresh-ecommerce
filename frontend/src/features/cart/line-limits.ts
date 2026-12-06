@@ -15,7 +15,7 @@ export function increaseBlockedReason(line: BasketLine): string | null {
   }
   const limited = line.warnings.find((w) => w.code === "limited_stock");
   if (limited && typeof limited.available_quantity === "number" && line.quantity >= limited.available_quantity) {
-    return `Only ${limited.available_quantity} available`;
+    return limited.available_quantity === 0 ? "None left for this line" : `Only ${limited.available_quantity} available`;
   }
   if (line.quantity >= MAX_LINE_QUANTITY) return `Up to ${MAX_LINE_QUANTITY} per item`;
   return null;

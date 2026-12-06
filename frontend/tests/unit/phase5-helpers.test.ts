@@ -68,6 +68,9 @@ describe("increaseBlockedReason", () => {
     expect(increaseBlockedReason(line({ quantity: 3, warnings: [warning("limited_stock", { available_quantity: 3 })] }))).toBe("Only 3 available");
     expect(increaseBlockedReason(line({ quantity: 2, warnings: [warning("limited_stock", { available_quantity: 3 })] }))).toBeNull();
   });
+  it("0 available on an available line: stock used by earlier lines (contract v0.3.2)", () => {
+    expect(increaseBlockedReason(line({ quantity: 1, warnings: [warning("limited_stock", { available_quantity: 0 })] }))).toBe("None left for this line");
+  });
   it("blocks unavailable lines with the reason", () => {
     expect(increaseBlockedReason(line({ is_available: false, warnings: [warning("unavailable", { reason: "not_sold" })] }))).toBe("No longer on sale");
     expect(increaseBlockedReason(line({ is_available: false, warnings: [warning("unavailable", { reason: "out_of_stock" })] }))).toBe("Sold out right now");

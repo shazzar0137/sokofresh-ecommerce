@@ -1,6 +1,30 @@
 import { expect, test } from "@playwright/test";
 
 /**
+ * Behind the real TLS edge the browser's Origin is the shop's address
+ * (https://www.sokofresh.example in Real-stack CI), and production Django only
+ * accepts writes from the origins it trusts (DJANGO_CSRF_TRUSTED_ORIGINS). In
+ * CI the browser really runs on http://localhost:3100, so with E2E_SITE_ORIGIN
+ * set, the Origin of the page's own writes is presented as that address, like
+ * the edge simulation's X-Forwarded-Proto (playwright.config.ts). Chrome does
+ * not let a passed-through request change its Origin, so Playwright sends these
+ * writes itself (route.fetch, same cookies) and hands the answer to the page.
+ */
+const siteOrigin = process.env.E2E_SITE_ORIGIN;
+test.beforeEach(async ({ page, baseURL }) => {
+  if (!siteOrigin || !baseURL) return;
+  const own = new URL(baseURL).origin;
+  await page.route(
+    (url) => url.origin === own && /^\/(api\/v1|_allauth)\//.test(url.pathname),
+    async (route) => {
+      const request = route.request();
+      if (request.method() === "GET") return route.continue();
+      await route.fulfill({ response: await route.fetch({ headers: { ...request.headers(), origin: siteOrigin } }) });
+    },
+  );
+});
+
+/**
  * Runs only with a real Django backend (E2E_BACKEND_ORIGIN, see
  * playwright.config.ts) seeded with `seed_demo_catalogue --with-store-settings`.
  * It checks the storefront against the actual API rather than fixtures, so it

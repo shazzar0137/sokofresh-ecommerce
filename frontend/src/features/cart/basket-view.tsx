@@ -180,7 +180,9 @@ function lineWarningText(line: BasketLine): string[] {
       return [w.reason === "not_sold" ? "No longer on sale. It is not counted in your total; remove it when you are ready." : "Sold out right now. It is not counted in your total."];
     }
     if (w.code === "limited_stock") {
-      return [`Only ${w.available_quantity ?? 0} available now: ${line.counted_quantity} counted in your total.`];
+      // 0 on an available line: the stock is taken by earlier lines in this basket (contract, 2026-12-05).
+      if (!w.available_quantity) return ["Other items in your basket use the stock of this item, so it is not counted in your total."];
+      return [`Only ${w.available_quantity} available now: ${line.counted_quantity} counted in your total.`];
     }
     if (w.code === "price_changed") {
       return [`Price changed from ${formatKESOrDash(w.previous_price_kes)} to ${formatKESOrDash(w.price_kes)}.`];

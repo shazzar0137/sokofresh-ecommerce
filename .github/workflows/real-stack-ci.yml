@@ -133,6 +133,9 @@ jobs:
           CI: "1"
           E2E_BACKEND_ORIGIN: http://127.0.0.1:8000
           E2E_SIMULATE_TLS_EDGE: "1"
+          # Basket and sign-in writes (Phase 5) present the shop's address as their
+          # Origin, as behind the real edge; must be in DJANGO_CSRF_TRUSTED_ORIGINS.
+          E2E_SITE_ORIGIN: https://www.sokofresh.example
         run: npx playwright test real-backend --project=chromium-desktop
       - name: Server logs
         if: always()

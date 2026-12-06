@@ -159,13 +159,19 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
     return used;
   }
 
-  /** The most of this item the basket could hold, given every other line (F-26). */
-  function maxFor(basket: BasketState, kind: "product" | "meal_kit", slug: string, exceptLineId?: string): number {
+  /**
+   * The most of this item the basket could hold, given the other lines (F-26).
+   * `earlierOnly`: count only lines before this one, as the backend does when it
+   * serves stock to lines in basket order (contract note 2026-12-05).
+   */
+  function maxFor(basket: BasketState, kind: "product" | "meal_kit", slug: string, exceptLineId?: string, earlierOnly = false): number {
     const perUnit = usage(kind, slug, 1);
     let max = MAX_QUANTITY;
+    const own = basket.lines.findIndex((l) => l.id === exceptLineId);
+    const others = earlierOnly && own >= 0 ? basket.lines.slice(0, own) : basket.lines;
     for (const [product, unitsPerItem] of perUnit) {
       let usedElsewhere = 0;
-      for (const line of basket.lines) {
+      for (const line of others) {
         if (line.id === exceptLineId) continue;
         usedElsewhere += usage(line.kind, line.slug, line.quantity).get(product) ?? 0;
       }
@@ -198,10 +204,11 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
     const lines: BasketLine[] = basket.lines.map((line) => {
       const available = itemAvailable(line.kind, line.slug);
       const price = priceOf(line.kind, line.slug);
-      const max = maxFor(basket, line.kind, line.slug, line.id);
+      const max = maxFor(basket, line.kind, line.slug, line.id, true);
+      const shopHasNone = [...usage(line.kind, line.slug, 1).keys()].some((product) => stockOf(product) === 0);
       const warnings: S["LineWarning"][] = [];
       let counted = line.quantity;
-      if (!available || max === 0) {
+      if (!available || shopHasNone) {
         counted = 0;
         warnings.push({ code: "unavailable", reason: available ? "out_of_stock" : "not_sold", available_quantity: null, previous_price_kes: null, price_kes: null });
       } else if (line.quantity > max) {
@@ -233,7 +240,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
         counted_quantity: counted,
         line_total_kes: price * counted,
         kit_saving_kes: kitSaving * counted,
-        is_available: available && max > 0,
+        is_available: available && !shopHasNone,
         warnings,
       } satisfies BasketLine;
     });
@@ -254,7 +261,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
     const warnings: S["BasketWarning"][] = [];
     if (basket.mergedNote) warnings.push(basket.mergedNote);
     if (basket.zone && !zone) {
-      warnings.push({ code: "zone_unavailable", zone: basket.zone, lines_added: null, lines_combined: null, quantity_capped: null, lines_not_merged: null });
+      warnings.push({ code: "zone_unavailable", zone: basket.zone, lines_added: null, lines_combined: null, quantity_capped: null, lines_not_merged: null, items_not_merged: null });
     }
     return {
       lines,
@@ -349,8 +356,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
         const refusal = setQuantity(basket, line.kind, line.slug, quantity, line);
         if (refusal) return refusal;
       }
-      line.quantity = quantity;
-      line.seenPrice = priceOf(line.kind, line.slug); // changing a line clears its price warning (F-32)
+      line.quantity = quantity; // the price warning stays until POST /basket/review (F-32, corrected 2026-12-05)
       touch(basket);
       return ok(basket);
     },
@@ -427,6 +433,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
       let combined = 0;
       let capped = 0;
       let notMerged = 0;
+      const notMergedSlugs: string[] = [];
       for (const line of guest.lines) {
         const same = saved.lines.find((l) => l.kind === line.kind && l.slug === line.slug);
         const max = maxFor(saved, line.kind, line.slug, same?.id);
@@ -437,18 +444,30 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
           combined += 1;
         } else if (saved.lines.length >= MAX_LINES) {
           notMerged += 1;
+          notMergedSlugs.push(line.slug);
         } else {
           const quantity = Math.min(line.quantity, max, MAX_QUANTITY);
           if (quantity < line.quantity) capped += 1;
           if (quantity > 0) {
             saved.lines.push({ ...line, id: newLineId(), quantity });
             added += 1;
-          } else notMerged += 1;
+          } else {
+            notMerged += 1;
+            notMergedSlugs.push(line.slug);
+          }
         }
       }
       if (guest.lines.length > 0 || guest.zone) {
         if (guest.zone && (!saved.updatedAt || (guest.updatedAt && guest.updatedAt > saved.updatedAt))) saved.zone = guest.zone;
-        saved.mergedNote = { code: "basket_merged", zone: null, lines_added: added, lines_combined: combined, quantity_capped: capped, lines_not_merged: notMerged };
+        saved.mergedNote = {
+          code: "basket_merged",
+          zone: null,
+          lines_added: added,
+          lines_combined: combined,
+          quantity_capped: capped,
+          lines_not_merged: notMerged,
+          items_not_merged: notMergedSlugs,
+        };
         touch(saved);
       }
       state.basket = saved;
