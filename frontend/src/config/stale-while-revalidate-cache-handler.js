@@ -20,6 +20,8 @@
  * Imports an internal Next.js module (pinned version 16.4.6); the unit test
  * fails if a Next.js upgrade changes it.
  */
+// Next.js loads cache handlers as CommonJS modules (cacheHandlers docs), so this file uses require().
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const { createDefaultCacheHandler } = require("next/dist/server/lib/cache-handlers/default");
 
 const MAX_BYTES = 50 * 1024 * 1024; // the built-in handler's default size

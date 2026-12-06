@@ -40,7 +40,7 @@ export function buildNextConfig({
   // Serve cached catalogue data until `expire` while it refreshes in the
   // background (stale-while-revalidate; review PERF-1, D-073).
   cacheHandlers: {
-    default: require.resolve("./src/config/stale-while-revalidate-cache-handler.cjs"),
+    default: require.resolve("./src/config/stale-while-revalidate-cache-handler.js"),
   },
   partialPrefetching: true,
   turbopack: {

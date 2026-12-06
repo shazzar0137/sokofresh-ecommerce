@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
-const { createStaleWhileRevalidateHandler } = require("../../src/config/stale-while-revalidate-cache-handler.cjs") as {
+const { createStaleWhileRevalidateHandler } = require("../../src/config/stale-while-revalidate-cache-handler.js") as {
   createStaleWhileRevalidateHandler: (maxBytes?: number, now?: () => number) => {
     get: (key: string, softTags: string[]) => Promise<{ revalidate: number; expire: number; value: ReadableStream<Uint8Array> } | undefined>;
     set: (key: string, entry: Promise<unknown>) => Promise<void>;
