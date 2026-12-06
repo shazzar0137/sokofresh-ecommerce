@@ -1,12 +1,17 @@
 "use client";
 
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
 
 import { PlainAddButton, type AddButtonProps } from "@/features/cart/plain-add-button";
 
 // If the chunk cannot load (patchy data, or a new deploy while the tab was open),
 // the plain button stays: it still adds (review ARC-1).
-const BasketControl = lazy(() => import("@/features/cart/basket-control").catch(() => ({ default: PlainAddButton })));
+// The API client is requested together with it (one round trip less, review PERF-3).
+const BasketControl = lazy(() => {
+  void import("@/features/cart/basket-api").catch(() => undefined);
+  return import("@/features/cart/basket-control").catch(() => ({ default: PlainAddButton }));
+});
+const noSubscription = () => () => {};
 
 /**
  * The "Add" / "Add whole kit" control, connected to the server basket (F-3).
@@ -23,9 +28,13 @@ const BasketControl = lazy(() => import("@/features/cart/basket-control").catch(
  *
  * JS budget (KI-018, D-072): the page's first JavaScript holds only the plain
  * button, which already works; the basket reader and stepper load straight
- * after the page.
+ * after the page. The server and hydration render the plain button, so it
+ * responds as soon as the page is interactive instead of waiting for the
+ * later chunk (reviews PERF-2, ARC-6).
  */
 export function AddToBasketButton(props: AddButtonProps) {
+  const enhanced = useSyncExternalStore(noSubscription, () => true, () => false);
+  if (!enhanced) return <PlainAddButton {...props} />;
   return (
     <Suspense fallback={<PlainAddButton {...props} />}>
       <BasketControl {...props} />

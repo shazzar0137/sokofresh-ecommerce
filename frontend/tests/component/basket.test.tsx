@@ -29,6 +29,11 @@ function Card({ slug = "sukuma-wiki", name = "Sukuma wiki bunch", kind = "produc
 
 beforeEach(setCsrfCookie);
 
+/** Lets the parts that load after the page (basket reader, message area) arrive. */
+async function settle() {
+  await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+}
+
 describe("AddToBasketButton with the server basket (F-3)", () => {
   it("adds only after the API confirms, then shows the stepper with focus on +", async () => {
     const user = userEvent.setup();
@@ -39,6 +44,7 @@ describe("AddToBasketButton with the server basket (F-3)", () => {
       }),
     );
     renderWithQuery(<Card />);
+    await settle();
     const add = await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" });
     await user.click(add);
     // While waiting: busy, no success yet.
@@ -55,6 +61,7 @@ describe("AddToBasketButton with the server basket (F-3)", () => {
   it("changes the quantity and removes at 1, returning focus to Add", async () => {
     const user = userEvent.setup();
     renderWithQuery(<Card />);
+    await settle();
     await user.click(await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" }));
     await user.click(await screen.findByRole("button", { name: "One more Sukuma wiki bunch" }));
     await waitFor(() => expect(within(screen.getByRole("group")).getByText("2")).toBeInTheDocument());

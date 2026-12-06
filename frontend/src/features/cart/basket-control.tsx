@@ -9,7 +9,15 @@ import { findLine, useBasket } from "./basket-query";
 import { itemKey, requestFocus, takeFocus } from "./focus-intent";
 import { increaseBlockedReason } from "./line-limits";
 import { PlainAddButton, type AddButtonProps } from "./plain-add-button";
-import { runBasketChange, type BasketActions } from "./run-basket-change";
+import { loadBasketActions, runBasketChange, type BasketActions } from "./run-basket-change";
+
+// The change code is fetched while the browser is idle, so the first tap does
+// not wait for it (on touch screens the hover prefetch comes too late; PERF-5).
+if (typeof window !== "undefined") {
+  const preload = () => void loadBasketActions().catch(() => undefined);
+  if ("requestIdleCallback" in window) window.requestIdleCallback(preload, { timeout: 4000 });
+  else setTimeout(preload, 2000);
+}
 
 /**
  * The live part of the Add control, loaded straight after the page rather

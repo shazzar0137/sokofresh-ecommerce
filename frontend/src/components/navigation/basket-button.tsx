@@ -38,7 +38,10 @@ export function BasketButton({
       <span aria-hidden="true" className="hidden sm:inline">
         Basket
       </span>
-      {hasCount ? <span aria-hidden="true">({count})</span> : null}
+      {/* The count's place is kept before it is known, so nothing moves when it arrives (PERF-7). */}
+      <span aria-hidden="true" className={hasCount ? undefined : "invisible"}>
+        ({hasCount ? count : 0})
+      </span>
     </>
   );
   if (asButton) {

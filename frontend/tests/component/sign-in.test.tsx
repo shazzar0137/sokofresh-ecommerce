@@ -258,7 +258,7 @@ describe("Account menu (F-1)", () => {
     setNavigation("/shop");
     const user = userEvent.setup();
     renderWithQuery(<AccountButton />);
-    const button = screen.getByRole("button", { name: "Account" });
+    const button = await screen.findByRole("button", { name: "Account" }); // the menu loads after the page
     expect(button).toHaveAttribute("aria-expanded", "false");
     await user.click(button);
     expect(button).toHaveAttribute("aria-expanded", "true");
@@ -286,7 +286,7 @@ describe("Account menu (F-1)", () => {
       </>,
     );
     const reset = vi.spyOn(client, "resetQueries");
-    await user.click(screen.getByRole("button", { name: "Account" }));
+    await user.click(await screen.findByRole("button", { name: "Account" }));
     expect(await screen.findByText(/Signed in as/)).toHaveTextContent("Signed in as +2547*****111");
     expect(document.body).not.toHaveTextContent("712000111");
     await user.click(screen.getByRole("button", { name: "Sign out" }));
@@ -299,7 +299,7 @@ describe("Account menu (F-1)", () => {
   it("Escape closes the panel and returns focus to the button", async () => {
     const user = userEvent.setup();
     renderWithQuery(<AccountButton />);
-    const button = screen.getByRole("button", { name: "Account" });
+    const button = await screen.findByRole("button", { name: "Account" }); // the menu loads after the page
     await user.click(button);
     await screen.findByRole("link", { name: "Sign in" });
     await user.keyboard("{Escape}");
