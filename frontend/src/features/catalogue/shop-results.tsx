@@ -64,9 +64,9 @@ export async function ShopResults({ searchParams }: { searchParams: Promise<RawS
         </p>
       ) : null}
       {productsResult === null ? (
-        <NoResults params={params} activeCategory={null} unknownCategory />
+        <NoResults params={params} activeCategory={null} unknownCategory categories={categories} />
       ) : productsResult.ok ? (
-        <Results params={params} page={productsResult.data} activeCategory={activeCategory} categoriesKnown={categoriesResult.ok} />
+        <Results params={params} page={productsResult.data} activeCategory={activeCategory} categoriesKnown={categoriesResult.ok} categories={categories} />
       ) : (
         <ShopError params={params} status={productsResult.error.status} error={productsResult.error} />
       )}
@@ -79,18 +79,24 @@ function Results({
   page,
   activeCategory,
   categoriesKnown,
+  categories,
 }: {
   params: ShopParams;
   page: ProductPage;
   activeCategory: CategoryModel | null;
   categoriesKnown: boolean;
+  categories: readonly CategoryModel[];
 }) {
   const products = mapProducts(page.results, serverMapOptions());
+  // Products the mapper dropped (invalid data) are not counted (integration
+  // review INT-5). Only this page's drops are known; the backend should not send
+  // such records at all (CONTRACTS FB-1).
+  const shownCount = page.count - (page.results.length - products.length);
   const totalPages = Math.max(1, Math.ceil(page.count / SHOP_PAGE_SIZE));
   const unknownCategory = params.category !== null && categoriesKnown && activeCategory === null;
 
   if (page.count === 0) {
-    return <NoResults params={params} activeCategory={activeCategory} unknownCategory={unknownCategory} />;
+    return <NoResults params={params} activeCategory={activeCategory} unknownCategory={unknownCategory} categories={categories} />;
   }
 
 
@@ -99,7 +105,7 @@ function Results({
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         {/* Announced after a search or filter change (the page title stays "Shop"). */}
         <p role="status" className="text-sub text-ink">
-          {page.count} {page.count === 1 ? "product" : "products"}
+          {shownCount} {shownCount === 1 ? "product" : "products"}
           {params.q ? ` for “${params.q}”` : null}
           {activeCategory ? (
             <>
@@ -152,16 +158,17 @@ function SortLinks({ params }: { params: ShopParams }) {
   );
 }
 
-const EXAMPLE_SEARCHES = ["sukuma", "nyanya", "mangoes", "unga"];
-
 function NoResults({
   params,
   activeCategory,
   unknownCategory,
+  categories,
 }: {
   params: ShopParams;
   activeCategory: CategoryModel | null;
   unknownCategory: boolean;
+  /** The shop's own categories (from the API) offered as the next step; none if unknown (INT-7). */
+  categories: readonly CategoryModel[];
 }) {
   if (unknownCategory) {
     return (
@@ -183,19 +190,24 @@ function NoResults({
         description={
           <>
             <p>Check the spelling, or try the English or Swahili name.</p>
-            <p className="mt-3">Try:</p>
-            <ul aria-label="Suggested searches" className="mt-2 flex flex-wrap justify-center gap-2">
-              {EXAMPLE_SEARCHES.map((term) => (
-                <li key={term}>
-                  <Link
-                    href={shopHref(params, { q: term, category: null })}
-                    className="inline-flex min-h-11 items-center rounded-pill border-2 border-border-strong bg-card px-4 font-semibold text-ink hover:bg-tint"
-                  >
-                    {term}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            {categories.length > 0 ? (
+              <>
+                <p className="mt-3">Or browse a category:</p>
+                <ul aria-label="Categories" className="mt-2 flex flex-wrap justify-center gap-2">
+                  {categories.map((category) => (
+                    <li key={category.slug}>
+                      <Link
+                        href={shopHref(params, { q: null, category: category.slug })}
+                        className="inline-flex min-h-11 items-center gap-1 rounded-pill border-2 border-border-strong bg-card px-4 font-semibold text-ink hover:bg-tint"
+                      >
+                        <span lang="sw">{category.localName}</span>
+                        <span className="font-normal text-ink-muted">({category.name})</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
           </>
         }
         action={

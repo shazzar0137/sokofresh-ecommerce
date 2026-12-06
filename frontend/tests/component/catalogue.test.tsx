@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MealKitCard, MealKitGrid } from "@/components/meal-kits/meal-kit-card";
 import { CatalogueProductCard, ProductGrid } from "@/components/products/catalogue-product-card";
 import { CategoryTabs } from "@/components/products/category-tabs";
-import { mapCategory, mapMealKits, mapProducts } from "@/features/catalogue/mappers";
+import { mapCategory, mapMealKit, mapMealKits, mapProducts } from "@/features/catalogue/mappers";
 import { categories, mealKits, products } from "@/mocks/fixtures/catalogue";
 
 import { renderWithQuery } from "../support/render";
@@ -134,5 +134,14 @@ describe("MealKitCard (FE-10, FE-11)", () => {
     expect(articles[0]).toHaveClass("bg-brand");
     expect(articles[1]).toHaveClass("bg-ink");
     expect(articles[2]).toHaveClass("bg-accent");
+  });
+});
+
+describe("MealKitCard Swahili name (A11Y-4/API-9)", () => {
+  it("shows it, marked as Swahili, inside the kit's heading", () => {
+    const kit = mapMealKit({ ...mealKits[0]!, name_sw: "Ugali na sukuma wiki" }, { allowedImageOrigins: [] })!;
+    renderWithQuery(<MealKitCard kit={kit} />);
+    const heading = screen.getByRole("heading", { name: /Ugali na sukuma/ });
+    expect(heading.querySelector('[lang="sw"]')).toHaveTextContent("Ugali na sukuma wiki");
   });
 });

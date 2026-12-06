@@ -37,6 +37,11 @@ export function buildNextConfig({
   return {
   // Next.js 16 defaults from create-next-app.
   cacheComponents: true,
+  // Serve cached catalogue data until `expire` while it refreshes in the
+  // background (stale-while-revalidate; review PERF-1, D-073).
+  cacheHandlers: {
+    default: require.resolve("./src/config/stale-while-revalidate-cache-handler.cjs"),
+  },
   partialPrefetching: true,
   turbopack: {
     // MSW's browser module has no server build; see src/mocks/msw-browser-server-stub.ts.

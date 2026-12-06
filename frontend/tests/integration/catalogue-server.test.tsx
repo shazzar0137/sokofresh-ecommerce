@@ -12,7 +12,7 @@ import { MealKitResults } from "@/features/catalogue/meal-kit-results";
 import { fetchProducts, fetchStoreSettings } from "@/features/catalogue/server/catalogue-api";
 import { load } from "@/features/catalogue/server/load";
 import { ShopResults } from "@/features/catalogue/shop-results";
-import { deliveryZones, products, storeSettings, visibleProductNames } from "@/mocks/fixtures/catalogue";
+import { categories, deliveryZones, products, storeSettings, visibleProductNames } from "@/mocks/fixtures/catalogue";
 import { server } from "@/mocks/node";
 
 import { renderWithQuery } from "../support/render";
@@ -106,7 +106,8 @@ describe("ShopResults (FE-03..FE-06)", () => {
     const list = screen.getByRole("list", { name: "Products" });
     expect(within(list).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(visibleProductNames);
     expect(screen.queryByText("Tilapia 1kg")).not.toBeInTheDocument();
-    expect(summary()).toHaveTextContent(`${products.length} products`);
+    // The count leaves out the product the mapper dropped (integration review INT-5).
+    expect(summary()).toHaveTextContent(`${products.length - 1} products`);
   });
 
   it("searches in Swahili and English through the API", async () => {
@@ -150,7 +151,10 @@ describe("ShopResults (FE-03..FE-06)", () => {
   it("no results: suggestions and a way back", async () => {
     renderWithQuery(await ShopResults({ searchParams: sp({ q: "zzzz" }) }));
     expect(screen.getByRole("heading", { name: "No products match “zzzz”" })).toBeInTheDocument();
-    expect(within(screen.getByRole("list", { name: "Suggested searches" })).getAllByRole("link")[0]).toHaveAttribute("href", "/shop?q=sukuma");
+    // The next step is the shop's own categories from the API, not fixed words (INT-7).
+    const first = within(screen.getByRole("list", { name: "Categories" })).getAllByRole("link")[0]!;
+    expect(first).toHaveAttribute("href", `/shop?category=${categories[0]!.slug}`);
+    expect(first.querySelector('[lang="sw"]')).toHaveTextContent(categories[0]!.name_sw);
     expect(screen.getByRole("link", { name: "Clear search" })).toHaveAttribute("href", "/shop");
   });
 
@@ -324,7 +328,8 @@ describe("Home sections with data", () => {
     expect(screen.getByText("Delivery areas are unavailable right now.")).toBeInTheDocument();
     expect(screen.getByRole("search")).toBeInTheDocument();
     // The live basket button (Phase 5) opens the slide-over basket after hydration.
-    expect(screen.getByRole("button", { name: /^Basket/ })).toBeInTheDocument();
+    // A plain link first, then the live button once its code has loaded (D-072).
+    expect(await screen.findByRole("button", { name: /^Basket/ })).toBeInTheDocument();
   });
 
   it("footer: contacts from settings", async () => {

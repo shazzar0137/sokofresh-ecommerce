@@ -98,12 +98,12 @@ test.describe("shop: filters, search and URL state", () => {
     expect(new Set(calls)).toEqual(new Set([new URL(page.url()).origin]));
   });
 
-  test("empty results suggest other searches", async ({ page }) => {
+  test("empty results offer the shop's own categories (INT-7)", async ({ page }) => {
     await page.goto("/shop?q=zzzz");
     await expect(page.getByRole("heading", { name: "No products match “zzzz”" })).toBeVisible();
-    await page.getByRole("list", { name: "Suggested searches" }).getByRole("link", { name: "sukuma" }).click();
-    await expect(page).toHaveURL(/\/shop\?q=sukuma$/);
-    await expectProducts(page, ["Sukuma wiki bunch"], "Search results for sukuma");
+    await page.getByRole("list", { name: "Categories" }).getByRole("link", { name: /^Matunda/ }).click();
+    await expect(page).toHaveURL(/\/shop\?category=matunda$/);
+    await expect(page.getByRole("list", { name: "Products" }).getByRole("article").first()).toBeVisible();
   });
 
   test("one letter shows a hint and all products", async ({ page }) => {

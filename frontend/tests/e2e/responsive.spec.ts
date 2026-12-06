@@ -175,3 +175,14 @@ for (const width of [768, 1024, 1280]) {
     }
   });
 }
+
+test("404 page at 360 px with 200% text: the way home fits on screen (integration review A11Y-3)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/no-such-page");
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const box = (await page.getByRole("link", { name: "Go to the home page" }).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+});
