@@ -246,6 +246,7 @@ test.describe("responsive: basket and sign-in", () => {
         await page.goto("/shop");
         await ready(page);
         await page.getByRole("button", { name: "Add Sukuma wiki bunch to basket" }).click();
+        await basketButton(page, 1); // the add has finished before leaving the page
         for (const path of ["/basket", "/sign-in"]) {
           await fakeTurnstile(page);
           await page.goto(path);
