@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
-import { announceBasket } from "./basket-notice";
 import { itemKey, requestFocus, takeFocus } from "./focus-intent";
+import { loadBasketActions, runBasketChange } from "./run-basket-change";
 
 export interface AddButtonProps {
   slug: string;
@@ -17,8 +17,6 @@ export interface AddButtonProps {
   variant?: "primary" | "light";
   className?: string;
 }
-
-export const loadBasketActions = () => import("./basket-actions");
 
 /**
  * The Add button itself, without reading the basket: part of the first page
@@ -61,12 +59,9 @@ export function PlainAddButton({ slug, kind, itemName, soldOut = false, label = 
         if (busy) return;
         setBusy(true);
         try {
-          const actions = await loadBasketActions();
-          if (await actions.addToBasket(queryClient, kind === "meal-kit" ? "meal_kit" : "product", slug, itemName)) {
+          if (await runBasketChange(itemName, (a) => a.addToBasket(queryClient, kind === "meal-kit" ? "meal_kit" : "product", slug, itemName))) {
             requestFocus(key, "increase");
           }
-        } catch {
-          announceBasket(`${itemName}: not added. We couldn't reach SokoFresh. Check your connection and try again.`, "error");
         } finally {
           setBusy(false);
         }

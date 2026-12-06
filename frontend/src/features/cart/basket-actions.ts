@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { addLine, removeLine, reviewPrices, setLineQuantity, setZone } from "./basket-api";
-import { basketErrorMessage, itemCount, lineName } from "./basket-messages";
+import { basketErrorMessage, capitalise, itemCount, lineName } from "./basket-messages";
 import { announceBasket } from "./basket-notice";
 import { BASKET_QUERY_KEY, type Basket, type BasketItemKind, type BasketLine } from "./basket-query";
 
@@ -56,8 +56,4 @@ export function syncZone(queryClient: QueryClient, slug: string | null): Promise
 /** The customer has seen the changed prices (F-32). */
 export function acknowledgePriceChanges(queryClient: QueryClient): Promise<boolean> {
   return run(queryClient, "your basket", reviewPrices, () => "Thanks. The new prices are now shown in your basket.");
-}
-
-function capitalise(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }

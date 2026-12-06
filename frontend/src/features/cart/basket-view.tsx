@@ -19,11 +19,11 @@ import { formatKESOrDash } from "@/utils/money";
 
 import { CheckoutButton } from "./checkout-button";
 import { itemCount, lineName } from "./basket-messages";
+import { dismissMerge, mergeSummary, useRememberedMerge } from "./merge-notice";
 import { useBasket, type Basket, type BasketLine } from "./basket-query";
 import { increaseBlockedReason } from "./line-limits";
+import { runBasketChange, type BasketActions } from "./run-basket-change";
 
-type Actions = typeof import("./basket-actions");
-const loadActions = () => import("./basket-actions");
 
 /**
  * The basket (F-4, design p3): lines with − n + controls, kit contents,
@@ -106,27 +106,24 @@ export function BasketView({
 }
 
 function BasketWarnings({ basket }: { basket: Basket }) {
-  const notes: ReactNode[] = [];
-  for (const warning of basket.warnings) {
-    if (warning.code === "basket_merged") {
-      const added = (warning.lines_added ?? 0) + (warning.lines_combined ?? 0);
-      notes.push(
-        <Note key="merged" tone="info">
-          We added the {added === 1 ? "item" : "items"} from before you signed in to your saved basket.
-          {warning.quantity_capped ? " Some quantities were lowered to what is in stock." : ""}
-          {warning.lines_not_merged ? ` ${warning.lines_not_merged} could not be added (your basket holds at most 50 different items).` : ""}
-        </Note>,
-      );
-    }
-    if (warning.code === "zone_unavailable") {
-      notes.push(
-        <Note key="zone" tone="warning">
-          We no longer deliver to your chosen area. Choose another area to see the delivery fee.
-        </Note>,
-      );
-    }
-  }
-  return notes.length ? <div className="flex flex-col gap-2">{notes}</div> : null;
+  // The merge result is kept for this tab until dismissed (merge-notice.ts).
+  const merged = useRememberedMerge();
+  const summary = merged ? mergeSummary(merged) : null;
+  const zoneGone = basket.warnings.some((w) => w.code === "zone_unavailable");
+  if (!summary && !zoneGone) return null;
+  return (
+    <div className="flex flex-col gap-2">
+      {summary ? (
+        <Note tone={(merged?.quantity_capped ?? 0) > 0 || (merged?.lines_not_merged ?? 0) > 0 ? "warning" : "info"}>
+          <span>{summary}</span>
+          <Button size="sm" variant="outline" className="mt-2 self-start" onClick={dismissMerge}>
+            OK<span className="sr-only">, hide this message</span>
+          </Button>
+        </Note>
+      ) : null}
+      {zoneGone ? <Note tone="warning">We no longer deliver to your chosen area. Choose another area to see the delivery fee.</Note> : null}
+    </div>
+  );
 }
 
 function PriceChangeReview({ basket }: { basket: Basket }) {
@@ -149,7 +146,7 @@ function PriceChangeReview({ basket }: { basket: Basket }) {
           if (busy) return;
           setBusy(true);
           try {
-            await (await loadActions()).acknowledgePriceChanges(queryClient);
+            await runBasketChange("your basket", (a) => a.acknowledgePriceChanges(queryClient));
           } finally {
             setBusy(false);
           }
@@ -202,11 +199,11 @@ function BasketLineRow({ line, mediaOrigins, onRemoved }: { line: BasketLine; me
   const tone = item?.tile_tone && item.tile_tone in TILE_TONES ? TILE_TONES[item.tile_tone as TileTone] : "bg-tint";
   const image = item?.image && isAllowedImageUrl(item.image.url, mediaOrigins) ? item.image : null;
 
-  async function act(change: (actions: Actions) => Promise<boolean>, removes = false) {
+  async function act(change: (actions: BasketActions) => Promise<boolean>, removes = false) {
     if (busy) return;
     setBusy(true);
     try {
-      const ok = await change(await loadActions());
+      const ok = await runBasketChange(lineName(line), change);
       if (ok && removes) onRemoved();
     } finally {
       setBusy(false);

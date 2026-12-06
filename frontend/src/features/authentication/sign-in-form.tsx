@@ -12,7 +12,7 @@ import { TextField } from "@/components/forms/text-field";
 import { Button } from "@/components/ui/button";
 import { turnstileSiteKey } from "@/config/public-env";
 import { announceBasket } from "@/features/cart/basket-notice";
-import { BASKET_QUERY_KEY } from "@/features/cart/basket-query";
+import { markJustSignedIn } from "@/features/cart/merge-notice";
 import { formatKenyanMobileLocal, kenyanMobileSchema } from "@/utils/phone";
 
 import { AuthError, authMessageFor, confirmCode, requestCode } from "./allauth";
@@ -157,9 +157,10 @@ export function SignInForm() {
     try {
       const user = await confirmCode(code);
       queryClient.setQueryData(SESSION_QUERY_KEY, user);
-      // The backend has combined the guest basket with the saved one (F-30).
-      await queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
-      announceBasket("You are signed in.");
+      // The basket is NOT read here: the backend sends the "baskets combined"
+      // result once, and the page the customer lands on must be the one that
+      // gets it (reviews ARC-4, API-1). That page also says "You are signed in".
+      markJustSignedIn();
       navigateFully(next);
     } catch (error) {
       if (error instanceof AuthError && error.code === "incorrect_code") {

@@ -1,12 +1,14 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { BasketButton } from "@/components/navigation/basket-button";
 import type { ZoneModel } from "@/features/catalogue/mappers";
 
+import { announceBasket } from "./basket-notice";
 import { useBasket } from "./basket-query";
+import { mergeSummary, rememberMerge, takeJustSignedIn } from "./merge-notice";
 import { useBasketZoneSync } from "./basket-zone-sync";
 
 const loadDrawer = () => import("./basket-drawer");
@@ -26,6 +28,17 @@ const noSubscription = () => () => {};
 export default function LiveBasketButtonImpl({ zones, mediaOrigins }: { zones: readonly ZoneModel[]; mediaOrigins: readonly string[] }) {
   const { data: basket } = useBasket();
   useBasketZoneSync(basket);
+
+  // After signing in: say so, and keep the one-time "baskets combined" result
+  // until the customer dismisses it (reviews ARC-4, API-1, UX-8).
+  useEffect(() => {
+    if (!basket) return;
+    const merged = basket.warnings.find((w) => w.code === "basket_merged");
+    if (merged) rememberMerge(merged);
+    const signedIn = takeJustSignedIn();
+    const summary = merged ? mergeSummary(merged) : null;
+    if (signedIn || summary) announceBasket([signedIn ? "You are signed in." : null, summary].filter(Boolean).join(" "));
+  }, [basket]);
   const pathname = usePathname();
   // false on the server and during hydration, true afterwards (no mismatch).
   const enhanced = useSyncExternalStore(noSubscription, () => true, () => false);

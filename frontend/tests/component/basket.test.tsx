@@ -378,4 +378,122 @@ describe("Delivery area ↔ basket zone (F-6)", () => {
     );
     expect(await screen.findByText("area: kitengela")).toBeInTheDocument();
   });
+
+  it("a choice made while an earlier one is being sent is kept and sent next (review ARC-7)", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.put("*/api/v1/basket/zone", async ({ request }) => {
+        sent.push(await request.clone().json());
+        await delay(80);
+        return undefined;
+      }),
+    );
+    function TwoChoices() {
+      const [, set] = useDeliveryArea();
+      return (
+        <>
+          <button type="button" onClick={() => set("ruaka")}>
+            choose Ruaka
+          </button>
+          <button type="button" onClick={() => set("kilimani")}>
+            choose Kilimani
+          </button>
+        </>
+      );
+    }
+    function Shown() {
+      const [slug] = useDeliveryArea();
+      return <p>area: {slug ?? "none"}</p>;
+    }
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <Card />
+        <TwoChoices />
+        <Shown />
+      </>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" }));
+    await screen.findByRole("button", { name: "Basket, 1 item" });
+    await user.click(screen.getByRole("button", { name: "choose Ruaka" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: "choose Kilimani" })); // while Ruaka is on its way
+    await waitFor(() => expect(sent).toEqual([{ zone: "ruaka" }, { zone: "kilimani" }]));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(screen.getByText("area: kilimani")).toBeInTheDocument();
+  });
+
+  it("another tab's change makes this tab read its basket again, without a loop (review ARC-2)", async () => {
+    let gets = 0;
+    let puts = 0;
+    server.use(
+      http.get("*/api/v1/basket", () => {
+        gets += 1;
+        return undefined;
+      }),
+      http.put("*/api/v1/basket/zone", () => {
+        puts += 1;
+        return undefined;
+      }),
+    );
+    const write = (path: string, body: object) =>
+      fetch(new URL(path, document.baseURI), { method: path.endsWith("zone") ? "PUT" : "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": "t" }, body: JSON.stringify(body) });
+    await write("/api/v1/basket/lines", { product: "sukuma-wiki" });
+    await write("/api/v1/basket/zone", { zone: "kilimani" });
+    function Shown() {
+      const [slug] = useDeliveryArea();
+      return <p>area: {slug ?? "none"}</p>;
+    }
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <Shown />
+      </>,
+    );
+    expect(await screen.findByText("area: kilimani")).toBeInTheDocument();
+    const putsBefore = puts;
+    const getsBefore = gets;
+    // The other tab sent Ruaka to the server and wrote it to localStorage.
+    await write("/api/v1/basket/zone", { zone: "ruaka" });
+    act(() => {
+      window.localStorage.setItem("sokofresh:delivery-area", "ruaka");
+      window.dispatchEvent(new StorageEvent("storage", { key: "sokofresh:delivery-area", newValue: "ruaka" }));
+    });
+    await waitFor(() => expect(gets).toBeGreaterThan(getsBefore)); // this tab reads its basket again
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(screen.getByText("area: ruaka")).toBeInTheDocument();
+    expect(puts - putsBefore).toBe(1); // only the other tab's own write: this tab sent nothing
+    expect(gets - getsBefore).toBeLessThanOrEqual(2); // no back-and-forth
+  });
 });
+
+describe("After signing in: the one-time merge result (reviews ARC-4, API-1/2, UX-8)", () => {
+  async function signInWithGuestBasket() {
+    const post = (path: string, body: object, extra: Record<string, string> = {}) =>
+      fetch(new URL(path, document.baseURI), { method: "POST", headers: { "Content-Type": "application/json", "X-CSRFToken": "t", ...extra }, body: JSON.stringify(body) });
+    await post("/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 2 });
+    await post("/_allauth/browser/v1/auth/code/request", { phone: "+254712000111" }, { "X-Turnstile-Token": "t" });
+    await post("/_allauth/browser/v1/auth/code/confirm", { code: "123456" });
+    window.sessionStorage.setItem("sokofresh:just-signed-in", "1");
+  }
+
+  it("the landing page announces it and the basket keeps showing it until dismissed", async () => {
+    await signInWithGuestBasket();
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <BasketNoticeRegion />
+      </>,
+    );
+    await waitFor(() => expect(status()).toHaveTextContent("You are signed in. We added 1 item from before you signed in to your account's basket."));
+    // The backend sends it once; later reads no longer carry it, but the basket still shows it.
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    expect(await screen.findByText("We added 1 item from before you signed in to your account's basket.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "OK, hide this message" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "OK, hide this message" })).not.toBeInTheDocument());
+    expect(window.sessionStorage.getItem("sokofresh:basket-merged")).toBeNull();
+  });
+});
+

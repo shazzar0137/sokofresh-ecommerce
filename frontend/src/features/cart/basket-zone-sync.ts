@@ -3,9 +3,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { adoptDeliveryArea, isAreaChoicePending, markAreaChoiceSynced, useDeliveryArea } from "@/features/delivery/delivery-area-store";
+import {
+  adoptDeliveryArea,
+  areaChoiceVersion,
+  isAreaChoicePending,
+  markAreaChoiceSynced,
+  onAreaChangedInOtherTab,
+  useDeliveryArea,
+} from "@/features/delivery/delivery-area-store";
 
-import type { Basket } from "./basket-query";
+import { BASKET_QUERY_KEY, type Basket } from "./basket-query";
 
 /**
  * Keeps the delivery area in the browser and the basket's zone on the server
@@ -13,34 +20,47 @@ import type { Basket } from "./basket-query";
  * is the source of truth for the fee and the free-delivery progress.
  *
  * 1. The visitor picks an area and has a basket → the area is sent to the basket.
- * 2. The basket already has a zone that differs (e.g. after signing in) → the
- *    browser takes the basket's zone.
+ * 2. The server's basket zone CHANGES (e.g. after signing in) → the browser
+ *    takes it. Only a change is adopted, not every difference: a tab holding an
+ *    older copy of the basket must not undo a newer choice (review ARC-2).
  * 3. The basket has items but no zone, and the browser has one → it is sent.
+ *
+ * When another tab changes the area, this tab reads its basket again instead
+ * of comparing with an old copy (ARC-2). A choice made while an earlier one
+ * is being sent is kept and sent next (ARC-7).
  *
  * Visitors without a basket are not sent anything: choosing an area while
  * browsing does not create a basket (or a session) on the server. The area is
  * sent once they add their first item (rule 3).
  *
  * An area the basket refused (e.g. one the shop has just closed) is not sent
- * again during this page view, so it cannot cause a loop of requests; the
- * browser then goes back to the basket's own zone (rule 2).
+ * again during this page view, so it cannot cause a loop of requests.
  */
 export function useBasketZoneSync(basket: Basket | undefined): void {
   const queryClient = useQueryClient();
   const [slug] = useDeliveryArea();
   const refused = useRef(new Set<string>());
   const inflight = useRef(false);
+  /** The server zone this tab last adopted or sent (undefined: none seen yet). */
+  const knownServerZone = useRef<string | null | undefined>(undefined);
+
+  useEffect(
+    () => onAreaChangedInOtherTab(() => void queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY })),
+    [queryClient],
+  );
 
   useEffect(() => {
     if (!basket || inflight.current) return;
     const basketZone = basket.zone?.slug ?? null;
     const hasBasket = basket.updated_at !== null;
+    const serverZoneChanged = knownServerZone.current !== basketZone;
+    knownServerZone.current = basketZone;
 
     let send: string | null | undefined;
     if (isAreaChoicePending()) {
       if (!hasBasket || slug === basketZone) markAreaChoiceSynced();
       else send = slug;
-    } else if (basketZone !== null && basketZone !== slug) {
+    } else if (basketZone !== null && basketZone !== slug && serverZoneChanged) {
       adoptDeliveryArea(basketZone);
     } else if (basketZone === null && slug !== null && basket.lines.length > 0) {
       send = slug;
@@ -52,16 +72,20 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
       markAreaChoiceSynced();
       return;
     }
+    const version = areaChoiceVersion();
     inflight.current = true;
     void import("./basket-actions")
       .then((actions) => actions.syncZone(queryClient, send))
       .catch(() => false)
       .then((ok) => {
-        if (!ok) refused.current.add(key);
+        if (ok) knownServerZone.current = send;
+        else refused.current.add(key);
       })
       .finally(() => {
         inflight.current = false;
-        markAreaChoiceSynced();
+        // Only this choice is done: a newer one stays pending and is sent next.
+        // (The basket in the cache changes with the reply, so this effect runs again.)
+        markAreaChoiceSynced(version);
       });
   }, [basket, slug, queryClient]);
 }

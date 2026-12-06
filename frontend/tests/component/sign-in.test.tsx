@@ -58,7 +58,7 @@ describe("SignInForm (F-1, F-2)", () => {
         <BasketNoticeRegion />
       </>,
     );
-    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const refetch = vi.spyOn(client, "invalidateQueries");
     await enterPhone(user);
     const code = await screen.findByLabelText("6-digit code");
     expect(code).toHaveAttribute("autocomplete", "one-time-code");
@@ -68,9 +68,10 @@ describe("SignInForm (F-1, F-2)", () => {
     await user.type(code, MOCK_SMS_CODE);
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalledWith("/basket"));
-    // The basket is read again: the backend combined the guest basket into the account's (F-30).
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: BASKET_QUERY_KEY });
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("You are signed in."));
+    // The basket is NOT read on this page: the next page must receive the one-time
+    // "baskets combined" result (reviews ARC-4, API-1); it also says "signed in".
+    expect(refetch).not.toHaveBeenCalledWith({ queryKey: BASKET_QUERY_KEY });
+    expect(window.sessionStorage.getItem("sokofresh:just-signed-in")).toBe("1");
   });
 
   it("never returns to another website (also via dot-segments, SEC-1)", async () => {

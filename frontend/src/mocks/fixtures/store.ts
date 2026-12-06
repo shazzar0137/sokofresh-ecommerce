@@ -215,7 +215,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
         counted = max;
         warnings.push({ code: "limited_stock", reason: null, available_quantity: max, previous_price_kes: null, price_kes: null });
       }
-      if (available && price !== line.seenPrice) {
+      if (available && !shopHasNone && price !== line.seenPrice) {
         warnings.push({ code: "price_changed", reason: null, available_quantity: null, previous_price_kes: line.seenPrice, price_kes: price });
       }
       const kit = line.kind === "meal_kit" ? kitRecord(line.slug) : undefined;
@@ -277,7 +277,9 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
   }
 
   function ok(basket: BasketState): MockResponse {
-    return { status: 200, body: render(basket), headers: { "Cache-Control": "private, no-store" } };
+    const response = { status: 200, body: render(basket), headers: { "Cache-Control": "private, no-store" } };
+    basket.mergedNote = null; // the backend sends it once, on the next basket answer of any kind
+    return response;
   }
 
   function touch(basket: BasketState) {
@@ -313,10 +315,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
     },
 
     getBasket(sid: string): MockResponse {
-      const basket = session(sid).basket;
-      const response = ok(basket);
-      basket.mergedNote = null; // shown once, like the backend's basket_merged
-      return response;
+      return ok(session(sid).basket);
     },
 
     addLine(sid: string, body: unknown): MockResponse {
@@ -426,7 +425,8 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
         account = { id: accounts.size + 1, basket: emptyBasket() };
         accounts.set(phone, account);
       }
-      // Combine the guest basket into the saved one (D-064, F-30).
+      // Combine the guest basket into the saved one, following the backend's
+      // merge_guest_basket (D-064, F-30; review ARC-9).
       const guest = state.basket;
       const saved = account.basket;
       let added = 0;
@@ -436,29 +436,33 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
       const notMergedSlugs: string[] = [];
       for (const line of guest.lines) {
         const same = saved.lines.find((l) => l.kind === line.kind && l.slug === line.slug);
-        const max = maxFor(saved, line.kind, line.slug, same?.id);
         if (same) {
-          const want = same.quantity + line.quantity;
-          same.quantity = Math.min(want, max, MAX_QUANTITY);
-          if (same.quantity < want) capped += 1;
+          const total = same.quantity + line.quantity;
+          const wanted = Math.min(total, MAX_QUANTITY);
+          const limit = maxFor(saved, line.kind, line.slug, same.id);
+          // Sold out or short: never below the larger of the two quantities (nothing dropped).
+          const quantity = Math.min(Math.max(limit >= wanted ? wanted : Math.max(limit, same.quantity, line.quantity), 1), MAX_QUANTITY);
+          if (quantity < total) capped += 1;
+          same.quantity = quantity;
           combined += 1;
-        } else if (saved.lines.length >= MAX_LINES) {
+        } else if (saved.lines.length < MAX_LINES) {
+          const limit = maxFor(saved, line.kind, line.slug);
+          let quantity = line.quantity;
+          if (limit >= 1 && limit < quantity) {
+            quantity = limit;
+            capped += 1;
+          }
+          saved.lines.push({ ...line, id: newLineId(), quantity }); // a sold-out item moves across too
+          added += 1;
+        } else {
           notMerged += 1;
           notMergedSlugs.push(line.slug);
-        } else {
-          const quantity = Math.min(line.quantity, max, MAX_QUANTITY);
-          if (quantity < line.quantity) capped += 1;
-          if (quantity > 0) {
-            saved.lines.push({ ...line, id: newLineId(), quantity });
-            added += 1;
-          } else {
-            notMerged += 1;
-            notMergedSlugs.push(line.slug);
-          }
         }
       }
-      if (guest.lines.length > 0 || guest.zone) {
-        if (guest.zone && (!saved.updatedAt || (guest.updatedAt && guest.updatedAt > saved.updatedAt))) saved.zone = guest.zone;
+      const guestIsNewer = !saved.updatedAt || (guest.updatedAt ?? "") >= saved.updatedAt;
+      const [newest, other] = guestIsNewer ? [guest, saved] : [saved, guest];
+      saved.zone = newest.zone ?? other.zone;
+      if (added + combined + capped + notMerged > 0) {
         saved.mergedNote = {
           code: "basket_merged",
           zone: null,
@@ -468,8 +472,8 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
           lines_not_merged: notMerged,
           items_not_merged: notMergedSlugs,
         };
-        touch(saved);
       }
+      if (guest.lines.length > 0 || guest.zone) touch(saved);
       state.basket = saved;
       state.user = { id: account.id, phone };
       return sessionResponse(sid);

@@ -5,13 +5,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { QuantityStepper } from "@/components/cart/quantity-stepper";
 
-import { announceBasket } from "./basket-notice";
 import { findLine, useBasket } from "./basket-query";
 import { itemKey, requestFocus, takeFocus } from "./focus-intent";
 import { increaseBlockedReason } from "./line-limits";
-import { loadBasketActions, PlainAddButton, type AddButtonProps } from "./plain-add-button";
-
-type Actions = Awaited<ReturnType<typeof loadBasketActions>>;
+import { PlainAddButton, type AddButtonProps } from "./plain-add-button";
+import { runBasketChange, type BasketActions } from "./run-basket-change";
 
 /**
  * The live part of the Add control, loaded straight after the page rather
@@ -36,15 +34,13 @@ function LineStepper({ line, ...props }: AddButtonProps & { line: NonNullable<Re
     if (takeFocus(key, "increase")) increaseRef.current?.focus();
   }, [key]);
 
-  async function act(change: (actions: Actions) => Promise<boolean>, removes = false) {
+  async function act(change: (actions: BasketActions) => Promise<boolean>, removes = false) {
     if (busy) return;
     setBusy(true);
     try {
       if (removes) requestFocus(key, "add");
-      const ok = await change(await loadBasketActions());
+      const ok = await runBasketChange(props.itemName, change);
       if (!ok && removes) takeFocus(key, "add");
-    } catch {
-      announceBasket(`${props.itemName}: not changed. We couldn't reach SokoFresh. Check your connection and try again.`, "error");
     } finally {
       setBusy(false);
     }

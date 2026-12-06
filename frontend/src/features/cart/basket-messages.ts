@@ -35,6 +35,6 @@ export function basketErrorMessage(error: unknown, itemName: string): string {
   return `${userMessageFor(error)} Your basket was not changed.`;
 }
 
-function capitalise(text: string): string {
+export function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

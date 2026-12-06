@@ -4,7 +4,9 @@ import { lazy, Suspense } from "react";
 
 import { PlainAddButton, type AddButtonProps } from "@/features/cart/plain-add-button";
 
-const BasketControl = lazy(() => import("@/features/cart/basket-control"));
+// If the chunk cannot load (patchy data, or a new deploy while the tab was open),
+// the plain button stays: it still adds (review ARC-1).
+const BasketControl = lazy(() => import("@/features/cart/basket-control").catch(() => ({ default: PlainAddButton })));
 
 /**
  * The "Add" / "Add whole kit" control, connected to the server basket (F-3).

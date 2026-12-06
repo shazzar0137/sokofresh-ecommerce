@@ -26,6 +26,8 @@ const listeners = new Set<() => void>();
 let memoryValue: string | null = null;
 /** True after the visitor picks an area, until the basket has been told. */
 let choicePending = false;
+/** Counts the visitor's choices, so a reply for an older choice cannot clear a newer one (review ARC-7). */
+let choiceVersion = 0;
 
 function read(): string | null {
   try {
@@ -59,11 +61,21 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+/** Calls `callback` when another tab changes the area (review ARC-2). Returns an unsubscribe function. */
+export function onAreaChangedInOtherTab(callback: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY) callback();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
 /** [selected slug or null, setter for the visitor's own choice]. On the server and before hydration the value is null. */
 export function useDeliveryArea(): [string | null, (slug: string | null) => void] {
   const slug = useSyncExternalStore(subscribe, read, () => null);
   const set = useCallback((next: string | null) => {
     choicePending = true;
+    choiceVersion += 1;
     write(next);
   }, []);
   return [slug, set];
@@ -74,8 +86,14 @@ export function isAreaChoicePending(): boolean {
   return choicePending;
 }
 
-export function markAreaChoiceSynced(): void {
-  choicePending = false;
+/** The current choice's number (see choiceVersion). */
+export function areaChoiceVersion(): number {
+  return choiceVersion;
+}
+
+/** Marks the choice as sent; with a version, only if no newer choice was made since. */
+export function markAreaChoiceSynced(version?: number): void {
+  if (version === undefined || version === choiceVersion) choicePending = false;
 }
 
 /** Takes the basket's zone from the server (not a new choice: nothing is sent back). */
@@ -89,4 +107,5 @@ export const __deliveryAreaStorageKey = STORAGE_KEY;
 export function __resetDeliveryAreaForTests(): void {
   memoryValue = null;
   choicePending = false;
+  choiceVersion = 0;
 }
