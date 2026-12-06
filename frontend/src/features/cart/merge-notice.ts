@@ -66,6 +66,11 @@ export function dismissMerge(): void {
   emit();
 }
 
+/** The kept result, outside React. */
+export function rememberedMerge(): Warning | null {
+  return read();
+}
+
 export function useRememberedMerge(): Warning | null {
   return useSyncExternalStore(
     (listener) => {

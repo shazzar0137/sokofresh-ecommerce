@@ -12,7 +12,7 @@ import { TextField } from "@/components/forms/text-field";
 import { Button } from "@/components/ui/button";
 import { turnstileSiteKey } from "@/config/public-env";
 import { announceBasket } from "@/features/cart/basket-notice";
-import { markJustSignedIn } from "@/features/cart/merge-notice";
+import { markJustSignedIn, rememberMerge } from "@/features/cart/merge-notice";
 import { formatKenyanMobileLocal, kenyanMobileSchema } from "@/utils/phone";
 
 import { AuthError, authMessageFor, confirmCode, requestCode } from "./allauth";
@@ -169,10 +169,18 @@ export function SignInForm() {
     try {
       const user = await confirmCode(code);
       queryClient.setQueryData(SESSION_QUERY_KEY, user);
-      // The basket is NOT read here: the backend sends the "baskets combined"
-      // result once, and the page the customer lands on must be the one that
-      // gets it (reviews ARC-4, API-1). That page also says "You are signed in".
-      markJustSignedIn();
+      // The backend sends the "baskets combined" result once, on the next basket
+      // answer. Read it here and keep it for this tab, so it survives the page
+      // change whatever request comes first (reviews ARC-4, API-1). If the read
+      // fails, sign-in still continues.
+      try {
+        const basket = await (await import("@/features/cart/basket-api")).getBasket();
+        const merged = basket.warnings.find((w) => w.code === "basket_merged");
+        if (merged) rememberMerge(merged);
+      } catch {
+        // The basket page still shows the combined basket itself.
+      }
+      markJustSignedIn(); // the next page says "You are signed in" with the result
       navigateFully(next);
     } catch (error) {
       if (error instanceof AuthError && error.code === "incorrect_code") {

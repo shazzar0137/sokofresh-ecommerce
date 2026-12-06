@@ -77,10 +77,25 @@ describe("SignInForm (F-1, F-2)", () => {
     await user.type(code, MOCK_SMS_CODE);
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalledWith("/basket"));
-    // The basket is NOT read on this page: the next page must receive the one-time
-    // "baskets combined" result (reviews ARC-4, API-1); it also says "signed in".
+    // The one-time "baskets combined" result is kept for this tab before leaving
+    // (reviews ARC-4, API-1); the next page says "signed in" with it.
     expect(refetch).not.toHaveBeenCalledWith({ queryKey: BASKET_QUERY_KEY });
     expect(window.sessionStorage.getItem("sokofresh:just-signed-in")).toBe("1");
+  });
+
+  it("keeps the 'baskets combined' result for the next page (ARC-4)", async () => {
+    await fetch(new URL("/api/v1/basket/lines", document.baseURI), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t" },
+      body: JSON.stringify({ product: "sukuma-wiki" }),
+    });
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalled());
+    expect(JSON.parse(window.sessionStorage.getItem("sokofresh:basket-merged")!)).toMatchObject({ code: "basket_merged", lines_added: 1 });
   });
 
   it("never returns to another website (also via dot-segments, SEC-1)", async () => {

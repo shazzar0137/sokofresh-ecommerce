@@ -8,7 +8,7 @@ import type { ZoneModel } from "@/features/catalogue/mappers";
 
 import { announceBasket } from "./basket-notice";
 import { useBasket } from "./basket-query";
-import { mergeSummary, rememberMerge, takeJustSignedIn } from "./merge-notice";
+import { mergeSummary, rememberedMerge, rememberMerge, takeJustSignedIn } from "./merge-notice";
 import { useBasketZoneSync } from "./basket-zone-sync";
 
 const loadDrawer = () => import("./basket-drawer");
@@ -33,11 +33,13 @@ export default function LiveBasketButtonImpl({ zones, mediaOrigins }: { zones: r
   // until the customer dismisses it (reviews ARC-4, API-1, UX-8).
   useEffect(() => {
     if (!basket) return;
-    const merged = basket.warnings.find((w) => w.code === "basket_merged");
-    if (merged) rememberMerge(merged);
+    const fresh = basket.warnings.find((w) => w.code === "basket_merged");
+    if (fresh) rememberMerge(fresh);
     const signedIn = takeJustSignedIn();
+    // Usually kept by the sign-in page before it left (sign-in-form.tsx).
+    const merged = fresh ?? (signedIn ? rememberedMerge() : null);
     const summary = merged ? mergeSummary(merged) : null;
-    if (signedIn || summary) announceBasket([signedIn ? "You are signed in." : null, summary].filter(Boolean).join(" "));
+    if (signedIn || (fresh && summary)) announceBasket([signedIn ? "You are signed in." : null, summary].filter(Boolean).join(" "));
   }, [basket]);
   const pathname = usePathname();
   // false on the server and during hydration, true afterwards (no mismatch).

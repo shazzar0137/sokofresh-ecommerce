@@ -313,6 +313,13 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
     isSignedIn(sid: string): boolean {
       return session(sid).user !== null;
     },
+    /** Django gives the visitor a new session key at sign-in and sign-out; the state moves with it. */
+    moveSession(fromSid: string, toSid: string) {
+      const state = sessions.get(fromSid);
+      if (!state) return;
+      sessions.set(toSid, state);
+      sessions.delete(fromSid);
+    },
 
     getBasket(sid: string): MockResponse {
       return ok(session(sid).basket);

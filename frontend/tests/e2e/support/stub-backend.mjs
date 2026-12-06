@@ -148,6 +148,11 @@ async function shop(req, res, url) {
     return true;
   }
   const body = write ? await readBody(req) : null;
+  const rotate = () => {
+    const next = randomUUID();
+    store.moveSession(sid, next);
+    setCookies.push(`sessionid=${next}; Path=/; HttpOnly; SameSite=Lax`, `csrftoken=${randomUUID().replaceAll("-", "")}; Path=/; SameSite=Lax`);
+  };
   const line = url.pathname.match(/^\/api\/v1\/basket\/lines\/([^/]+)$/)?.[1];
   const route = `${req.method} ${line ? "/api/v1/basket/lines/:id" : url.pathname}`;
   switch (route) {
@@ -158,9 +163,19 @@ async function shop(req, res, url) {
     case "PUT /api/v1/basket/zone": return send(store.setZone(sid, body)), true;
     case "POST /api/v1/basket/review": return send(store.review(sid)), true;
     case "GET /_allauth/browser/v1/auth/session": return send(store.session(sid)), true;
-    case "DELETE /_allauth/browser/v1/auth/session": return send(store.signOut(sid)), true;
+    case "DELETE /_allauth/browser/v1/auth/session": {
+      const answer = store.signOut(sid);
+      rotate(); // Django flushes the session at sign-out
+      return send(answer), true;
+    }
     case "POST /_allauth/browser/v1/auth/code/request": return send(store.requestCode(sid, body, req.headers["x-turnstile-token"] ?? null)), true;
-    case "POST /_allauth/browser/v1/auth/code/confirm": return send(store.confirmCode(sid, body)), true;
+    case "POST /_allauth/browser/v1/auth/code/confirm": {
+      const answer = store.confirmCode(sid, body);
+      // Django rotates the CSRF token and the session key at sign-in (review QA-3):
+      // the frontend must read the new token before its next write.
+      if (answer.status === 200) rotate();
+      return send(answer), true;
+    }
     default:
       return false;
   }

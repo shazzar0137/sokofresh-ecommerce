@@ -13,19 +13,27 @@ import { expect, test, type Page } from "@playwright/test";
 
 const MOCK_SMS_CODE = "123456"; // src/mocks/fixtures/store.ts
 
-/** A fresh invented number per test: the stub's accounts outlive one test (both browser projects share it). */
+/**
+ * A fresh invented number per test: the stub's accounts outlive one test (both
+ * browser projects share it). Time, worker and a counter keep it unique (QA-12).
+ */
+let phoneCounter = 0;
 function freshPhone(): string {
-  return `0712 ${String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0").replace(/(\d{3})(\d{3})/, "$1 $2")}`;
+  phoneCounter += 1;
+  const n = ((Date.now() % 10_000) * 100 + test.info().workerIndex * 10 + phoneCounter) % 1_000_000;
+  return `0712 ${String(n).padStart(6, "0").replace(/(\d{3})(\d{3})/, "$1 $2")}`;
 }
 
-async function fakeTurnstile(page: Page) {
+/** `firstToken: "fail"` makes the first widget hand over a token the backend refuses. */
+async function fakeTurnstile(page: Page, { firstToken = "e2e-token" }: { firstToken?: string } = {}) {
   await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: `window.turnstile = {
-        render(el, o) { setTimeout(() => { o.callback("e2e-token"); const p = document.createElement("p"); p.textContent = "Security check passed (test)"; el.appendChild(p); }, 50); return "w" + Math.random(); },
-        remove() {},
-      };`,
+      body: `(() => { let n = 0; const widgets = {}; window.turnstile = {
+        render(el, o) { n += 1; const id = "w" + n; const token = n === 1 ? ${JSON.stringify(firstToken)} : "e2e-token"; widgets[id] = el;
+          setTimeout(() => { if (!widgets[id]) return; o.callback(token); const p = document.createElement("p"); p.textContent = "Security check passed (test)"; el.appendChild(p); }, 50); return id; },
+        remove(id) { if (widgets[id]) widgets[id].replaceChildren(); delete widgets[id]; },
+      }; })();`,
     }),
   );
 }
@@ -123,6 +131,23 @@ test.describe("guest basket", () => {
     await expect(page.getByRole("banner").getByRole("button", { name: "Basket, 2 items" })).toBeFocused();
   });
 
+  test("if the live basket code cannot load, the page still works and Add still adds (ARC-1, QA-5)", async ({ page }) => {
+    // Block the later chunk that holds the stepper.
+    await page.route("**/_next/static/chunks/**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.text();
+      if (body.includes("One fewer")) return route.abort(); // only the stepper's code has this
+      return route.fulfill({ response, body });
+    });
+    await page.goto("/shop");
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(/Something went wrong/);
+    const add = page.getByRole("button", { name: "Add Sukuma wiki bunch to basket" });
+    await expect(add).toBeVisible();
+    await page.waitForTimeout(1000); // give the blocked chunk time to fail
+    await add.click();
+    await expect(page.locator("[data-basket-notice]")).toContainText("Added Sukuma wiki bunch.");
+  });
+
   test("removing the last item from a card goes back to Add, with focus", async ({ page }) => {
     await page.goto("/shop");
     await ready(page);
@@ -175,10 +200,13 @@ test.describe("sign-in and merging baskets (D-064)", () => {
   });
 
   test("wrong code and robot-check failure are explained; no open redirect", async ({ page }) => {
-    await fakeTurnstile(page);
-    await page.goto("/sign-in?next=//evil.example/");
-    await page.getByLabel(/Mobile number/).fill("0712 000 333");
+    await fakeTurnstile(page, { firstToken: "fail" }); // the backend refuses the first check (QA-10)
+    await page.goto("/sign-in?next=/..//evil.example/");
+    await page.getByLabel(/Mobile number/).fill(freshPhone());
     await expect(page.getByText("Security check passed (test)")).toBeVisible();
+    await page.getByRole("button", { name: "Send code" }).click();
+    await expect(page.getByText("We couldn't confirm you're not a robot. Please complete the check again.")).toBeVisible();
+    await expect(page.getByText("Security check passed (test)")).toBeVisible(); // a fresh widget
     await page.getByRole("button", { name: "Send code" }).click();
     await page.getByLabel("6-digit code").fill("000000");
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -239,7 +267,7 @@ test.describe("accessibility of the new screens (axe, WCAG 2.2 A/AA)", () => {
     await page.goto("/sign-in");
     await expect(page.getByText("Security check passed (test)")).toBeVisible();
     expect(await axe(page)).toEqual([]);
-    await page.getByLabel(/Mobile number/).fill("0712 000 444");
+    await page.getByLabel(/Mobile number/).fill(freshPhone());
     await page.getByRole("button", { name: "Send code" }).click();
     await expect(page.getByLabel("6-digit code")).toBeFocused();
     expect(await axe(page)).toEqual([]);
