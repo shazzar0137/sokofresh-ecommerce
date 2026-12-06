@@ -1,6 +1,6 @@
 # 01 Current State
 
-_Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 backend, PR #6 integration corrections merged into PR #5, PR #5 storefront merged 2026-12-04); all 8 CI checks green on `main`. Phase 5 planned (`docs/PHASE_5_PLAN.md`), no Phase 5 code yet)_
+_Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 backend, PR #6 integration corrections merged into PR #5, PR #5 storefront merged 2026-12-04); all 8 CI checks green on `main`. Phase 5 backend on `feature/phase-5-backend`, PR #8 open and not merged; frontend Phase 5 not verified from this session)_
 
 ## Verified on disk
 
@@ -26,7 +26,8 @@ _Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 b
 | Sign-in | Code-request wrapper: 300/min IP cap → Turnstile → 30/min IP → 3/10 min and 10/day per number → SMS provider + daily budget → pending account (S-1, proposed) → allauth. allauth sign-up/verify/resend 404. `purge_unverified_accounts` |
 | SMS | `AfricasTalkingSmsBackend` (httpx, sandbox/live by env, no double send), daily budget (Nairobi day), `send_test_sms`. Not live: production default is still `DisabledSmsBackend` |
 | Contract | v0.3.1 (basket; FB-1 minimums; FB-2 `has_demo_data`); sign-in flow in CONTRACTS.md |
-| Tests | Backend 856+ passing (see report for the final number); frontend 584 Vitest passing after contract regeneration |
+| Tests | Backend: see the completion report for the final count on the PR head; frontend 584 Vitest passing after contract regeneration; Real-stack CI green on PR #8 |
+| Defaults | Account creation on first code (S-1) **off in production** until approved, on in dev/tests; SMS backend still `DisabledSmsBackend` |
 
 ## Phase 3 as merged to `main` (PR #1; integration review: `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`)
 

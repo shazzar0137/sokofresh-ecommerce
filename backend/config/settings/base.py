@@ -116,9 +116,10 @@ DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = env.bool(
     "DATABASE_TRANSACTION_POOLER", default=False
 )
 
-# Shared cache (rate limits for allauth and DRF need one cache for all
-# processes). Database cache: no Redis needed (ADR-0010). Create the table with
-# `manage.py createcachetable` at deploy time.
+# Shared cache (allauth's own rate limits, e.g. admin login, and the SMS outage
+# flag need one cache for all processes; the API limits use the atomic
+# PostgreSQL counter in apps/core/ratelimit.py). Database cache: no Redis
+# needed (ADR-0010).
 # The table is created by migration core.0001. Django's default limit (300
 # entries) let a burst of throttle keys evict the sign-in rate-limit counters
 # (review findings PERF-1 / DB-2), so the limit is set far above normal use.
@@ -129,7 +130,7 @@ CACHES = {
         # 100,000 rows (~40 MB) keeps the per-write COUNT(*) cheap and the table
         # small on Neon; expired rows are removed by `manage.py purge_expired_cache`
         # (run by host cron, ADR-0011 item 9). Residual risk: a flood from many
-        # IPs can still evict counters; Turnstile (Phase 5) closes it (KI-012).
+        # IPs can still evict counters; Turnstile and the SMS budget (Phase 5) limit it (KI-012).
         "OPTIONS": {"MAX_ENTRIES": 100_000, "CULL_FREQUENCY": 4},
     }
 }
@@ -183,15 +184,19 @@ ACCOUNT_LOGIN_BY_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}
 ACCOUNT_PHONE_VERIFICATION_ENABLED = True
 ACCOUNT_PHONE_VERIFICATION_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}
 ACCOUNT_PHONE_VERIFICATION_TIMEOUT = 5 * 60  # same as login codes (the SMS text says so)
-# Phase 5 (ADR-0011 item 5): the first successful sign-in code creates the
-# customer account. The account is created by the code-request view
-# (apps/accounts/views.py) after Turnstile and the limits; allauth's own
-# sign-up endpoint stays disabled (config/urls.py).
-ACCOUNT_SIGNUP_OPEN = env.bool("DJANGO_ACCOUNT_SIGNUP_OPEN", default=True)
+# Phase 5 proposal S-1 (D-067, awaiting Architect/owner): the first successful
+# sign-in code creates the customer account, through the code-request view
+# (apps/accounts/views.py) after Turnstile and the limits; allauth's own sign-up
+# endpoint stays disabled (config/urls.py). **Off by default** (production
+# unchanged) until the owner approves; development and tests switch it on.
+ACCOUNT_SIGNUP_OPEN = env.bool("DJANGO_ACCOUNT_SIGNUP_OPEN", default=False)
 ACCOUNT_PREVENT_ENUMERATION = True
 # Tighter than allauth's defaults for SMS codes (each code costs money and is a
 # target for SMS-pumping fraud). The per-IP limit stays generous because many
-# Kenyan mobile users share carrier IP addresses. Turnstile is added in Phase 5.
+# Kenyan mobile users share carrier IP addresses. Since Phase 5 the code-request
+# view checks Turnstile and the atomic LOGIN_CODE_RATE_LIMITS first; allauth's
+# request_login_code entry below is a backstop with the same default numbers.
+# Raising LOGIN_CODE_RATE_LIMITS above it has no effect (ARCH-2): change both.
 ACCOUNT_RATE_LIMITS = {
     "request_login_code": "30/m/ip,3/10m/key,10/d/key",
     "login": "30/m/ip",
@@ -255,7 +260,7 @@ SPECTACULAR_SETTINGS = {
         "they are not in this file. Their paths, payloads and errors are documented "
         "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.3.1",
+    "VERSION": "0.3.2",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
@@ -306,6 +311,9 @@ LOGIN_CODE_RATE_LIMITS = {
     "ip_pre": env("DJANGO_LOGIN_CODE_LIMIT_IP_PRE", default="300/min"),
     # After Turnstile passed.
     "ip": env("DJANGO_LOGIN_CODE_LIMIT_IP", default="30/min"),
+    # One address's share of the daily SMS budget (adversarial ADV-2): 50 of
+    # the default 500, so one address cannot use it all up.
+    "ip_day": env("DJANGO_LOGIN_CODE_LIMIT_IP_DAY", default="50/day"),
     "phone_short": env("DJANGO_LOGIN_CODE_LIMIT_PHONE", default="3/600s"),
     "phone_day": env("DJANGO_LOGIN_CODE_LIMIT_PHONE_DAY", default="10/day"),
 }

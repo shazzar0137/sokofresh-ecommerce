@@ -40,7 +40,12 @@ class Hit:
 
     @property
     def retry_after(self) -> int:
-        return max(int((self.window_end - timezone.now()).total_seconds()) + 1, 1)
+        return max(int((self.window_end - _now()).total_seconds()) + 1, 1)
+
+
+def _now() -> datetime:
+    """The clock used for windows (tests replace it to avoid window-edge flakes)."""
+    return timezone.now()
 
 
 _RATE = re.compile(r"(?P<count>\d+)/(?P<n>\d*)(?P<unit>s|sec|second|m|min|minute|h|hour|d|day)")
@@ -73,7 +78,10 @@ def hit(key: str, limit: int, window_seconds: int, *, window_start: datetime | N
     budget starts at midnight Nairobi time); otherwise windows are aligned to
     multiples of ``window_seconds`` since the epoch.
     """
-    now = timezone.now()
+    if not 1 <= window_seconds <= MAX_WINDOW_SECONDS:
+        # purge_expired_cache keeps counters for 2 x MAX_WINDOW_SECONDS (RR-7).
+        raise ValueError(f"window_seconds must be 1..{MAX_WINDOW_SECONDS}")
+    now = _now()
     if window_start is None:
         start = int(now.timestamp()) // window_seconds * window_seconds
         window_start = datetime.fromtimestamp(start, tz=now.tzinfo)

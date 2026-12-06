@@ -1,6 +1,25 @@
 # Phase 5 backend: independent reviews
 
-Branch `feature/phase-5-backend`, reviewed range `12c8883..5efd00a` (reviews ran on `a6536db`; fixes in `5efd00a`).
+Branch `feature/phase-5-backend`, PR #8. Base `12c8883`. Review rounds: first reviews on `a6536db` (fixes `5efd00a`); re-review (fixes `8982f2a`, `9bdc480`); Project Archaeologist, Adversarial Reviewer and Release Auditor on `8982f2a`/`9bdc480` (fixes `a4a3ba8`); verification of `a4a3ba8` below.
+
+Follows the owner's "Phase 5 Specialist Agent Orchestration & Independent Review" charter and the backend tasking. Reviewers were read-only on the repository (copies under `/tmp`, own databases, respx only, no real SMS); every fix was made and re-tested by the Backend session.
+
+## Agent Activity Register
+
+| # | Role (charter) | Agent / plugin actually used | Scope | Findings | Verification status |
+|---|---|---|---|---|---|
+| 1 | Project Archaeologist | `feature-dev:code-explorer` (Feature Dev plugin) | Reuse map of accounts, notifications, core limits, basket, settings; library comparison (Turnstile, Africa's Talking SDK, basket libraries). **Ran after implementation**, not before coding as the charter asks (the Stage 0 map was written by the Backend session itself); read-only tools, no shell or git | ARCH-1…10 (2 Medium, rest Low/Info) | ARCH-6 = NEW-1 fixed and verified; ARCH-2/8/9 fixed in `a4a3ba8`; ARCH-1/3/4/7 recorded as pending |
+| 2 | Backend/API Reviewer | `feature-dev:code-reviewer` (Feature Dev plugin) | Basket, limits, sign-in wrapper, SMS. Read-only tools, **could not run tests** | M1–M4, L1–L6 | Fixes verified by the re-reviewer (#6) |
+| 3 | Security Researcher | `code-modernization:security-auditor` (substitute). **The Claude Security plugin could not run**: its scan needs the Workflow tool, which this session does not have; no plugin scan was started | Whole Phase 5 diff; reproduced findings with its own tests | SEC-P5-1…11 (1 High) | High fixed and verified (#6); open items KI-029/030/031 |
+| 4 | Test & QA Engineer | `general-purpose` agent (no QA agent type installed) | Suite, coverage, concurrency loops, random order, exploratory tests | QA 1–15 | Fixed items verified by #6 and tests |
+| 5 | Adversarial Reviewer | `general-purpose` agent, told not to read summaries or reports first | Actual diff only; attempted to break the implementation | ADV-1…11 + info | Fixes in `a4a3ba8`; verification by the same agent: see "Verification of a4a3ba8" |
+| 6 | Re-reviewer (charter §4: rerun after fixes) | `general-purpose` agent (two rounds, same agent) | Each fix in `5efd00a` and `8982f2a` | RR-1…7, NEW-1, L-1…3, I-1/2 | All PASS after `9bdc480` |
+| 7 | Release Auditor | `general-purpose` agent | Tests, CI on PR #8 (incl. Real-stack), migrations forward/back, dependencies, settings, docs, rollback | REL-1…9 | REL-1…6 fixed in `a4a3ba8`; REL-7…9 notes for Phase 8 |
+| — | Frontend Reviewer, Integration Reviewer | Not run by the Backend session | Frontend Phase 5 and the end-to-end journeys belong to the Frontend session and the Architect's verification (plan §9) | — | — |
+| — | Superpowers TDD / subagent-driven development, Official Code Review | Not used | Implementation was done by the Backend session directly; the official PR review (`code-review:code-review`) is left for the Architect at merge time to avoid a redundant pass | — | — |
+
+Agent count is not the measure: the High (SEC-P5-1) and the most useful Medium items (NEW-1, ADV-2, ADV-7) came from reviewers reproducing behaviour, not from reading.
+
 
 ## Reviewers
 
@@ -65,6 +84,58 @@ Severity: the reviewer's. **Fixed** means fixed in `5efd00a` with a regression t
 
 pytest-randomly is **not installed** in the project (the brief assumed it); the QA reviewer ran a random order with `uv run --with pytest-randomly`: 361 passed.
 
+## Project Archaeologist (ARCH-*)
+
+| ID | Sev. | Conf. | Finding | Status |
+|---|---|---|---|---|
+| ARCH-1 | Medium | Medium | Admin password limits still use allauth's cache limiter, while `ratelimit.py` says allauth's counters undercount; installed allauth 65.23 locks around its counters, so the claim may be outdated | Open (Low risk): re-measure admin login under parallel load in Phase 8 hardening; recorded in pending work |
+| ARCH-2 | Low | High | allauth `request_login_code` limit duplicates the atomic limits; raising the atomic ones has no effect | Fixed (documented as a deliberate backstop in `base.py`) |
+| ARCH-3 | Low | Medium | IPv6 clients can rotate within a /64 to get fresh per-IP buckets | Open: pending (shared `client_ip()` helper) |
+| ARCH-4 | Info | High | Client IP derived twice (DRF, allauth), kept in step by one setting | Open: note |
+| ARCH-5 | Info | Medium | No Turnstile library fits (form widgets; would bypass `outbound_client`); hostname/action not checked | Accepted; hostname check pending |
+| ARCH-6 | Medium | Med-High | One refused number set a site-wide outage | **Fixed** (NEW-1, ADV-1) |
+| ARCH-7 | Info/Low | Medium | No basket library fits; CSRF mapping duplicated; delivery-fee logic inline | Accepted; CSRF mixin and fee helper to move to `apps/core`/`apps/delivery` in Phase 6 |
+| ARCH-8 | Low | Medium | Signup reimplemented (justified); `date_joined` reused as the pending clock; allauth unpinned; signup-off path untested | allauth pinned `<66`; signup-off test added; `pending_since` field pending |
+| ARCH-9 | Low | High | Stale comments | Fixed |
+| ARCH-10 | Info | High | Admin MFA not in Phase 5 | By design: P5-MFA not confirmed by the owner (KI-007) |
+
+## Release Auditor (REL-*)
+
+| ID | Sev. | Conf. | Finding | Status |
+|---|---|---|---|---|
+| REL-1 | Medium | High | Column without a database default: a code-only rollback breaks user inserts; no rollback runbook | **Fixed**: `db_default=False` (accounts 0007); runbook in the completion report |
+| REL-2 | Medium | High | Sign-up (S-1) switched on by default in production before approval | **Fixed**: off by default in production, on in dev/tests |
+| REL-3 | Low | High | Two variables missing from `.env.example`; report claim wrong | Fixed |
+| REL-4 | Low | High | Smoke script never touched the basket | Fixed (GET, CSRF 403, add, cookie flags); checked by hand against production settings |
+| REL-5 | Low | High | Stale PROJECT_STATE / handover; no error body examples | Fixed |
+| REL-6 | Info | High | API.md omitted the 300/min pre-Turnstile cap | Fixed |
+| REL-7 | Info | High | Purge jobs need host cron | Phase 8 (pending work) |
+| REL-8 | Info | High | Production now needs real Turnstile keys even with SMS off | Deployment checklist note |
+| REL-9 | Info | Medium | Migration locking/privileges on Neon; trigger count not locked | Trigger fixed (ADV-9); lock_timeout note for Phase 8 |
+
+## Adversarial Reviewer (ADV-*)
+
+| ID | Sev. | Conf. | Finding | Status |
+|---|---|---|---|---|
+| ADV-1 | Medium→Low | High | Refused recipient → site-wide outage (401/502 still did after `9bdc480`) | **Fixed** (all per-recipient codes) |
+| ADV-2 | Medium | High | One address can use up the whole SMS budget | **Fixed for one address** (50/day share); distributed case = KI-030 (owner) |
+| ADV-3 | Medium | High | Timing reveals staff/inactive numbers | **Open: KI-029, owner decision before live SMS** |
+| ADV-4 | Medium | High (mechanism) / Low (likelihood) | First guest write during sign-in in another tab is orphaned by `cycle_key` | Open: KI-028; frontend to hold basket writes during sign-in |
+| ADV-5 | Low | High | F-32 contradicted the code | Fixed (contract corrected) |
+| ADV-6 | Low | High | `reauthenticate/code/*` sent SMS without Turnstile/limits | **Fixed** (404) |
+| ADV-7 | Medium | High | Forged cross-site posts used up a shared IP's basket-write allowance | **Fixed** (CSRF before throttle); per-session keying pending with KI-014 |
+| ADV-8 | Low | High | Stale pre-sign-in cookie on an in-flight write signs the customer out | Open: KI-028 (frontend guidance) |
+| ADV-9 | Low | High | Trigger not safe under concurrent writes | **Fixed** (basket 0003 locks the basket row) |
+| ADV-10 | Low | High | Unmerged guest lines only counted | **Fixed** (`items_not_merged`, contract v0.3.2) |
+| ADV-11 | Low | High | 10 solves lock a chosen number out until 03:00 Nairobi | Accepted (inherent; same as SEC-P5-6) |
+| Info | — | — | Renamed sandbox provider not refused; local-format numbers created pending accounts; recycled numbers blocked by inactive accounts; `"2"` accepted as quantity; PROTECT on kits; CI never confirms a code under production settings | First two **fixed**; rest recorded |
+
+## Verification of a4a3ba8 (adversarial reviewer, second pass)
+
+All checked fixes **PASS**: ADV-1 (per-recipient codes no outage; service failures still do), ADV-2 per-address share, ADV-5, ADV-6, ADV-7 (80 forged writes, then a legitimate one succeeds), ADV-9 (parallel inserts serialised; migration forward/back/forward), ADV-10 (schema-valid; old session notices still valid), renamed sandbox provider, local-format numbers, REL-1 (`db_default` lets 0005-era inserts succeed at 0007), sign-up off (no 500, same answers, no SMS for unknown numbers). Related suites: 438 passed in its run.
+
+New: **ADV-12** (Medium) with sign-up off, timing separates customers from everyone else → added to KI-029 (owner decision; no effect while SMS is off). **ADV-13** (Low) spaces around an E.164 number got "code sent" with no account → **fixed** (`strip()`), test added.
+
 ## Re-review
 
 A general-purpose agent re-checked every fix in `5efd00a` on a copy of the repository, against a separate database, with respx stubs only. Its full-suite run: 855 passed, 1 failed (`test_flooding_does_not_reset_the_per_phone_code_limit`, a pre-existing window-boundary flake: its requests straddled a 600-second window; the file passed 6/6 when re-run).
@@ -76,7 +147,7 @@ A general-purpose agent re-checked every fix in `5efd00a` on a copy of the repos
 | M2 | PASS: with the fix removed the threaded test failed 5/5; with only the lock, 3/3; with the full fix it passed 6/6 |
 | M4 | PASS for totals |
 
-New or residual items from the re-review (none Critical or High), to be fixed next on this branch:
+New or residual items from the first re-review (none Critical or High), all **fixed in `8982f2a`**; the same agent then re-verified them (all PASS) and found NEW-1 (Medium: one refused number stopped codes for everyone) and L-1…L-3, **fixed in `9bdc480`**:
 
 | ID | Sev. | Item |
 |---|---|---|

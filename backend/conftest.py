@@ -44,6 +44,21 @@ def _turnstile_passes(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _rate_limit_clock_away_from_window_edges(monkeypatch):
+    """Fixed-window counters reset at window edges (every 60/600/3600 s since the
+    epoch). A test that straddled an edge saw its count reset and failed now and
+    then (re-review RR-3). Rate-limit windows therefore see a fixed time: 30 s
+    after today's UTC midnight, the start of every window length in use."""
+    from datetime import UTC, datetime, time
+
+    from apps.core import ratelimit
+
+    fixed = datetime.combine(datetime.now(UTC).date(), time(0, 0, 30), tzinfo=UTC)
+    assert fixed.timestamp() % 86_400 == 30
+    monkeypatch.setattr(ratelimit, "_now", lambda: fixed)
+
+
+@pytest.fixture(autouse=True)
 def _clear_cache(request):
     """Rate-limit counters live in the (database) cache; reset them between tests.
 

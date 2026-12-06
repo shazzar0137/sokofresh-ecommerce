@@ -367,6 +367,8 @@ export interface components {
             lines_combined: number | null;
             quantity_capped: number | null;
             lines_not_merged: number | null;
+            /** @description `basket_merged`: slugs of the guest items that did not fit (50 lines). */
+            items_not_merged: string[] | null;
         };
         /**
          * @description * `basket_merged` - basket_merged

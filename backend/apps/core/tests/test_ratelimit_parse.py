@@ -35,3 +35,12 @@ def test_start_up_check_reports_a_bad_configured_rate(settings):
     settings.LOGIN_CODE_RATE_LIMITS = {**settings.LOGIN_CODE_RATE_LIMITS, "phone_short": "3/0s"}
     (error,) = check_rate_limits()
     assert error.id == "sokofresh.E001" and "phone_short" in error.msg
+
+
+@pytest.mark.django_db
+def test_hit_refuses_windows_longer_than_the_purge_keeps():
+    """RR-7: a window over a day would be purged while still live."""
+    from apps.core.ratelimit import hit
+
+    with pytest.raises(ValueError):
+        hit("k", 1, 86_401)

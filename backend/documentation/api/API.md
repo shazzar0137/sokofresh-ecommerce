@@ -129,6 +129,7 @@ The authoritative contract (every path, payload and error) is the Phase 5 sectio
 Rules the frontend must follow:
 - **Phone numbers must be sent in E.164** (`+254…`). allauth headless rejects other forms with error code `invalid_phone`. The frontend normaliser (FE-32) converts `07…`, `01…`, `254…` and spaces first. Non-Kenyan numbers are rejected by our adapter.
 - Codes are **6 digits**, valid **5 minutes**, **3 attempts** (after 3 wrong codes the flow ends with 409; request a new code). A used code cannot be reused.
-- Limits (atomic, checked before allauth's): 30 code requests per minute per IP; 3 per number per 10 minutes and 10 per day. Over the limit: **429 `too_many_requests`** with `Retry-After`. Then the daily SMS budget: 503 `sms_unavailable`.
+- Limits (atomic, checked before allauth's): 300 requests per minute per IP before Turnstile; 30 code requests per minute per IP after Turnstile; 3 per number per 10 minutes and 10 per day. Over a limit: **429 `too_many_requests`** with `Retry-After`. Then the SMS provider and the daily budget: 503 `sms_unavailable` (also for 2 minutes after a provider failure, for every number). allauth's own 400 `too_many_login_attempts` can still appear in rare cases.
+- Account creation on the first code (S-1) is **off in production** until the owner approves it (`DJANGO_ACCOUNT_SIGNUP_OPEN`); on in development and tests.
 - Every valid number, with or without an account, gets the same answer (no account enumeration).
 - allauth errors use **allauth's own format** (`{"status": 400, "errors": [{"message", "code", "param"}]}`), not RFC 9457. The two formats are kept separate on purpose: allauth's is part of its documented API.

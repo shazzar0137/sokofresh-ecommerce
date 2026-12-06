@@ -23,6 +23,11 @@ DISABLED_ALLAUTH_ROUTES = (
     # unthrottled-by-us place to guess staff passwords (finding BSEC-2).
     "auth/login",
     "auth/reauthenticate",
+    # Re-authentication by code would send SMS without Turnstile or our limits
+    # (adversarial ADV-6); SokoFresh does not use re-authentication.
+    "auth/reauthenticate/code/request",
+    "auth/reauthenticate/code/confirm",
+    "auth/reauthenticate/code/resend",
     "auth/email/verify/resend",
     "auth/password/request",
     "auth/password/reset",

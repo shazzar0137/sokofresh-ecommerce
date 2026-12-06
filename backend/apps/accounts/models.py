@@ -94,7 +94,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Created by a sign-in code request (Phase 5, S-1) and not yet confirmed by a
     # correct code. Cleared at the first sign-in; such accounts are deleted after
     # UNVERIFIED_ACCOUNT_MAX_AGE_HOURS (purge_unverified_accounts).
-    pending_first_sign_in = models.BooleanField(default=False, editable=False)
+    # db_default too: a database default keeps inserts by older code working if
+    # the code is rolled back before this column is removed (release audit REL-1).
+    pending_first_sign_in = models.BooleanField(default=False, db_default=False, editable=False)
     # NULL (not "") when absent, so the conditional unique constraint below allows
     # many users without an email.
     email = models.EmailField("email address", blank=True, null=True)  # noqa: DJ001

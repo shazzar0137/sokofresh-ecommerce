@@ -166,8 +166,9 @@ if getattr(_sms_backend, "dev_only", True):
 # has no Cloudflare account); never set it on a real host.
 _TEST_KEY_PREFIXES = ("1x0", "2x0", "3x0")
 if env.bool("DJANGO_ALLOW_TURNSTILE_TEST_KEYS", default=False):
-    # Never with a provider that sends real, paid SMS (review SEC-P5-7).
-    if SMS_BACKEND.endswith("AfricasTalkingSmsBackend"):
+    # Never with a backend that can send real, paid SMS (SEC-P5-7, RR-5): only
+    # a backend that never sends is allowed with this CI flag.
+    if not getattr(_sms_backend, "never_sends", False):
         raise ImproperlyConfigured(
             "DJANGO_ALLOW_TURNSTILE_TEST_KEYS is for CI only; it cannot be used with "
             "Africa's Talking."
@@ -179,7 +180,9 @@ else:
         raise ImproperlyConfigured("TURNSTILE_SECRET_KEY must be the site's real Turnstile secret.")
 if SMS_DAILY_BUDGET < 1:
     raise ImproperlyConfigured("SMS_DAILY_BUDGET must be 1 or more.")
-if SMS_BACKEND.endswith("AfricasTalkingSmsBackend"):
+from apps.notifications.sms import AfricasTalkingSmsBackend  # noqa: E402
+
+if issubclass(_sms_backend, AfricasTalkingSmsBackend):
     if not AFRICASTALKING_USERNAME or not AFRICASTALKING_API_KEY:
         raise ImproperlyConfigured(
             "AFRICASTALKING_USERNAME and AFRICASTALKING_API_KEY are required."

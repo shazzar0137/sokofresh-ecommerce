@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SokoFresh API
-  version: 0.3.1
+  version: 0.3.2
   description: REST API for the SokoFresh storefront and rider screens. Generated
     from the Django code by drf-spectacular; do not edit the generated file by hand.
     Sign-in endpoints are provided by django-allauth headless under /_allauth/; they
@@ -1129,8 +1129,16 @@ components:
         lines_not_merged:
           type: integer
           nullable: true
+        items_not_merged:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: '`basket_merged`: slugs of the guest items that did not fit
+            (50 lines).'
       required:
       - code
+      - items_not_merged
       - lines_added
       - lines_combined
       - lines_not_merged

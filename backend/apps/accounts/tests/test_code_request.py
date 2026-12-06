@@ -332,3 +332,132 @@ def test_inactive_number_gets_the_customer_answer_and_no_sms():
 def test_odd_cloudflare_json_is_refused_not_a_500(body):
     respx.post(SITEVERIFY).mock(return_value=httpx.Response(200, json=body))
     assert code_of(request_code(token="t")) == "turnstile_failed"
+
+
+@pytest.mark.parametrize("kind", ["staff", "inactive", "customer"])
+def test_during_a_provider_outage_every_number_gets_503(settings, kind):
+    """RR-1: after one failed send, all numbers answer 503 for a while."""
+    settings.SMS_BACKEND = "apps.notifications.sms.AfricasTalkingSmsBackend"
+    settings.AFRICASTALKING_USERNAME = "sandbox"
+    settings.AFRICASTALKING_API_KEY = "fake-test-key-not-real"  # noqa: S105
+    with respx.mock:
+        respx.post("https://api.sandbox.africastalking.com/version1/messaging").mock(
+            return_value=httpx.Response(500)
+        )
+        first = request_code(phone="+254799000002")  # a customer's send fails
+    assert code_of(first) == "sms_unavailable"
+    if kind == "staff":
+        UserFactory(phone=NEW, is_staff=True)
+    elif kind == "inactive":
+        UserFactory(phone=NEW, is_active=False)
+    else:
+        UserFactory(phone=NEW)
+    with respx.mock(assert_all_called=False) as mock:
+        response = request_code()
+        assert not mock.calls
+    assert response.status_code == 503 and response.json() == first.json()
+
+
+def test_one_refused_number_does_not_block_other_numbers(settings):
+    """NEW-1: Africa's Talking refusing one number (e.g. 406 blacklisted)."""
+    settings.SMS_BACKEND = "apps.notifications.sms.AfricasTalkingSmsBackend"
+    settings.AFRICASTALKING_USERNAME = "sandbox"
+    settings.AFRICASTALKING_API_KEY = "fake-test-key-not-real"  # noqa: S105
+
+    def answer(request):
+        refused = "%2B254799000099" in request.content.decode()
+        code = 406 if refused else 101
+        return httpx.Response(201, json={"SMSMessageData": {"Recipients": [{"statusCode": code}]}})
+
+    with respx.mock:
+        respx.post("https://api.sandbox.africastalking.com/version1/messaging").mock(
+            side_effect=answer
+        )
+        refused = request_code(phone="+254799000099")
+        other = request_code(phone="+254799000002")
+    assert code_of(refused) == "sms_unavailable"
+    assert other.status_code == 401
+
+
+def test_budget_used_up_during_the_request_answers_alike_afterwards(settings, monkeypatch):
+    """L-1: a budget race sets the same short outage answer for every number."""
+    from apps.notifications import sms as sms_module
+
+    settings.SMS_DAILY_BUDGET = 1
+    monkeypatch.setattr(sms_module, "budget_remaining", lambda: 1)
+    monkeypatch.setattr("apps.accounts.views.budget_remaining", lambda: 1)
+    assert request_code(phone="+254799000002").status_code == 401  # uses the budget
+    raced = request_code(phone="+254799000003")  # pre-check passes, spend refused
+    assert code_of(raced) == "sms_unavailable"
+    UserFactory(phone=NEW, is_staff=True)
+    assert request_code().json() == raced.json()
+
+
+def test_with_account_creation_off_unknown_numbers_get_no_account_and_no_sms(settings):
+    """Production default until S-1 is approved (ARCH-8 check): no 500, the same
+    pending answer as a customer, no SMS, no account."""
+    settings.ACCOUNT_SIGNUP_OPEN = False
+    UserFactory(phone="+254799000002")
+    known = request_code(phone="+254799000002")
+    unknown = request_code()
+    assert unknown.status_code == known.status_code == 401
+    assert unknown.json() == known.json()
+    assert [m.to for m in sms.outbox] == ["+254799000002"]
+    assert not User.objects.filter(phone=NEW).exists()
+
+
+def test_one_address_gets_at_most_its_daily_share(settings):
+    """ADV-2: one address cannot use up the whole SMS budget."""
+    settings.LOGIN_CODE_RATE_LIMITS = {**settings.LOGIN_CODE_RATE_LIMITS, "ip_day": "3/day"}
+    statuses = [request_code(phone=f"+2547990000{i:02d}").status_code for i in range(4)]
+    assert statuses == [401, 401, 401, 429]
+
+
+def test_local_format_creates_no_pending_account_but_counts():
+    """allauth refuses "07..." (400); no pending account is left behind."""
+    response = request_code(phone="0799000001")
+    assert response.status_code == 400
+    assert not User.objects.exists()
+
+
+@pytest.mark.parametrize("code", [401, 502])
+def test_risk_hold_and_gateway_rejection_are_per_number(settings, code):
+    """ADV-1 residual: 401 RiskHold / 502 RejectedByGateway do not stop everyone."""
+    settings.SMS_BACKEND = "apps.notifications.sms.AfricasTalkingSmsBackend"
+    settings.AFRICASTALKING_USERNAME = "sandbox"
+    settings.AFRICASTALKING_API_KEY = "fake-test-key-not-real"  # noqa: S105
+
+    def answer(request):
+        status = code if "%2B254799000099" in request.content.decode() else 101
+        return httpx.Response(
+            201, json={"SMSMessageData": {"Recipients": [{"statusCode": status}]}}
+        )
+
+    with respx.mock:
+        respx.post("https://api.sandbox.africastalking.com/version1/messaging").mock(
+            side_effect=answer
+        )
+        assert code_of(request_code(phone="+254799000099")) == "sms_unavailable"
+        assert request_code(phone="+254799000002").status_code == 401
+
+
+@pytest.mark.parametrize("route", ["request", "confirm", "resend"])
+def test_reauthentication_by_code_is_not_available(route):
+    """ADV-6: no SMS path without Turnstile and our limits."""
+    client = Client()
+    client.force_login(UserFactory(phone="+254799000002"))
+    response = client.post(
+        f"/_allauth/browser/v1/auth/reauthenticate/code/{route}",
+        {"phone": "+254799000002"},
+        content_type="application/json",
+    )
+    assert response.status_code == 404
+    assert sms.outbox == []
+
+
+def test_surrounding_spaces_still_get_an_account_and_a_code():
+    """ADV-13: allauth accepts " +2547... " after stripping; so must the wrapper."""
+    response = request_code(phone=f" {NEW} ")
+    assert response.status_code == 401
+    assert User.objects.filter(phone=NEW, pending_first_sign_in=True).exists()
+    assert [m.to for m in sms.outbox] == [NEW]

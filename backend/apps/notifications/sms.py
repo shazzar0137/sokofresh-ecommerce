@@ -46,7 +46,14 @@ class SmsBudgetExhausted(SmsError):
 
 
 class SmsProviderError(SmsError):
-    """The provider refused the message, failed, or could not be reached."""
+    """The provider failed or could not be reached (the whole service)."""
+
+
+class SmsRecipientRejected(SmsError):
+    """The provider refused this one number (invalid, blacklisted, DND...).
+
+    Not an outage: other numbers still get codes (re-review NEW-1).
+    """
 
 
 @dataclass(frozen=True)
@@ -95,6 +102,12 @@ class DisabledSmsBackend(BaseSmsBackend):
 # Africa's Talking recipient status codes that mean "accepted" (100 Processed,
 # 101 Sent, 102 Queued). Anything else is a failure for that recipient.
 _AT_ACCEPTED = {100, 101, 102}
+# Refusals about this recipient only: 401 RiskHold, 502 RejectedByGateway
+# (carrier-specific; adversarial ADV-1), 403 InvalidPhoneNumber, 404
+# UnsupportedNumberType, 406 UserInBlacklist, 407 CouldNotRoute, 409
+# DoNotDisturbRejection. Other codes (402 InvalidSenderId, 405
+# InsufficientBalance, 500, 501) concern the whole service.
+_AT_RECIPIENT_REFUSALS = {401, 403, 404, 406, 407, 409, 502}
 AT_LIVE_BASE = "https://api.africastalking.com"
 AT_SANDBOX_BASE = "https://api.sandbox.africastalking.com"
 AT_PATH = "/version1/messaging"
@@ -153,12 +166,36 @@ class AfricasTalkingSmsBackend(BaseSmsBackend):
             status_code = int(recipients[0]["statusCode"])
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise SmsProviderError("Africa's Talking sent an unexpected answer.") from exc
+        if status_code in _AT_RECIPIENT_REFUSALS:
+            raise SmsRecipientRejected(f"Africa's Talking refused this number ({status_code}).")
         if status_code not in _AT_ACCEPTED:
             raise SmsProviderError(f"Africa's Talking did not accept the message ({status_code}).")
 
 
 def get_backend() -> BaseSmsBackend:
     return import_string(settings.SMS_BACKEND)()
+
+
+_OUTAGE_KEY = "sms_provider_outage"
+OUTAGE_SECONDS = 120
+
+
+def sms_outage() -> bool:
+    """True for a short time after the provider failed to send a message.
+
+    The code-request view then answers 503 for every number before allauth runs,
+    so numbers that never get an SMS (staff, deactivated) cannot be told apart
+    from customers during an outage (re-review RR-1).
+    """
+    from django.core.cache import cache
+
+    return bool(cache.get(_OUTAGE_KEY))
+
+
+def _record_outage() -> None:
+    from django.core.cache import cache
+
+    cache.set(_OUTAGE_KEY, True, OUTAGE_SECONDS)
 
 
 def sms_configured() -> bool:
@@ -211,15 +248,20 @@ def _spend_budget() -> None:
 def send_sms(to: str, body: str) -> None:
     """Send one SMS. `to` is normalised to E.164 first; invalid numbers raise.
 
-    Raises SmsBudgetExhausted, SmsNotConfigured or SmsProviderError (all
-    SmsError) when the message cannot be sent. A refused or failed send still
-    counts against the budget (it may have cost money).
+    Raises SmsBudgetExhausted, SmsNotConfigured, SmsProviderError or
+    SmsRecipientRejected (all SmsError) when the message cannot be sent. A
+    refused or failed send still counts against the budget (it may have cost
+    money).
     """
     message = SmsMessage(to=normalize_kenyan_mobile(to), body=body)
-    _spend_budget()
     try:
+        _spend_budget()
         get_backend().send(message)
     except SmsError as exc:
         logger.error("SMS to %s not sent: %s", mask_phone(message.to), exc)
+        if isinstance(exc, (SmsProviderError, SmsBudgetExhausted)):
+            # Whole-service failures only (not one refused number, NEW-1); a
+            # budget used up mid-request too, so every number answers alike (L-1).
+            _record_outage()
         raise
     logger.info("SMS sent to %s", mask_phone(message.to))

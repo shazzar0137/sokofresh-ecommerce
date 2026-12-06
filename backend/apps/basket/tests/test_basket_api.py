@@ -735,3 +735,155 @@ def test_account_zone_wins_when_the_account_changed_last():
     account.put(f"{BASKET}/zone", {"zone": account_zone.slug}, content_type="application/json")
     client.force_login(user)
     assert client.get(BASKET).json()["zone"]["slug"] == account_zone.slug
+
+
+def test_limited_stock_warning_uses_the_same_allocation_as_the_totals():
+    """RR-4 / L-2: the line whose stock earlier lines use shows limited_stock 0
+    (not "out of stock"), stays available, and still shows a price change."""
+    client = Client()
+    meal_kit = kit(price=300, parts=((2, 6),))
+    part = meal_kit.items.first().product
+    add(client, part, 5)
+    BasketLine.objects.create(
+        basket=Basket.objects.get(), meal_kit=meal_kit, quantity=3, price_seen_kes=200
+    )
+    first, second = client.get(BASKET).json()["lines"]
+    assert first["warnings"] == [] and first["counted_quantity"] == 5
+    assert second["is_available"] is True and second["counted_quantity"] == 0
+    codes = {w["code"]: w for w in second["warnings"]}
+    assert codes["limited_stock"]["available_quantity"] == 0
+    assert codes["price_changed"]["previous_price_kes"] == 200
+
+
+@pytest.mark.django_db(transaction=True)
+def test_two_tabs_after_a_failed_first_add_still_share_one_basket():
+    """RR-2: a token left by a rolled-back first add still goes through the lock."""
+    from django.conf import settings
+
+    first = Client()
+    assert add(first, product(stock=0)).status_code == 409  # rolled back
+    cookie = first.cookies[settings.SESSION_COOKIE_NAME].value
+    tabs = []
+    for _ in range(2):
+        tab = Client()
+        tab.cookies[settings.SESSION_COOKIE_NAME] = cookie
+        tabs.append(tab)
+    items = [product(), product()]
+    barrier = threading.Barrier(2)
+
+    def worker(tab, item):
+        try:
+            barrier.wait()
+            add(tab, item)
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker, args=pair) for pair in zip(tabs, items, strict=True)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert Basket.objects.count() == 1
+    assert BasketLine.objects.count() == 2
+
+
+def test_failed_merge_is_retried_at_the_next_basket_request(monkeypatch):
+    """RR-6: guest items are not hidden after a failed merge at sign-in."""
+    from apps.basket import services, signals
+
+    real = services.merge_guest_basket
+    calls = {"n": 0}
+
+    def flaky(request, user):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("boom")
+        return real(request, user)
+
+    monkeypatch.setattr(signals, "merge_guest_basket", flaky)
+    client = Client()
+    add(client, product(), 2)
+    client.force_login(UserFactory())
+    assert client.get(BASKET).json()["item_count"] == 2
+    assert GUEST_TOKEN_SESSION_KEY not in client.session
+
+
+def test_a_merge_that_keeps_failing_is_retried_at_most_three_times(monkeypatch, caplog):
+    """L-3: no retry (and no error log) on every request forever."""
+    from apps.basket import signals
+
+    def broken(request, user):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(signals, "merge_guest_basket", broken)
+    client = Client()
+    add(client, product())
+    client.force_login(UserFactory())
+    for _ in range(6):
+        assert client.get(BASKET).status_code == 200
+    assert caplog.text.count("Guest basket merge failed") == 1 + 3
+
+
+def test_forged_posts_do_not_use_up_the_basket_write_allowance(settings):
+    """ADV-7: CSRF is checked before the throttle."""
+    from rest_framework.throttling import SimpleRateThrottle
+
+    rates = {**settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"], "basket": "2/min"}
+    original = SimpleRateThrottle.THROTTLE_RATES
+    SimpleRateThrottle.THROTTLE_RATES = rates
+    try:
+        item = product()
+        forger = Client(enforce_csrf_checks=True)
+        for _ in range(5):
+            response = forger.post(LINES, {"product": item.slug}, content_type="application/json")
+            assert response.status_code == 403
+        assert add(Client(), item).status_code == 200
+    finally:
+        SimpleRateThrottle.THROTTLE_RATES = original
+
+
+def test_merge_names_the_items_that_did_not_fit():
+    """ADV-10: unmerged guest items are named, not just counted."""
+    user = UserFactory()
+    account = Client()
+    account.force_login(user)
+    for _ in range(MAX_LINES):
+        add(account, product())
+    client = Client()
+    left_out = product()
+    add(client, left_out)
+    client.force_login(user)
+    (notice,) = [w for w in client.get(BASKET).json()["warnings"] if w["code"] == "basket_merged"]
+    assert notice["items_not_merged"] == [left_out.slug]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_database_trigger_holds_under_parallel_inserts():
+    """ADV-9: two transactions that skip the service cannot pass 50 lines."""
+    from django.db import IntegrityError, transaction
+
+    basket = Basket.objects.create(guest_token="00000000-0000-0000-0000-0000000000ad")
+    products = [product() for _ in range(60)]
+    barrier = threading.Barrier(2)
+    created = []
+
+    def worker(chunk):
+        try:
+            with transaction.atomic():
+                barrier.wait()
+                for item in chunk:
+                    BasketLine.objects.create(
+                        basket=basket, product=item, quantity=1, price_seen_kes=1
+                    )
+                created.append(len(chunk))
+        except IntegrityError:
+            pass
+        finally:
+            connection.close()
+
+    threads = [threading.Thread(target=worker, args=(products[i::2],)) for i in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert BasketLine.objects.filter(basket=basket).count() <= MAX_LINES

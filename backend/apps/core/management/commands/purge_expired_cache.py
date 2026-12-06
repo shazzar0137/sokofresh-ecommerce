@@ -14,8 +14,6 @@ from django.core.management.base import BaseCommand
 from django.db import connections, router
 from django.utils import timezone
 
-MAX_WINDOW_SECONDS = 86_400  # apps.core.ratelimit.parse_rate refuses longer windows
-
 
 class Command(BaseCommand):
     help = "Delete expired rows from every database cache table."
@@ -40,6 +38,7 @@ class Command(BaseCommand):
         # windows are one day (daily SMS budget, per-number daily code limit);
         # deleting a live window would reset its count (Phase 5 review).
         from apps.core.models import RateLimitCounter
+        from apps.core.ratelimit import MAX_WINDOW_SECONDS
 
         old = RateLimitCounter.objects.filter(
             window_start__lt=timezone.now() - timedelta(seconds=MAX_WINDOW_SECONDS * 2)

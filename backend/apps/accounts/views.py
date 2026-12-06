@@ -8,7 +8,8 @@ view runs first and adds what allauth does not have, in this order:
 3. atomic per-IP limit (``ip``), counted only after Turnstile passed, so
    token-less floods from a shared carrier IP cannot lock others out -> 429
 4. atomic per-number limits                 -> 429 ``too_many_requests``
-5. an SMS provider is configured, and the daily SMS budget is not used up
+5. an SMS provider is configured, did not fail in the last 2 minutes, and
+   the daily SMS budget is not used up
                                             -> 503 ``sms_unavailable`` (for every
    number, so staff and deactivated numbers, which never get an SMS, cannot be
    told apart by status code: review SEC-P5-2)
@@ -39,7 +40,7 @@ from rest_framework.throttling import BaseThrottle
 
 from apps.core.phone import InvalidPhoneNumber, mask_phone, normalize_kenyan_mobile
 from apps.core.ratelimit import hit, parse_rate
-from apps.notifications.services import budget_remaining, sms_configured
+from apps.notifications.services import budget_remaining, sms_configured, sms_outage
 
 from . import turnstile
 
@@ -70,7 +71,8 @@ def _client_ip(request: HttpRequest) -> str:
     return BaseThrottle().get_ident(request)
 
 
-def _phone_from_body(request: HttpRequest) -> str | None:
+def _phone_from_body(request: HttpRequest) -> tuple[str, bool] | None:
+    """(normalised number, whether it was sent in E.164 as allauth requires)."""
     try:
         payload = json.loads(request.body or b"{}")
     except (ValueError, UnicodeDecodeError):
@@ -79,9 +81,11 @@ def _phone_from_body(request: HttpRequest) -> str | None:
     if not isinstance(phone, str):
         return None
     try:
-        return normalize_kenyan_mobile(phone)
+        normalised = normalize_kenyan_mobile(phone)
     except InvalidPhoneNumber:
         return None
+    # allauth strips surrounding spaces before its E.164 check (ADV-13).
+    return normalised, phone.strip() == normalised
 
 
 def _create_pending_account(phone: str) -> None:
@@ -114,11 +118,15 @@ def request_login_code(request: HttpRequest, *args, **kwargs) -> HttpResponse:
     if not turnstile.verify(request.META.get(turnstile.HEADER, ""), ip):
         return _error(400, "turnstile_failed", "Please confirm you are not a robot and try again.")
 
-    if (wait := _limit("ip", ip)) is not None:
-        return _error(429, "too_many_requests", "Too many code requests. Try again later.", wait)
+    for scope in ("ip", "ip_day"):
+        if (wait := _limit(scope, ip)) is not None:
+            return _error(
+                429, "too_many_requests", "Too many code requests. Try again later.", wait
+            )
 
-    phone = _phone_from_body(request)
-    if phone is not None:
+    parsed = _phone_from_body(request)
+    if parsed is not None:
+        phone, is_e164 = parsed
         for scope in ("phone_short", "phone_day"):
             if (wait := _limit(scope, phone)) is not None:
                 return _error(
@@ -127,11 +135,15 @@ def request_login_code(request: HttpRequest, *args, **kwargs) -> HttpResponse:
                     "Too many codes for this number. Try again later.",
                     wait,
                 )
-        if not sms_configured() or budget_remaining() <= 0:
+        if not sms_configured() or sms_outage() or budget_remaining() <= 0:
             return _error(
                 503, "sms_unavailable", "We can't send codes right now. Please try again later."
             )
-        _create_pending_account(phone)
+        if is_e164:
+            # allauth refuses other forms (e.g. "07..."): no pending account for
+            # a request that cannot get a code (adversarial note); the limits
+            # above still count it under the normalised number.
+            _create_pending_account(phone)
 
     response = _allauth_request_code(request, *args, **kwargs)
     if getattr(request, SMS_FAILED_ATTR, False):

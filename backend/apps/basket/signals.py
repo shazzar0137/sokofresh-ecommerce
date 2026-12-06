@@ -20,7 +20,8 @@ def merge_on_login(sender, request, user, **kwargs) -> None:
         notice = merge_guest_basket(request, user)
     except Exception:  # noqa: BLE001 - a basket problem must never block sign-in
         # The merge runs in its own transaction, so nothing half-done is kept;
-        # the guest basket stays and can be merged at the next sign-in.
+        # the guest basket stays and the next basket request retries the
+        # merge (BasketAPIView.initial, RR-6).
         logger.exception("Guest basket merge failed at sign-in; sign-in continues")
         return
     if notice:
