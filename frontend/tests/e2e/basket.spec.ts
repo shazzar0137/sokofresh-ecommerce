@@ -30,9 +30,12 @@ async function fakeTurnstile(page: Page) {
   );
 }
 
-/** The page is interactive: the live basket button (loaded after hydration) shows a count. */
+/**
+ * The page is interactive: the live basket control (loaded after hydration)
+ * shows a count. It is a button, except on /basket where it stays a link.
+ */
 async function ready(page: Page) {
-  await expect(page.getByRole("banner").getByRole("button", { name: /^Basket, \d+ items?$/ })).toBeVisible();
+  await expect(page.getByRole("banner").locator('[aria-label^="Basket, "]')).toBeVisible();
 }
 
 async function basketButton(page: Page, count: number) {
@@ -42,6 +45,7 @@ async function basketButton(page: Page, count: number) {
 
 async function signIn(page: Page, phone = "0712 000 111") {
   await fakeTurnstile(page);
+  await ready(page);
   await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
   await page.getByRole("link", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/sign-in/);
@@ -123,6 +127,7 @@ test.describe("guest basket", () => {
 
 test.describe("sign-in and merging baskets (D-064)", () => {
   test("guest adds, signs in: back on the same page, basket combined; sign-out keeps the saved basket", async ({ page }) => {
+    test.slow(); // two sign-ins and two sign-outs
     const phone = freshPhone();
     // 1. An account with a saved basket: sign in, add Tomatoes ×2, sign out.
     await page.goto("/shop");
@@ -143,6 +148,7 @@ test.describe("sign-in and merging baskets (D-064)", () => {
 
     // 3. Sign in again from the basket page: back there, baskets combined (Tomatoes 2+1).
     await page.goto("/basket");
+    await ready(page);
     await signIn(page, phone);
     await expect(page).toHaveURL(/\/basket$/);
     await expect(page.getByText(/We added the items from before you signed in/)).toBeVisible();
