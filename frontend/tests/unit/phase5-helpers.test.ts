@@ -30,11 +30,11 @@ describe("ApiError.maxQuantity (F-26)", () => {
 
 describe("basket messages", () => {
   it.each([
-    [{ code: "insufficient_stock", max_quantity: 0 }, "Tomatoes 1kg is sold out right now. Nothing was added."],
-    [{ code: "insufficient_stock", max_quantity: 4 }, "Only 4 of Tomatoes 1kg can be in your basket right now. Your basket was not changed."],
-    [{ code: "insufficient_stock" }, "There isn't enough of Tomatoes 1kg in stock. Your basket was not changed."],
-    [{ code: "quantity_limit", max_quantity: 99 }, "You can have up to 99 of Tomatoes 1kg. Your basket was not changed."],
-    [{ code: "item_unavailable" }, "Tomatoes 1kg isn't on sale right now. Nothing was added."],
+    [{ code: "insufficient_stock", max_quantity: 0 }, "Sold out right now: Tomatoes 1kg. Nothing was added."],
+    [{ code: "insufficient_stock", max_quantity: 4 }, "Only 4 can be in your basket right now: Tomatoes 1kg. Your basket was not changed."],
+    [{ code: "insufficient_stock" }, "Not enough in stock: Tomatoes 1kg. Your basket was not changed."],
+    [{ code: "quantity_limit", max_quantity: 99 }, "Up to 99 of each item: Tomatoes 1kg. Your basket was not changed."],
+    [{ code: "item_unavailable" }, "Not on sale right now: Tomatoes 1kg. Nothing was added."],
     [{ code: "basket_full" }, "Your basket is full (50 different items). Remove one to add another. Your basket was not changed."],
     [{ code: "rate_limited" }, "Too many changes at once. Please wait a moment and try again."],
   ])("%j", (body, expected) => {
@@ -70,7 +70,7 @@ describe("increaseBlockedReason", () => {
     expect(increaseBlockedReason(line({ quantity: 2, warnings: [warning("limited_stock", { available_quantity: 3 })] }))).toBeNull();
   });
   it("0 available on an available line: stock used by earlier lines (contract v0.3.2)", () => {
-    expect(increaseBlockedReason(line({ quantity: 1, warnings: [warning("limited_stock", { available_quantity: 0 })] }))).toBe("None left for this line");
+    expect(increaseBlockedReason(line({ quantity: 1, warnings: [warning("limited_stock", { available_quantity: 0 })] }))).toBe("No more available");
   });
   it("blocks unavailable lines with the reason", () => {
     expect(increaseBlockedReason(line({ is_available: false, warnings: [warning("unavailable", { reason: "not_sold" })] }))).toBe("No longer on sale");

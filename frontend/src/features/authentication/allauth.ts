@@ -121,7 +121,7 @@ export function authMessageFor(error: unknown): string {
       return "We couldn't confirm you're not a robot. Please complete the check again.";
     case "too_many_requests":
     case "too_many_login_attempts":
-      return "Too many codes have been asked for. Please wait and try again.";
+      return "Too many codes have been requested for this number or from this connection. Please wait and try again.";
     case "sms_unavailable":
       return "We can't send codes right now. Please try again later.";
     case "incorrect_code":

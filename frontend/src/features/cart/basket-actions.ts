@@ -3,7 +3,10 @@ import type { QueryClient } from "@tanstack/react-query";
 import { addLine, removeLine, reviewPrices, setLineQuantity, setZone } from "./basket-api";
 import { basketErrorMessage, capitalise, itemCount, lineName } from "./basket-messages";
 import { announceBasket } from "./basket-notice";
+import { ApiError } from "@/api/errors";
+
 import { BASKET_QUERY_KEY, type Basket, type BasketItemKind, type BasketLine } from "./basket-query";
+import { rememberLineLimit } from "./line-limits";
 
 /**
  * Basket changes (F-3, F-4). Loaded on the first press, not with the page
@@ -19,7 +22,13 @@ import { BASKET_QUERY_KEY, type Basket, type BasketItemKind, type BasketLine } f
  * Each function resolves to true on success, false on failure (already announced).
  */
 
-async function run(queryClient: QueryClient, itemName: string, call: () => Promise<Basket>, success: (basket: Basket) => string | null): Promise<boolean> {
+async function run(
+  queryClient: QueryClient,
+  itemName: string,
+  call: () => Promise<Basket>,
+  success: (basket: Basket) => string | null,
+  onRefused?: (error: unknown) => void,
+): Promise<boolean> {
   try {
     const basket = await call();
     queryClient.setQueryData(BASKET_QUERY_KEY, basket);
@@ -27,6 +36,7 @@ async function run(queryClient: QueryClient, itemName: string, call: () => Promi
     if (message) announceBasket(message);
     return true;
   } catch (error) {
+    onRefused?.(error);
     announceBasket(basketErrorMessage(error, itemName), "error");
     // The basket may have changed elsewhere (another tab, stock): show the server's view.
     void queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
@@ -40,7 +50,17 @@ export function addToBasket(queryClient: QueryClient, kind: BasketItemKind, slug
 
 export function changeQuantity(queryClient: QueryClient, line: BasketLine, quantity: number): Promise<boolean> {
   const name = lineName(line);
-  return run(queryClient, name, () => setLineQuantity(line.id, quantity), (basket) => `${capitalise(name)}: ${quantity} in your basket. Basket total ${itemCount(basket.item_count)}.`);
+  return run(
+    queryClient,
+    name,
+    () => setLineQuantity(line.id, quantity),
+    (basket) => `${capitalise(name)}: ${quantity} in your basket. Basket total ${itemCount(basket.item_count)}.`,
+    (error) => {
+      if (error instanceof ApiError && error.maxQuantity !== undefined && (error.code === "insufficient_stock" || error.code === "quantity_limit")) {
+        rememberLineLimit(line.id, error.maxQuantity);
+      }
+    },
+  );
 }
 
 export function removeFromBasket(queryClient: QueryClient, line: BasketLine): Promise<boolean> {

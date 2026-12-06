@@ -28,6 +28,7 @@ export function QuantityStepper({
   increaseRef,
   decreaseRef,
   className,
+  reasonVisible = true,
 }: {
   quantity: number;
   itemName: string;
@@ -41,6 +42,8 @@ export function QuantityStepper({
   increaseRef?: Ref<HTMLButtonElement>;
   decreaseRef?: Ref<HTMLButtonElement>;
   className?: string;
+  /** false: the reason is already shown nearby (basket line); it stays linked for screen readers (UX-4). */
+  reasonVisible?: boolean;
 }) {
   const reasonId = useId();
   const removes = quantity <= 1;
@@ -52,7 +55,7 @@ export function QuantityStepper({
   const blocked = Boolean(increaseBlockedReason);
   return (
     <div className={cn("flex flex-col gap-1", className)}>
-      <div role="group" aria-label={`${itemName} in your basket`} aria-busy={busy || undefined} className="inline-flex items-center gap-2">
+      <div role="group" aria-label={`${itemName} in your basket`} aria-busy={busy || undefined} className="inline-flex flex-wrap items-center gap-2">
         <button
           ref={decreaseRef}
           type="button"
@@ -84,7 +87,7 @@ export function QuantityStepper({
         </button>
       </div>
       {blocked ? (
-        <p id={reasonId} className="text-small font-semibold">
+        <p id={reasonId} className={reasonVisible ? "text-small font-semibold" : "sr-only"}>
           {increaseBlockedReason}
         </p>
       ) : null}

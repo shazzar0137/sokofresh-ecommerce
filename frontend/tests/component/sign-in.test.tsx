@@ -43,6 +43,15 @@ afterEach(() => {
   vi.mocked(navigateFully).mockClear();
 });
 
+/** The sign-in form's error box (focused when it appears, review A11Y-10). */
+async function formError(): Promise<HTMLElement> {
+  return waitFor(() => {
+    const el = document.querySelector<HTMLElement>("[data-form-error]");
+    expect(el).not.toBeNull();
+    return el!;
+  });
+}
+
 async function enterPhone(user: ReturnType<typeof userEvent.setup>, phone = "0712 000 111") {
   await user.type(await screen.findByLabelText(/Mobile number/), phone);
   await user.click(screen.getByRole("button", { name: "Send code" }));
@@ -116,7 +125,7 @@ describe("SignInForm (F-1, F-2)", () => {
     const user = userEvent.setup();
     renderWithQuery(<SignInForm />);
     await enterPhone(user);
-    const alert = await screen.findByRole("alert");
+    const alert = await formError();
     expect(alert).toHaveTextContent("Please complete the “not a robot” check first.");
     await waitFor(() => expect(alert).toHaveFocus());
   });
@@ -128,7 +137,7 @@ describe("SignInForm (F-1, F-2)", () => {
     await waitFor(() => expect(widgets).toHaveLength(1));
     act(() => widgets[0]!.callback("fail"));
     await enterPhone(user);
-    expect(await screen.findByRole("alert")).toHaveTextContent("We couldn't confirm you're not a robot. Please complete the check again.");
+    expect(await formError()).toHaveTextContent("We couldn't confirm you're not a robot. Please complete the check again.");
     await waitFor(() => expect(widgets).toHaveLength(2));
   });
 
@@ -136,14 +145,14 @@ describe("SignInForm (F-1, F-2)", () => {
     const user = userEvent.setup();
     renderWithQuery(<SignInForm />);
     await enterPhone(user, MOCK_NUMBERS.rateLimited);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Too many codes have been asked for. Please try again in 9 minutes.");
+    expect(await formError()).toHaveTextContent("Too many codes have been requested for this number or from this connection. Please try again in 9 minutes.");
   });
 
   it("SMS not available: says so plainly", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SignInForm />);
     await enterPhone(user, MOCK_NUMBERS.smsUnavailable);
-    expect(await screen.findByRole("alert")).toHaveTextContent("We can't send codes right now. Please try again later.");
+    expect(await formError()).toHaveTextContent("We can't send codes right now. Please try again later.");
   });
 
   it("wrong code: error on the field; after 3 tries asks for a new code at once", async () => {
@@ -161,7 +170,7 @@ describe("SignInForm (F-1, F-2)", () => {
     await user.clear(code);
     await user.type(code, MOCK_SMS_CODE);
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("That code has expired or was used too many times. Send a new code.");
+    expect(await formError()).toHaveTextContent("That code has expired or was used too many times. Send a new code.");
     // No waiting once the code is gone.
     expect(screen.getByRole("button", { name: "Send a new code" })).toBeInTheDocument();
   });
@@ -197,12 +206,37 @@ describe("SignInForm (F-1, F-2)", () => {
     }
   });
 
-  it("'Use a different number' goes back to the phone step", async () => {
+  it("'Use a different number' goes back to the phone step, with focus there and no wait (A11Y-3)", async () => {
     const user = userEvent.setup();
     renderWithQuery(<SignInForm />);
     await enterPhone(user);
     await user.click(await screen.findByRole("button", { name: "Use a different number" }));
-    expect(await screen.findByLabelText(/Mobile number/)).toBeInTheDocument();
+    const phone = await screen.findByLabelText(/Mobile number/);
+    await waitFor(() => expect(phone).toHaveFocus());
+    expect(screen.getByRole("button", { name: "Send code" })).toBeEnabled();
+  });
+
+  it("after a rate limit the phone step shows the wait and blocks the button (UX-7)", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user, MOCK_NUMBERS.rateLimited);
+    await formError();
+    expect(screen.getByRole("button", { name: "Try again in 9 minutes" })).toBeDisabled();
+  });
+
+  it("'Send a new code' moves focus to the security check (A11Y-3)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderWithQuery(<SignInForm />);
+      await enterPhone(user);
+      await screen.findByLabelText("6-digit code");
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+      await user.click(await screen.findByRole("button", { name: "Send a new code" }));
+      await waitFor(() => expect(screen.getByText("Security check")).toHaveFocus());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("already signed in: offers to continue instead of a form", async () => {

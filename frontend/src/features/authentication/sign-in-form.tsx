@@ -41,7 +41,7 @@ export function formatWait(seconds: number): string {
 
 function waitMessage(error: unknown): string {
   if (error instanceof AuthError && error.code === "too_many_requests" && error.retryAfterSeconds) {
-    return `Too many codes have been asked for. Please try again in ${formatWait(error.retryAfterSeconds)}.`;
+    return `Too many codes have been requested for this number or from this connection. Please try again in ${formatWait(error.retryAfterSeconds)}.`;
   }
   return authMessageFor(error);
 }
@@ -94,6 +94,8 @@ export function SignInForm() {
   const [secondsLeft, startCountdown] = useCountdown();
   const [resending, setResending] = useState(false);
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const robotCheckRef = useRef<HTMLParagraphElement>(null);
+  const cameFromCodeStep = useRef(false);
 
   const phoneForm = useForm<z.input<typeof phoneSchema>, unknown, z.output<typeof phoneSchema>>({
     resolver: zodResolver(phoneSchema),
@@ -104,9 +106,19 @@ export function SignInForm() {
     defaultValues: { code: "" },
   });
 
+  // Keep keyboard focus on the form as its parts change (WCAG 2.4.3, review A11Y-3).
   useEffect(() => {
-    if (step === "code") codeForm.setFocus("code");
-  }, [step, codeForm]);
+    if (step === "code") {
+      cameFromCodeStep.current = true;
+      codeForm.setFocus("code");
+    } else if (cameFromCodeStep.current) {
+      phoneForm.setFocus("phone");
+    }
+  }, [step, codeForm, phoneForm]);
+
+  useEffect(() => {
+    if (resending) robotCheckRef.current?.focus();
+  }, [resending]);
 
   useEffect(() => {
     if (formError) errorRef.current?.focus();
@@ -190,8 +202,9 @@ export function SignInForm() {
     return <p className="text-body font-semibold">Sign-in isn&rsquo;t available right now. Please try again later.</p>;
   }
 
+  // Focused when it appears, so it is read once (not also a live alert; review A11Y-10).
   const errorBox = formError ? (
-    <p ref={errorRef} tabIndex={-1} role="alert" className="rounded-control bg-accent/10 px-4 py-3 text-small font-semibold text-ink outline-none">
+    <p ref={errorRef} tabIndex={-1} data-form-error className="rounded-control bg-accent/10 px-4 py-3 text-small font-semibold text-ink outline-none">
       <span className="sr-only">Problem: </span>
       {formError}
     </p>
@@ -199,12 +212,15 @@ export function SignInForm() {
 
   const robotCheck = (
     <div className="flex flex-col gap-1">
-      <p className="text-small font-semibold text-ink">Security check</p>
+      <p ref={robotCheckRef} tabIndex={-1} className="text-small font-semibold text-ink outline-none">
+        Security check
+      </p>
       <Turnstile siteKey={turnstileSiteKey} resetKey={widgetKey} onToken={setToken} onStatus={setWidgetStatus} />
-      {widgetStatus === "error" ? (
-        <p className="text-small font-semibold text-accent">The security check couldn&rsquo;t load. Check your connection, then reload the page.</p>
-      ) : null}
-      {widgetStatus === "expired" ? <p className="text-small text-ink-muted">The check timed out. Please complete it again.</p> : null}
+      {/* Announced when it changes (review A11Y-5). */}
+      <p role="status" className="text-small font-semibold text-ink">
+        {widgetStatus === "error" ? "The security check couldn’t load. Check your connection, then reload the page." : null}
+        {widgetStatus === "expired" ? "The check timed out. Please complete it again." : null}
+      </p>
     </div>
   );
 
@@ -221,10 +237,16 @@ export function SignInForm() {
           {...phoneForm.register("phone")}
         />
         {robotCheck}
-        <Button type="submit" size="lg" disabled={!interactive} aria-disabled={sending || undefined} className="self-start">
-          {sending ? "Sending code…" : "Send code"}
+        <Button
+          type="submit"
+          size="lg"
+          disabled={!interactive || secondsLeft > 0}
+          aria-disabled={sending || undefined}
+          aria-busy={sending || undefined}
+          className="self-start"
+        >
+          {sending ? "Sending code…" : secondsLeft > 0 ? `Try again in ${formatWait(secondsLeft)}` : "Send code"}
         </Button>
-        <p className="text-small text-ink-muted">New to SokoFresh? The same steps create your account.</p>
       </form>
     );
   }
@@ -255,6 +277,7 @@ export function SignInForm() {
             <Button
               variant="outline"
               aria-disabled={sending || undefined}
+              aria-busy={sending || undefined}
               className="self-start"
               onClick={async () => {
                 if (sending || !phone) return;
@@ -262,7 +285,8 @@ export function SignInForm() {
                   setResending(false);
                   codeForm.reset();
                   announceBasket(`We sent a new code to ${formatKenyanMobileLocal(phone)}.`);
-                  codeForm.setFocus("code");
+                  // After the reset has re-rendered the field (review A11Y-3).
+                  requestAnimationFrame(() => codeForm.setFocus("code"));
                 }
               }}
             >
@@ -279,6 +303,7 @@ export function SignInForm() {
           className="self-start"
           onClick={() => {
             setStep("phone");
+            startCountdown(0); // the resend wait was for the old number
             setResending(false);
             setFormError(null);
             codeForm.reset();

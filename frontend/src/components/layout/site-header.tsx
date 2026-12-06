@@ -54,7 +54,7 @@ export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, ba
       {/* Phones: a wrapping row (logo · account · basket), so with enlarged text the
           buttons move under the logo instead of overlapping it (WCAG 1.4.4/1.4.10).
           Tablet and desktop: the grid described above. */}
-      <PageContainer className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4 md:grid md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6 md:py-5 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
+      <PageContainer className="relative flex flex-wrap items-center gap-x-4 gap-y-3 py-4 md:grid md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6 md:py-5 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
         <Logo className="justify-self-start" />
         <div className="ml-auto flex items-center gap-1 md:col-start-3 md:row-start-1 md:ml-0 md:justify-self-end lg:col-start-4">
           <AccountButton />

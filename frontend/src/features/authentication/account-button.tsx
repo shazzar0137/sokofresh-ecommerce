@@ -1,21 +1,27 @@
 "use client";
 
 import { UserRound } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { cn } from "@/lib/utils";
 
 const loadPanel = () => import("./account-panel");
 const AccountPanel = lazy(loadPanel);
+const noSubscription = () => () => {};
 
 /**
  * The header's compact Account menu (F-1): a button that shows or hides a
  * small panel ("disclosure" pattern) with the sign-in state and "Sign in" or
  * "Sign out". The panel's code, and the session check, load on first use:
  * no page pays for them until the visitor asks (JS budget, KI-018).
- * Escape or a click outside closes it and focus returns to the button.
+ * Escape or a click outside closes it and focus returns to the button;
+ * moving focus out of it (Tab) closes it too (review A11Y-9).
+ * On phones the panel spans the header's width, so it never runs off the
+ * screen (WCAG 1.4.10, review A11Y-1). Before the page is interactive the
+ * button is a plain link to the sign-in page (review UX-9).
  */
 export function AccountButton({ className }: { className?: string }) {
+  const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -40,8 +46,32 @@ export function AccountButton({ className }: { className?: string }) {
     };
   }, [open]);
 
+  const label = (
+    <>
+      <UserRound aria-hidden="true" className="size-5" />
+      <span className="sr-only lg:not-sr-only">Account</span>
+    </>
+  );
+  const buttonClass = "inline-flex h-11 shrink-0 items-center gap-2 rounded-pill px-3 font-semibold text-ink hover:bg-tint";
+
+  if (!interactive) {
+    return (
+      <div className={className}>
+        <a href="/sign-in" className={buttonClass}>
+          {label}
+        </a>
+      </div>
+    );
+  }
+
   return (
-    <div ref={rootRef} className={cn("relative", className)}>
+    <div
+      ref={rootRef}
+      className={cn("md:relative", className)}
+      onBlur={(event) => {
+        if (open && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
       <button
         ref={buttonRef}
         type="button"
@@ -50,13 +80,12 @@ export function AccountButton({ className }: { className?: string }) {
         onPointerEnter={() => void loadPanel()}
         onFocus={() => void loadPanel()}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex h-11 shrink-0 items-center gap-2 rounded-pill px-3 font-semibold text-ink hover:bg-tint"
+        className={buttonClass}
       >
-        <UserRound aria-hidden="true" className="size-5" />
-        <span className="sr-only lg:not-sr-only">Account</span>
+        {label}
       </button>
       {open ? (
-        <div id={panelId} className="absolute right-0 top-full z-30 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-card bg-card p-4 shadow-card">
+        <div id={panelId} className="absolute inset-x-4 top-full z-30 mt-2 rounded-card bg-card p-4 shadow-card md:inset-x-auto md:right-0 md:w-80">
           <Suspense fallback={<p className="text-small text-ink-muted">Loading…</p>}>
             <AccountPanel
               onDone={() => {

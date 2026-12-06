@@ -1,10 +1,10 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AddToBasketButton } from "@/components/products/add-to-basket-button";
-import { BasketNoticeRegion } from "@/features/cart/basket-notice";
+import { announceBasket, BasketNoticeRegion } from "@/features/cart/basket-notice";
 import { BasketView } from "@/features/cart/basket-view";
 import { LiveBasketButton } from "@/features/cart/live-basket-button";
 import { mapZones } from "@/features/catalogue/mappers";
@@ -72,8 +72,12 @@ describe("AddToBasketButton with the server basket (F-3)", () => {
     renderWithQuery(<Card slug="tomatoes-1kg" name="Tomatoes 1kg" />);
     await user.click(await screen.findByRole("button", { name: "Add Tomatoes 1kg to basket" }));
     await user.click(await screen.findByRole("button", { name: "One more Tomatoes 1kg" }));
-    await waitFor(() => expect(status()).toHaveTextContent("Only 1 of Tomatoes 1kg can be in your basket right now. Your basket was not changed."));
+    await waitFor(() => expect(status()).toHaveTextContent("Only 1 can be in your basket right now: Tomatoes 1kg. Your basket was not changed."));
     expect(within(screen.getByRole("group")).getByText("1")).toBeInTheDocument();
+    // The reason stays next to "+" after the message goes (review A11Y-4).
+    const plus = screen.getByRole("button", { name: "One more Tomatoes 1kg" });
+    await waitFor(() => expect(plus).toHaveAttribute("aria-disabled", "true"));
+    expect(plus).toHaveAccessibleDescription("Only 1 available right now");
   });
 
   it("disables + with the reason once the basket holds all the stock", async () => {
@@ -93,7 +97,7 @@ describe("AddToBasketButton with the server basket (F-3)", () => {
     const user = userEvent.setup();
     renderWithQuery(<Card slug="tilapia-1kg" name="Tilapia 1kg" />);
     await user.click(await screen.findByRole("button", { name: "Add Tilapia 1kg to basket" }));
-    await waitFor(() => expect(status()).toHaveTextContent("Tilapia 1kg isn't on sale right now. Nothing was added."));
+    await waitFor(() => expect(status()).toHaveTextContent("Not on sale right now: Tilapia 1kg. Nothing was added."));
     expect(screen.getByRole("button", { name: "Add Tilapia 1kg to basket" })).toBeInTheDocument();
   });
 
@@ -255,8 +259,8 @@ describe("BasketView (F-4)", () => {
     await addThroughApi({ product: "sukuma-wiki" }); // 4 in total: fits
     mockStore().setStock("sukuma-wiki", 3); // now the kit (first line) takes all of it
     renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
-    expect(await screen.findByText("Other items in your basket use the stock of this item, so it is not counted in your total.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "One more Sukuma wiki bunch" })).toHaveAccessibleDescription("None left for this line");
+    expect(await screen.findByText("Other items in your basket (such as a meal kit) already use all of this item's stock, so it is not counted in your total. Lower the quantity or remove it.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "One more Sukuma wiki bunch" })).toHaveAccessibleDescription("No more available");
     expect(screen.getByRole("region", { name: "Basket summary" })).toHaveTextContent("SubtotalKES 360"); // the kit only
   });
 
@@ -494,6 +498,38 @@ describe("After signing in: the one-time merge result (reviews ARC-4, API-1/2, U
     await user.click(screen.getByRole("button", { name: "OK, hide this message" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "OK, hide this message" })).not.toBeInTheDocument());
     expect(window.sessionStorage.getItem("sokofresh:basket-merged")).toBeNull();
+  });
+});
+
+describe("Shared message area (reviews A11Y-2, A11Y-4, A11Y-6)", () => {
+  it("information goes after 10 s; a problem stays until dismissed; Escape dismisses", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderWithQuery(<BasketNoticeRegion />);
+      act(() => announceBasket("Added Tomatoes 1kg."));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(status()).toHaveTextContent("Added Tomatoes 1kg.");
+      expect(status()).not.toHaveTextContent("Dismiss"); // the button is outside the live region
+      await act(() => vi.advanceTimersByTimeAsync(10_500));
+      expect(status()).toHaveTextContent("");
+
+      act(() => announceBasket("Only 1 available.", "error"));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(status()).toHaveTextContent("Problem: Only 1 available.");
+      await user.keyboard("{Escape}");
+      expect(status()).toHaveTextContent("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("announce-only messages are read but not shown twice (UX-2)", async () => {
+    renderWithQuery(<BasketNoticeRegion />);
+    act(() => announceBasket("Checkout opens soon.", "info", { visible: false }));
+    await waitFor(() => expect(status()).toHaveTextContent("Checkout opens soon."));
+    expect(status()).toHaveClass("sr-only");
+    expect(screen.queryByRole("button", { name: "Dismiss message" })).not.toBeInTheDocument();
   });
 });
 

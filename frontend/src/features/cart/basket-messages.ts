@@ -15,21 +15,23 @@ export function itemCount(count: number): string {
 
 /**
  * Customer wording for a failed basket change. Uses the API's `max_quantity`
- * (F-26) when present, so the customer knows what is possible.
+ * (F-26) when present, so the customer knows what is possible. The reason
+ * comes first and the item name after a colon, so names such as
+ * "Mangoes, 4 pieces" read naturally (review UX-10).
  */
 export function basketErrorMessage(error: unknown, itemName: string): string {
   if (error instanceof ApiError) {
     if (error.code === "insufficient_stock") {
-      if (error.maxQuantity === 0) return `${capitalise(itemName)} is sold out right now. Nothing was added.`;
+      if (error.maxQuantity === 0) return `Sold out right now: ${itemName}. Nothing was added.`;
       if (error.maxQuantity !== undefined) {
-        return `Only ${error.maxQuantity} of ${itemName} can be in your basket right now. Your basket was not changed.`;
+        return `Only ${error.maxQuantity} can be in your basket right now: ${itemName}. Your basket was not changed.`;
       }
-      return `There isn't enough of ${itemName} in stock. Your basket was not changed.`;
+      return `Not enough in stock: ${itemName}. Your basket was not changed.`;
     }
     if (error.code === "quantity_limit") {
-      return `You can have up to ${error.maxQuantity ?? 99} of ${itemName}. Your basket was not changed.`;
+      return `Up to ${error.maxQuantity ?? 99} of each item: ${itemName}. Your basket was not changed.`;
     }
-    if (error.code === "item_unavailable") return `${capitalise(itemName)} isn't on sale right now. Nothing was added.`;
+    if (error.code === "item_unavailable") return `Not on sale right now: ${itemName}. Nothing was added.`;
     if (error.code === "rate_limited") return "Too many changes at once. Please wait a moment and try again.";
   }
   return `${userMessageFor(error)} Your basket was not changed.`;

@@ -4,6 +4,28 @@ import type { BasketLine } from "./basket-query";
 export const MAX_LINE_QUANTITY = 99;
 
 /**
+ * Limits the API reported when it refused "one more" (insufficient_stock /
+ * quantity_limit with max_quantity), kept for a minute per line, so the reason
+ * stays next to the "+" button instead of only in a passing message (review A11Y-4).
+ */
+const REMEMBER_MS = 60_000;
+const refusedAt = new Map<string, { max: number; at: number }>();
+
+export function rememberLineLimit(lineId: string, max: number): void {
+  refusedAt.set(lineId, { max, at: Date.now() });
+}
+
+function rememberedLimit(lineId: string): number | null {
+  const entry = refusedAt.get(lineId);
+  if (!entry) return null;
+  if (Date.now() - entry.at > REMEMBER_MS) {
+    refusedAt.delete(lineId);
+    return null;
+  }
+  return entry.max;
+}
+
+/**
  * Why one more of this line cannot be added, from what the API reported
  * (F-26, F-28), or null if it may be tried. The API still decides: a press
  * can be refused with `insufficient_stock` when stock fell in the meantime.
@@ -15,8 +37,10 @@ export function increaseBlockedReason(line: BasketLine): string | null {
   }
   const limited = line.warnings.find((w) => w.code === "limited_stock");
   if (limited && typeof limited.available_quantity === "number" && line.quantity >= limited.available_quantity) {
-    return limited.available_quantity === 0 ? "None left for this line" : `Only ${limited.available_quantity} available`;
+    return limited.available_quantity === 0 ? "No more available" : `Only ${limited.available_quantity} available`;
   }
   if (line.quantity >= MAX_LINE_QUANTITY) return `Up to ${MAX_LINE_QUANTITY} per item`;
+  const refused = rememberedLimit(line.id);
+  if (refused !== null && line.quantity >= refused) return refused === 0 ? "None available right now" : `Only ${refused} available right now`;
   return null;
 }

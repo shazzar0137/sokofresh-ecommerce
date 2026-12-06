@@ -43,6 +43,11 @@ async function basketButton(page: Page, count: number) {
   await expect(page.getByRole("banner").getByRole("button", { name })).toBeVisible();
 }
 
+/** The exact quantity shown in an item's − n + control (review QA-11). */
+function quantityOf(page: Page, name: string) {
+  return page.getByRole("group", { name: `${name} in your basket` }).locator("span.tabular-nums");
+}
+
 async function signIn(page: Page, phone = "0712 000 111") {
   await fakeTurnstile(page);
   await ready(page);
@@ -54,6 +59,9 @@ async function signIn(page: Page, phone = "0712 000 111") {
   await page.getByRole("button", { name: "Send code" }).click();
   await page.getByLabel("6-digit code").fill(MOCK_SMS_CODE);
   await page.getByRole("button", { name: "Sign in" }).click();
+  // Signing in ends with a full page load (review SEC-3): wait until that page is interactive.
+  await page.waitForURL((url) => url.pathname !== "/sign-in");
+  await ready(page);
 }
 
 async function signOut(page: Page) {
@@ -151,19 +159,19 @@ test.describe("sign-in and merging baskets (D-064)", () => {
     await ready(page);
     await signIn(page, phone);
     await expect(page).toHaveURL(/\/basket$/);
-    await expect(page.getByText(/We added the items from before you signed in/)).toBeVisible();
-    await expect(page.getByRole("group", { name: "Tomatoes 1kg in your basket" })).toContainText("3");
-    await expect(page.getByRole("group", { name: "Sukuma wiki bunch in your basket" })).toContainText("1");
+    await expect(page.getByRole("region", { name: "Your basket" }).getByText(/We added \d+ items? from before you signed in/)).toBeVisible();
+    await expect(quantityOf(page, "Tomatoes 1kg")).toHaveText(/^3\s*in basket$/);
+    await expect(quantityOf(page, "Sukuma wiki bunch")).toHaveText(/^1\s*in basket$/);
 
     // 4. Change a quantity, sign out: the account keeps the basket, the guest starts empty.
     await page.getByRole("button", { name: "One fewer Tomatoes 1kg" }).click();
-    await expect(page.getByRole("group", { name: "Tomatoes 1kg in your basket" })).toContainText("2");
+    await expect(quantityOf(page, "Tomatoes 1kg")).toHaveText(/^2\s*in basket$/);
     await signOut(page);
     await expect(page.getByRole("heading", { name: "Your basket is empty" })).toBeVisible();
 
     // 5. Signing in again brings the saved basket back, not doubled.
     await signIn(page, phone);
-    await expect(page.getByRole("group", { name: "Tomatoes 1kg in your basket" })).toContainText("2");
+    await expect(quantityOf(page, "Tomatoes 1kg")).toHaveText(/^2\s*in basket$/);
   });
 
   test("wrong code and robot-check failure are explained; no open redirect", async ({ page }) => {
@@ -280,3 +288,21 @@ test.describe("responsive: basket and sign-in", () => {
     }
   }
 });
+
+test.describe("Account menu on phones (review A11Y-1)", () => {
+  for (const [width, zoom] of [[320, "100%"], [360, "100%"], [360, "200%"]] as const) {
+    test(`${width}px, text ${zoom}: the panel stays on screen`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/shop");
+      await ready(page);
+      if (zoom === "200%") await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+      await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+      const signIn = page.getByRole("link", { name: "Sign in" });
+      await expect(signIn).toBeVisible();
+      const panel = (await signIn.locator("xpath=ancestor::div[contains(@class,'shadow-card')][1]").boundingBox())!;
+      expect(panel.x).toBeGreaterThanOrEqual(0);
+      expect(panel.x + panel.width).toBeLessThanOrEqual(width);
+    });
+  }
+});
+

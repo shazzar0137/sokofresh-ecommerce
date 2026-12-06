@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 
 import { announceBasket } from "./basket-notice";
 
-export const CHECKOUT_SOON_MESSAGE = "Checkout opens soon. Your basket is saved, so everything will still be here when ordering opens.";
+export const CHECKOUT_SOON_MESSAGE =
+  "Checkout opens soon. We keep your basket for you; sign in to keep it on all your devices. Prices and stock are checked again at checkout.";
 
 /**
  * The basket's Checkout button (F-7). Checkout, addresses and payment are
@@ -21,7 +22,8 @@ export function CheckoutButton() {
     <div className="flex flex-col gap-2">
       <Button size="lg" block aria-describedby={shown ? noteId : undefined} onClick={() => {
           setShown(true);
-          announceBasket(CHECKOUT_SOON_MESSAGE);
+          // Already shown next to the button: announce only (review UX-2).
+          announceBasket(CHECKOUT_SOON_MESSAGE, "info", { visible: false });
         }}>
         Checkout
       </Button>
