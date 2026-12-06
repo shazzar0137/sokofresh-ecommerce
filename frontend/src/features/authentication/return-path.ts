@@ -26,6 +26,9 @@ export function safeReturnPath(raw: string | null | undefined): string {
   }
   if (url.origin !== "https://sokofresh.invalid") return DEFAULT_RETURN_PATH;
   const path = `${url.pathname}${url.search}${url.hash}`;
+  // Check the result too: "." and ".." segments (also as %2e) are resolved by URL(),
+  // so "/..//evil.example" becomes "//evil.example", another site (review SEC-1).
+  if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return DEFAULT_RETURN_PATH;
   if (BLOCKED_PATHS.some((blocked) => url.pathname === blocked || url.pathname.startsWith(`${blocked}/`))) {
     return DEFAULT_RETURN_PATH;
   }

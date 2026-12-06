@@ -76,7 +76,9 @@ export default function AccountPanel({ onDone }: { onDone: () => void }) {
           try {
             await signOut();
             queryClient.setQueryData(SESSION_QUERY_KEY, null);
-            await queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
+            // Remove the account's basket from the screen at once, then read the new
+            // (empty) guest basket: on a shared phone nothing of it stays (SEC-5).
+            await queryClient.resetQueries({ queryKey: BASKET_QUERY_KEY });
             announceBasket("You are signed out. Your basket is saved in your account for next time.");
             onDone();
           } catch (caught) {

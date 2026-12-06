@@ -30,8 +30,18 @@ describe("safeReturnPath (no open redirect)", () => {
     "/_allauth/browser/v1/auth/session",
     "/_next/static/x.js",
     `/${"a".repeat(600)}`,
+    // Dot-segments that URL() resolves into "//host" (security review SEC-1).
+    "/..//evil.example",
+    "/.//evil.example",
+    "/%2e%2e//evil.example/x?y#z",
+    "/./%2e/..//evil.example",
+    "/x/..//evil.example",
   ])("falls back to the home page for %j", (input) => {
     expect(safeReturnPath(input)).toBe(DEFAULT_RETURN_PATH);
+  });
+
+  it("still resolves harmless dot-segments to a page on this site", () => {
+    expect(safeReturnPath("/shop/../basket")).toBe("/basket");
   });
 
   it("does not block pages that only start with the same letters", () => {

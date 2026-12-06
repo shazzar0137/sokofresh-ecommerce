@@ -11,8 +11,13 @@ import { BASKET_QUERY_KEY } from "@/features/cart/basket-query";
 import { MOCK_NUMBERS, MOCK_SMS_CODE } from "@/mocks/fixtures/store";
 import { server } from "@/mocks/node";
 
-import { navigation, setNavigation } from "../support/next-navigation";
+import { navigateFully } from "@/features/authentication/full-navigation";
+
+import { setNavigation } from "../support/next-navigation";
 import { renderWithQuery, setCsrfCookie } from "../support/render";
+
+// Leaving the sign-in page is a full page load (SEC-3); jsdom cannot navigate, so it is recorded.
+vi.mock("@/features/authentication/full-navigation", () => ({ navigateFully: vi.fn() }));
 
 /** Stand-in for Cloudflare's widget: solves at once unless told otherwise; records renders. */
 function installTurnstile({ solve = true } = {}) {
@@ -35,6 +40,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete window.turnstile;
+  vi.mocked(navigateFully).mockClear();
 });
 
 async function enterPhone(user: ReturnType<typeof userEvent.setup>, phone = "0712 000 111") {
@@ -61,20 +67,27 @@ describe("SignInForm (F-1, F-2)", () => {
     expect(code).toHaveAccessibleDescription("We sent it by SMS to 0712 000 111. It works for 5 minutes.");
     await user.type(code, MOCK_SMS_CODE);
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/basket"));
+    await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalledWith("/basket"));
     // The basket is read again: the backend combined the guest basket into the account's (F-30).
     expect(invalidate).toHaveBeenCalledWith({ queryKey: BASKET_QUERY_KEY });
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("You are signed in."));
   });
 
-  it("never returns to another website", async () => {
-    setNavigation("/sign-in", "next=//evil.example/x");
+  it("never returns to another website (also via dot-segments, SEC-1)", async () => {
+    setNavigation("/sign-in", "next=/..//evil.example/x");
     const user = userEvent.setup();
     renderWithQuery(<SignInForm />);
     await enterPhone(user);
     await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalledWith("/"));
+  });
+
+  it("the phone form posts (never a GET with the number in the address, SEC-2)", async () => {
+    renderWithQuery(<SignInForm />);
+    const form = (await screen.findByLabelText(/Mobile number/)).closest("form")!;
+    expect(form).toHaveAttribute("method", "post");
+    expect(screen.getByRole("button", { name: "Send code" })).toBeEnabled(); // enabled once interactive
   });
 
   it("checks the number before sending anything, and sends it normalised", async () => {
@@ -197,7 +210,7 @@ describe("SignInForm (F-1, F-2)", () => {
     await enterPhone(user);
     await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalled());
+    await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalled());
     unmount();
     renderWithQuery(<SignInForm />);
     expect(await screen.findByText(/You are signed in as/)).toHaveTextContent("+2547*****111");
@@ -237,13 +250,14 @@ describe("Account menu (F-1)", () => {
         <BasketNoticeRegion />
       </>,
     );
-    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const reset = vi.spyOn(client, "resetQueries");
     await user.click(screen.getByRole("button", { name: "Account" }));
     expect(await screen.findByText(/Signed in as/)).toHaveTextContent("Signed in as +2547*****111");
     expect(document.body).not.toHaveTextContent("712000111");
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("You are signed out. Your basket is saved in your account for next time."));
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: BASKET_QUERY_KEY });
+    // The account's basket is removed from the screen at once (SEC-5).
+    expect(reset).toHaveBeenCalledWith({ queryKey: BASKET_QUERY_KEY });
     await waitFor(() => expect(screen.getByRole("button", { name: "Account" })).toHaveFocus());
   });
 

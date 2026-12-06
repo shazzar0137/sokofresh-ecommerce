@@ -2,9 +2,8 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -17,6 +16,7 @@ import { BASKET_QUERY_KEY } from "@/features/cart/basket-query";
 import { formatKenyanMobileLocal, kenyanMobileSchema } from "@/utils/phone";
 
 import { AuthError, authMessageFor, confirmCode, requestCode } from "./allauth";
+import { navigateFully } from "./full-navigation";
 import { safeReturnPath } from "./return-path";
 import { SESSION_QUERY_KEY, useSession } from "./session-query";
 import { Turnstile, type TurnstileStatus } from "./turnstile";
@@ -73,8 +73,12 @@ function useCountdown(): [number, (seconds: number) => void] {
  * with the saved one by the backend (D-064) and the customer goes back to the
  * page they came from (`next`, checked by safeReturnPath).
  */
+const noSubscription = () => () => {};
+
 export function SignInForm() {
-  const router = useRouter();
+  // The buttons work only once the page's JavaScript runs: a form sent before
+  // that would be a plain browser submission (review SEC-2).
+  const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
   const search = useSearchParams();
   const next = safeReturnPath(search.get("next"));
   const queryClient = useQueryClient();
@@ -156,7 +160,7 @@ export function SignInForm() {
       // The backend has combined the guest basket with the saved one (F-30).
       await queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
       announceBasket("You are signed in.");
-      router.replace(next);
+      navigateFully(next);
     } catch (error) {
       if (error instanceof AuthError && error.code === "incorrect_code") {
         codeForm.setError("code", { message: authMessageFor(error) }, { shouldFocus: true });
@@ -174,7 +178,8 @@ export function SignInForm() {
           You are signed in as <span className="font-semibold">{session.data.display || "your phone number"}</span>.
         </p>
         <Button asChild className="self-start">
-          <Link href={next}>Continue</Link>
+          {/* A full page load, like after signing in (review SEC-3). */}
+          <a href={next}>Continue</a>
         </Button>
       </div>
     );
@@ -204,7 +209,8 @@ export function SignInForm() {
 
   if (step === "phone") {
     return (
-      <form noValidate onSubmit={onPhone} className="flex flex-col gap-5">
+      // method="post": even a submission without JavaScript never puts the number in the address (SEC-2).
+      <form noValidate method="post" onSubmit={onPhone} className="flex flex-col gap-5">
         {errorBox}
         <PhoneField
           label="Mobile number"
@@ -214,7 +220,7 @@ export function SignInForm() {
           {...phoneForm.register("phone")}
         />
         {robotCheck}
-        <Button type="submit" size="lg" aria-disabled={sending || undefined} className="self-start">
+        <Button type="submit" size="lg" disabled={!interactive} aria-disabled={sending || undefined} className="self-start">
           {sending ? "Sending code…" : "Send code"}
         </Button>
         <p className="text-small text-ink-muted">New to SokoFresh? The same steps create your account.</p>
@@ -224,7 +230,7 @@ export function SignInForm() {
 
   return (
     <div className="flex flex-col gap-5">
-      <form noValidate onSubmit={onCode} className="flex flex-col gap-5">
+      <form noValidate method="post" onSubmit={onCode} className="flex flex-col gap-5">
         {errorBox}
         <TextField
           label="6-digit code"
