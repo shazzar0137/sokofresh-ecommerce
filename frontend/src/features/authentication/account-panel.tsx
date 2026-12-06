@@ -22,7 +22,7 @@ import { SESSION_QUERY_KEY, useSession } from "./session-query";
  * then starts an empty guest basket (F-30), so the basket is read again.
  */
 export default function AccountPanel({ onDone }: { onDone: () => void }) {
-  const session = useSession();
+  const session = useSession({ recheck: true });
   const queryClient = useQueryClient();
   const pathname = usePathname();
   const search = useSearchParams();

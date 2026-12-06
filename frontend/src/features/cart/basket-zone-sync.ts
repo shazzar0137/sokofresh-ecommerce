@@ -78,8 +78,13 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
       .then((actions) => actions.syncZone(queryClient, send))
       .catch(() => false)
       .then((ok) => {
-        if (ok) knownServerZone.current = send;
-        else refused.current.add(key);
+        if (ok) {
+          knownServerZone.current = send;
+        } else {
+          refused.current.add(key);
+          // Show the basket's own zone again (or none), not the refused one.
+          adoptDeliveryArea(knownServerZone.current ?? null);
+        }
       })
       .finally(() => {
         inflight.current = false;

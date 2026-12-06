@@ -340,9 +340,10 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
       const exists = kind === "product" ? productRecord(slug) : kitRecord(slug);
       if (!exists || !itemAvailable(kind, slug)) return problem(409, "item_unavailable", "Item not on sale");
       const line = basket.lines.find((l) => l.kind === kind && l.slug === slug);
-      if (!line && basket.lines.length >= MAX_LINES) return problem(409, "basket_full", "Basket full");
+      // Stock is checked before the line limit, as the backend does (review QA-13).
       const refusal = setQuantity(basket, kind, slug, (line?.quantity ?? 0) + quantity, line);
       if (refusal) return refusal;
+      if (!line && basket.lines.length >= MAX_LINES) return problem(409, "basket_full", "Basket full");
       if (line) line.quantity += quantity;
       else basket.lines.push({ id: newLineId(), kind, slug, quantity, seenPrice: priceOf(kind, slug) });
       touch(basket);

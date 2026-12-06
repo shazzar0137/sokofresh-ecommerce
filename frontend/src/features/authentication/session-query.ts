@@ -9,11 +9,13 @@ import { useQuery } from "@tanstack/react-query";
  */
 export const SESSION_QUERY_KEY = ["session"] as const;
 
-export function useSession({ enabled = true }: { enabled?: boolean } = {}) {
+export function useSession({ enabled = true, recheck = false }: { enabled?: boolean; recheck?: boolean } = {}) {
   return useQuery({
     queryKey: SESSION_QUERY_KEY,
     queryFn: async () => (await import("./allauth")).getSession(),
     enabled,
     staleTime: 60_000,
+    // recheck: ask the server again on opening (an expired session must not show as signed in; QA-7).
+    refetchOnMount: recheck ? "always" : true,
   });
 }
