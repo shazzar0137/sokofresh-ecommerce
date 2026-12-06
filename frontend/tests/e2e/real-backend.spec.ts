@@ -80,3 +80,92 @@ test("a page past the end of the real catalogue is handled", async ({ page }) =>
   await page.goto("/shop?page=999");
   await expect(page.getByRole("heading", { name: "That page doesn’t exist" })).toBeVisible();
 });
+
+// ----- Phase 5: the server basket and sign-in against the real Django -----
+
+/** Waits until the live basket button (loaded after hydration) shows a count. */
+async function basketCount(page: import("@playwright/test").Page): Promise<number> {
+  const button = page.getByRole("banner").getByRole("button", { name: /^Basket, \d+ items?$/ });
+  await expect(button).toBeVisible();
+  return Number(/(\d+)/.exec((await button.getAttribute("aria-label")) ?? "")?.[1]);
+}
+
+test("guest basket on the real API: add, reload, fee from the chosen area, totals as the API sends them", async ({ page, request }) => {
+  await page.goto("/shop?ordering=price");
+  expect(await basketCount(page)).toBe(0);
+  const add = page.getByRole("list", { name: "Products" }).getByRole("button", { name: /^Add .* to basket$/ }).first();
+  const label = (await add.getAttribute("aria-label"))!;
+  const name = label.replace(/^Add /, "").replace(/ to basket$/, "");
+  await add.click();
+  await expect(page.getByRole("group", { name: `${name} in your basket` })).toBeVisible();
+  expect(await basketCount(page)).toBe(1);
+
+  await page.reload();
+  expect(await basketCount(page)).toBe(1);
+
+  // The page's own cookies show the basket API's view; the page must show exactly that.
+  const cookies = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  await page.goto("/basket");
+  await page.getByRole("button", { name: /Choose your area|change delivery area/ }).first().click();
+  await page.getByRole("dialog", { name: "Where should we deliver?" }).getByRole("button").filter({ hasText: /KES|Free/ }).first().click();
+  const summary = page.getByRole("region", { name: "Basket summary" });
+  await expect(summary).toContainText("Delivery to");
+  const basket = (await (await request.get("/api/v1/basket", { headers: { Cookie: cookies } })).json()) as {
+    subtotal_kes: number;
+    total_kes: number | null;
+    zone: { name: string } | null;
+  };
+  expect(basket.zone).not.toBeNull();
+  const kes = (n: number) => `KES ${n.toLocaleString("en-US")}`;
+  await expect(summary).toContainText(`Subtotal${kes(basket.subtotal_kes)}`.replace(" ", " ").replace("SubtotalKES ", "SubtotalKES "));
+  const text = (await summary.innerText()).replace(/ /g, " ");
+  expect(text).toContain(kes(basket.subtotal_kes));
+  expect(text).toContain(kes(basket.total_kes!));
+  expect(text).toContain(`Delivery to ${basket.zone!.name}`);
+
+  await page.getByRole("button", { name: "Checkout" }).click();
+  await expect(page.getByText(/Checkout opens soon/)).toBeVisible();
+});
+
+/**
+ * Sign-in needs the SMS code. Under production settings CI has no SMS provider
+ * (the API answers "sms_unavailable"), so this runs only when E2E_SMS_LOG
+ * points at the log of a development Django using ConsoleSmsBackend (local
+ * checks). A CI-readable simulated SMS backend is requested from the backend
+ * (CONTRACTS.md FB-6). The code is read from the log and never printed.
+ */
+test("sign-in with the real API: guest basket combined into the account basket", async ({ page }) => {
+  const smsLog = process.env.E2E_SMS_LOG;
+  test.skip(!smsLog, "needs E2E_SMS_LOG (development Django with ConsoleSmsBackend)");
+  const { readFileSync } = await import("node:fs");
+  const phone = `0712 ${String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0").replace(/(\d{3})(\d{3})/, "$1 $2")}`;
+  await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `window.turnstile = { render(el, o) { setTimeout(() => o.callback("XXXX.DUMMY.TOKEN.XXXX"), 50); return "w"; }, remove() {} };`,
+    }),
+  );
+  await page.goto("/shop?ordering=price");
+  await basketCount(page);
+  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: /^Add .* to basket$/ }).first().click();
+  await expect.poll(() => basketCount(page)).toBe(1);
+
+  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  const before = readFileSync(smsLog!, "utf8").length;
+  await page.getByLabel(/Mobile number/).fill(phone);
+  await page.waitForTimeout(200); // the stand-in widget's token
+  await page.getByRole("button", { name: "Send code" }).click();
+  await expect(page.getByLabel("6-digit code")).toBeVisible();
+  let code: string | null = null;
+  await expect.poll(() => (code = /code is (\d{6})/.exec(readFileSync(smsLog!, "utf8").slice(before))?.[1] ?? null)).not.toBeNull();
+  await page.getByLabel("6-digit code").fill(code!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/shop\?ordering=price$/);
+  expect(await basketCount(page)).toBe(1); // the guest's item is now in the account's basket
+
+  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+  await expect(page.getByText(/Signed in as \+2547\*+\d{3}/)).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect.poll(() => basketCount(page)).toBe(0); // a new guest basket; the account keeps its own
+});
