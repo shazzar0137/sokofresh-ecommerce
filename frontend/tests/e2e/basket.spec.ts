@@ -151,10 +151,14 @@ test.describe("guest basket", () => {
   /** Make one later chunk fail to download, picked by a text only its code contains. */
   async function blockChunkContaining(page: Page, marker: string) {
     await page.route("**/_next/static/chunks/**", async (route) => {
-      const response = await route.fetch();
-      const body = await response.text();
-      if (body.includes(marker)) return route.abort();
-      return route.fulfill({ response, body });
+      try {
+        const response = await route.fetch();
+        const body = await response.text();
+        if (body.includes(marker)) return await route.abort();
+        return await route.fulfill({ response, body });
+      } catch {
+        // The test already finished and its page closed: nothing to answer.
+      }
     });
   }
 
@@ -191,9 +195,12 @@ test.describe("guest basket", () => {
     await blockChunkContaining(page, "Where should we deliver?");
     await page.goto("/shop");
     await ready(page);
-    await page.getByRole("banner").getByRole("button", { name: /Delivery area/ }).click();
     const alert = page.getByRole("alert").filter({ hasText: "We couldn’t open the list of delivery areas." });
-    await expect(alert).toBeVisible();
+    // The area button works once the header is interactive: press until it answers.
+    await expect(async () => {
+      await page.getByRole("banner").getByRole("button", { name: /Delivery area/ }).click();
+      await expect(alert).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 15_000 });
     await alert.getByRole("button", { name: "Close" }).click();
     await expect(alert).toHaveCount(0);
   });
@@ -365,6 +372,55 @@ test.describe("responsive: basket and sign-in", () => {
       });
     }
   }
+});
+
+test.describe("other open tabs and small targets (adversarial review)", () => {
+  test("a change in one tab shows in the other; signing out clears the other tab's basket at once (ADV-F-1, ADV-F-2)", async ({ page, context }) => {
+    test.slow();
+    await page.goto("/shop");
+    await signIn(page, freshPhone());
+    const other = await context.newPage(); // the customer opens a second tab
+    await other.goto("/basket");
+    // Wait for the basket itself, not the header count: a second tab's header
+    // sometimes keeps the plain "Basket" link (known issue KI-033).
+    await expect(other.getByRole("heading", { name: "Your basket is empty" })).toBeVisible({ timeout: 15_000 });
+    await other.waitForLoadState("networkidle");
+
+    await page.bringToFront();
+    await page.goto("/shop");
+    await ready(page);
+    await page.getByRole("button", { name: "Add Tomatoes 1kg to basket" }).click();
+    await basketButton(page, 1);
+    // The other tab follows without a reload.
+    await expect(other.getByRole("group", { name: "Tomatoes 1kg in your basket" })).toBeVisible({ timeout: 5000 });
+
+    await signOut(page);
+    await expect(other.getByRole("group", { name: "Tomatoes 1kg in your basket" })).toBeHidden({ timeout: 5000 });
+    await expect(other.getByRole("heading", { name: "Your basket is empty" })).toBeVisible();
+  });
+
+  test("Enter then an immediate Tab on Account keeps the menu reachable (ADV-F-4)", async ({ page }) => {
+    await page.goto("/shop");
+    await ready(page);
+    const account = page.getByRole("banner").getByRole("button", { name: "Account" });
+    await account.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+    await expect(account).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("the kit contents toggle is as tall as other controls (ADV-F-5)", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await page.goto("/meal-kits");
+    await ready(page);
+    await page.getByRole("button", { name: /Add whole kit the .* kit to basket/ }).first().click();
+    await basketButton(page, 1);
+    await page.goto("/basket");
+    const toggle = page.locator("summary", { hasText: "What’s in this kit" }).first();
+    const box = (await toggle.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  });
 });
 
 test.describe("all agreed widths: drawer, sign-in steps, Account menu (release gate)", () => {

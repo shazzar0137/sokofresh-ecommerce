@@ -125,3 +125,44 @@ describe("FR-9: an error is not wiped out by later good news", () => {
     await waitFor(() => expect(currentNotice()?.text).toBe("Added Carrots."));
   });
 });
+
+describe("Adversarial review fixes", () => {
+  it("ADV-F-1/F-2: other tabs are told, with the event name only", async () => {
+    const { onOtherTabs, tellOtherTabs } = await import("@/features/cart/basket-broadcast");
+    const otherTab = new BroadcastChannel("sokofresh:basket");
+    const heard: unknown[] = [];
+    otherTab.onmessage = (event) => heard.push(event.data);
+    tellOtherTabs("signed-out");
+    await waitFor(() => expect(heard).toEqual(["signed-out"]));
+
+    const received: string[] = [];
+    const stop = onOtherTabs((event) => received.push(event));
+    otherTab.postMessage("basket-changed");
+    otherTab.postMessage({ sneaky: true }); // anything else is ignored
+    await waitFor(() => expect(received).toEqual(["basket-changed"]));
+    stop();
+    otherTab.close();
+  });
+
+  it("ADV-F-3: precise wording for a line removed elsewhere and a refused area", async () => {
+    const { ApiError } = await import("@/api/errors");
+    const { basketErrorMessage } = await import("@/features/cart/basket-messages");
+    const notFound = new ApiError({ status: 404, code: "not_found", title: "x" } as ConstructorParameters<typeof ApiError>[0]);
+    expect(basketErrorMessage(notFound, "sukuma wiki bunch")).toBe("Sukuma wiki bunch is no longer in your basket. Your basket now shows what we have.");
+
+    await write("/api/v1/basket/lines", { product: "sukuma-wiki" });
+    server.use(http.put("*/api/v1/basket/zone", unavailable));
+    const { syncZone } = await import("@/features/cart/basket-actions");
+    expect(await syncZone(new QueryClient(), "ruaka")).toBe("failed");
+    await waitFor(() => expect(currentNotice()?.text).toMatch(/Your delivery area wasn't changed\.$/));
+  });
+
+  it("ADV-F-6: a changed price is also said, not only shown", async () => {
+    const { priceChangeNote } = await import("@/features/cart/basket-messages");
+    await write("/api/v1/basket/lines", { product: "sukuma-wiki" });
+    const line = (await readBasket()).lines[0]!;
+    const changed = { ...line, warnings: [{ code: "price_changed", previous_price_kes: 30, price_kes: 40, reason: null, available_quantity: null }] } as typeof line;
+    expect(priceChangeNote(changed)).toMatch(/^ Price changed from KES\s?30 to KES\s?40\.$/);
+    expect(priceChangeNote(line)).toBe("");
+  });
+});

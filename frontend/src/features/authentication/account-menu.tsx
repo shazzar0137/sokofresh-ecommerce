@@ -70,7 +70,10 @@ export default function AccountMenu({ className }: { className?: string }) {
       ref={rootRef}
       className={cn("md:relative", className)}
       onBlur={(event) => {
-        if (open && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        // While the panel is still loading it has nothing to focus, so Tab passes
+        // it by: keep it open then, so it can still be reached (ADV-F-4).
+        const ready = document.getElementById(panelId)?.querySelector("a[href], button") != null;
+        if (open && ready && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
       <button

@@ -12,6 +12,7 @@ import { TextField } from "@/components/forms/text-field";
 import { Button } from "@/components/ui/button";
 import { turnstileSiteKey } from "@/config/public-env";
 import { announceBasket } from "@/features/cart/basket-notice";
+import { tellOtherTabs } from "@/features/cart/basket-broadcast";
 import { dismissMerge, markJustSignedIn, rememberMerge } from "@/features/cart/merge-notice";
 import { formatKenyanMobileLocal, kenyanMobileSchema } from "@/utils/phone";
 
@@ -202,6 +203,7 @@ export function SignInForm() {
       // Only now: setting the session swaps the form for "Continue", and leaving
       // before the basket read above would lose the one-time result (re-review RR-1).
       queryClient.setQueryData(SESSION_QUERY_KEY, user);
+      tellOtherTabs("signed-in"); // other open tabs show the account and its basket
       navigateFully(next);
     } catch (error) {
       if (error instanceof AuthError && error.code === "incorrect_code") {

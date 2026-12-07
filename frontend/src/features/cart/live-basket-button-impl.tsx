@@ -1,16 +1,19 @@
 "use client";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType } from "react";
 
 import { BasketButton } from "@/components/navigation/basket-button";
 import { navigateFully } from "@/features/authentication/full-navigation";
+import { SESSION_QUERY_KEY } from "@/features/authentication/session-query";
 import type { ZoneModel } from "@/features/catalogue/mappers";
 
 import { announceBasket } from "./basket-notice";
 import type DrawerComponent from "./basket-drawer";
-import { useBasket } from "./basket-query";
-import { mergeSummary, rememberedMerge, rememberMerge, takeJustSignedIn } from "./merge-notice";
+import { onOtherTabs } from "./basket-broadcast";
+import { BASKET_QUERY_KEY, useBasket } from "./basket-query";
+import { dismissMerge, mergeSummary, rememberedMerge, rememberMerge, takeJustSignedIn } from "./merge-notice";
 import { useBasketZoneSync } from "./basket-zone-sync";
 
 const loadDrawer = () => import("./basket-drawer");
@@ -39,6 +42,24 @@ const noSubscription = () => () => {};
 export default function LiveBasketButtonImpl({ zones, mediaOrigins }: { zones: readonly ZoneModel[]; mediaOrigins: readonly string[] }) {
   const { data: basket } = useBasket();
   useBasketZoneSync(basket);
+  const queryClient = useQueryClient();
+
+  // Another tab changed the basket, signed in or signed out (ADV-F-1, ADV-F-2).
+  useEffect(
+    () =>
+      onOtherTabs((event) => {
+        if (event === "signed-out") {
+          // Stop showing the account's basket and number at once (shared phones).
+          queryClient.setQueryData(SESSION_QUERY_KEY, null);
+          dismissMerge();
+          void queryClient.resetQueries({ queryKey: BASKET_QUERY_KEY });
+          return;
+        }
+        if (event === "signed-in") void queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
+        void queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
+      }),
+    [queryClient],
+  );
 
   // After signing in: say so, and keep the one-time "baskets combined" result
   // until the customer dismisses it (reviews ARC-4, API-1, UX-8).

@@ -1,9 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { addLine, removeLine, reviewPrices, setLineQuantity, setZone } from "./basket-api";
-import { basketErrorMessage, capitalise, itemCount, lineName } from "./basket-messages";
+import { basketErrorMessage, capitalise, itemCount, lineName, priceChangeNote } from "./basket-messages";
+import { tellOtherTabs } from "./basket-broadcast";
 import { announceBasket } from "./basket-notice";
-import { ApiError } from "@/api/errors";
+import { ApiError, userMessageFor } from "@/api/errors";
 
 import { BASKET_QUERY_KEY, type Basket, type BasketItemKind, type BasketLine } from "./basket-query";
 import { rememberLineLimit } from "./line-limits";
@@ -32,18 +33,19 @@ function run(
   call: () => Promise<Basket>,
   success: (basket: Basket) => string | null,
   onRefused?: (error: unknown) => void,
+  failureMessage: (error: unknown) => string = (error) => basketErrorMessage(error, itemName),
 ): Promise<boolean> {
-  const result = queue.then(() => runNow(queryClient, itemName, call, success, onRefused));
+  const result = queue.then(() => runNow(queryClient, call, success, onRefused, failureMessage));
   queue = result.catch(() => undefined);
   return result;
 }
 
 async function runNow(
   queryClient: QueryClient,
-  itemName: string,
   call: () => Promise<Basket>,
   success: (basket: Basket) => string | null,
-  onRefused?: (error: unknown) => void,
+  onRefused: ((error: unknown) => void) | undefined,
+  failureMessage: (error: unknown) => string,
 ): Promise<boolean> {
   try {
     const basket = await call();
@@ -51,12 +53,13 @@ async function runNow(
     // never replace this newer answer (re-review RR2-2).
     await queryClient.cancelQueries({ queryKey: BASKET_QUERY_KEY });
     queryClient.setQueryData(BASKET_QUERY_KEY, basket);
+    tellOtherTabs("basket-changed");
     const message = success(basket);
     if (message) announceBasket(message);
     return true;
   } catch (error) {
     onRefused?.(error);
-    announceBasket(basketErrorMessage(error, itemName), "error");
+    announceBasket(failureMessage(error), "error");
     // The basket may have changed elsewhere (another tab, stock): show the server's view.
     void queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
     return false;
@@ -85,8 +88,9 @@ export function changeQuantityBy(queryClient: QueryClient, line: BasketLine, del
       return setLineQuantity(line.id, target);
     },
     (basket) => {
-      const now = basket.lines.find((l) => l.id === line.id)?.quantity ?? target;
-      return `${capitalise(name)}: ${now} in your basket. Basket total ${itemCount(basket.item_count)}.`;
+      const updated = basket.lines.find((l) => l.id === line.id);
+      const now = updated?.quantity ?? target;
+      return `${capitalise(name)}: ${now} in your basket. Basket total ${itemCount(basket.item_count)}.${priceChangeNote(updated)}`;
     },
     (error) => {
       if (error instanceof ApiError && error.maxQuantity !== undefined && (error.code === "insufficient_stock" || error.code === "quantity_limit")) {
@@ -104,8 +108,9 @@ export function changeQuantity(queryClient: QueryClient, line: BasketLine, quant
     () => setLineQuantity(line.id, quantity),
     (basket) => {
       // The server's quantity, not the one asked for (re-review RR-6).
-      const now = basket.lines.find((l) => l.id === line.id)?.quantity ?? quantity;
-      return `${capitalise(name)}: ${now} in your basket. Basket total ${itemCount(basket.item_count)}.`;
+      const updated = basket.lines.find((l) => l.id === line.id);
+      const now = updated?.quantity ?? quantity;
+      return `${capitalise(name)}: ${now} in your basket. Basket total ${itemCount(basket.item_count)}.${priceChangeNote(updated)}`;
     },
     (error) => {
       if (error instanceof ApiError && error.maxQuantity !== undefined && (error.code === "insufficient_stock" || error.code === "quantity_limit")) {
@@ -129,9 +134,16 @@ export type ZoneSyncResult = "ok" | "refused" | "failed";
 
 export async function syncZone(queryClient: QueryClient, slug: string | null): Promise<ZoneSyncResult> {
   let refused = false;
-  const ok = await run(queryClient, "your delivery area", () => setZone(slug), () => null, (error) => {
-    refused = error instanceof ApiError && [400, 404, 409, 422].includes(error.status);
-  });
+  const ok = await run(
+    queryClient,
+    "your delivery area",
+    () => setZone(slug),
+    () => null,
+    (error) => {
+      refused = error instanceof ApiError && [400, 404, 409, 422].includes(error.status);
+    },
+    (error) => `${userMessageFor(error)} Your delivery area wasn't changed.`,
+  );
   return ok ? "ok" : refused ? "refused" : "failed";
 }
 

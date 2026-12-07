@@ -277,7 +277,7 @@ function BasketLineRow({ line, mediaOrigins, onRemoved }: { line: BasketLine; me
         </div>
         {line.kind === "meal_kit" && line.meal_kit ? (
           <details className="text-small">
-            <summary className="cursor-pointer font-semibold text-brand">What&rsquo;s in this kit</summary>
+            <summary className="min-h-11 cursor-pointer py-3 font-semibold text-brand">What&rsquo;s in this kit</summary>
             <ul className="mt-1 list-disc pl-5 text-ink-muted">
               {line.meal_kit.items.map((kitItem) => (
                 <li key={kitItem.product.slug}>
