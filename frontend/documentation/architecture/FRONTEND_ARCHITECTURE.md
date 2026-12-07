@@ -27,8 +27,9 @@ flowchart LR
 | `NEXT_PUBLIC_API_MOCKING` | public | `enabled` starts MSW in `next dev` only; production builds remove the code |
 | `NEXT_PUBLIC_SHOW_DESIGN_SYSTEM` | public | `true` exposes `/design-system` in a production build (used only by the e2e build) |
 | `MEDIA_ORIGINS` | server only | Comma-separated `https://` origins product and kit images may come from (object storage, KI-023). Becomes `images.remotePatterns`; images from anywhere else are dropped by the mapper (F-14). In development the local backend is added automatically (and `dangerouslyAllowLocalIP` is on, development only). `localPatterns: []`: no local image optimisation (review SEC-2). `src/config/media-origins.ts` |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | public | Cloudflare Turnstile **site** key for sign-in (public by design; the secret key is the backend's). Development and tests fall back to Cloudflare's always-pass test key; a production build without it shows "sign-in unavailable". `src/config/public-env.ts` |
 
-Next.js 16 options kept from `create-next-app`: `cacheComponents`, `partialPrefetching`, Tailwind through `@tailwindcss/turbopack`. Also `poweredByHeader: false`, `reactStrictMode`, `images.qualities: [75]` (required in Next 16), AVIF/WebP. Redirect `/search` → `/shop` (keeps the query). `turbopack.resolveAlias` maps `msw/browser` to a stub for the server build (MSW's browser module has no Node build, which broke `npm run dev`; the `default` condition works but is not in the documented list, review ARC-10).
+Next.js 16 options kept from `create-next-app`: `cacheComponents`, `partialPrefetching`, Tailwind through `@tailwindcss/turbopack`. Also `poweredByHeader: false`, `reactStrictMode`, `images.qualities: [75]` (required in Next 16), AVIF/WebP. Redirect `/search` → `/shop` (keeps the query). `cacheHandlers.default` points at the stale-while-revalidate wrapper (P5-F4). A `/sign-in` header rule adds Turnstile to the CSP for that page only (P5-F1). `turbopack.resolveAlias` maps `msw/browser` to a stub for the server build (MSW's browser module has no Node build, which broke `npm run dev`; the `default` condition works but is not in the documented list, review ARC-10).
 
 ## 3. API layer (`src/api/`)
 
@@ -54,14 +55,16 @@ Catalogue feature (`src/features/catalogue/`):
 | `shop-title.ts` | Page title naming the search or category (announced on navigation, A11Y-1) |
 | `home-queries.ts`, `store-messages.ts`, `tile-tones.ts` | Home page queries; top-bar messages from settings; the 15 design tile colours |
 
-Delivery (`src/features/delivery/`): area picker (button + lazily loaded Radix dialog), `localStorage` store holding only the zone slug, wording helpers (fast zones show the API's range, slot zones never show minutes, A-12). Cart (`src/features/cart/`): `BASKET_AVAILABLE = false` until Phase 5 and the shared "not added" notice.
+Delivery (`src/features/delivery/`): area picker (button + lazily loaded Radix dialog), `localStorage` store holding only the zone slug, wording helpers (fast zones show the API's range, slot zones never show minutes, A-12). Authentication (`src/features/authentication/`, Phase 5): allauth headless client (`allauth.ts`), sign-in form with Turnstile, `useSession`, Account menu, safe return path. Cart (`src/features/cart/`, Phase 5): server basket through TanStack Query (one key `["basket"]`), basket actions, header button with drawer, `/basket` page, message area, merge notice. See §9.
 
 The frontend formats prices but never computes prices, discounts, fees, totals or payment status (architecture §2).
 
 ## 4. State
 
 - Server data (catalogue, basket, orders): TanStack Query (`src/app/providers.tsx`, one client per tab).
-- Basket: **server-side** for every visitor (D-015); no client store.
+- Basket: **server-side** for every visitor (D-015); no client store. TanStack Query key `["basket"]` holds the server's answer; every change waits for the server's reply and then writes that reply into the cache (no optimistic updates, D-071).
+- Session: TanStack Query key `["session"]` from allauth's session endpoint; the Account menu asks again each time it opens.
+- Short-lived browser notes in `sessionStorage` only: the one-time merge result to show after sign-in, a "just signed in" flag, and refused zones; never prices, totals or the basket itself.
 - Filters and search: URL (`/shop?q=&category=&ordering=&page=`), so pages are shareable and work before the app's JavaScript loads (verified by blocking the bundles).
 - Chosen delivery area: the zone slug in `localStorage` (display preference only; fee and time always from the API; the real address is set at checkout).
 - Local UI state: React state.
@@ -101,6 +104,20 @@ MSW 3 handlers in `src/mocks/handlers.ts` cover only endpoints that exist in the
 | P4-F8 | Bricolage instanced at weight 800 (22 KB instead of 41 KB) | Only that weight is used (review PERF-6); OFL allows it, no Reserved Font Name |
 | P4-F9 | `js-yaml` 4.3.2 as a direct dev dependency (already in the lockfile) | Runtime check of mock responses against `openapi.yaml` (review QA-4); test-only |
 
-## 9. Not built yet (by design)
+## 9. Phase 5: sign-in and basket (reversible, within the approved architecture)
 
-Product detail page (FE-07), basket (Phase 5), sign-in, checkout, address picker (Google Maps, checkout route only, ADR-0013), order tracking, rider screens, Sentry. Header links to Shop / Meal kits and the account entry (D-13) are follow-ups (review UX-7).
+**Sign-in** (`/sign-in`, F-1/F-2): phone number → 6-digit code, through allauth headless (`/_allauth/browser/v1/auth/code/request` and `/confirm`, contract notes in `shared/documentation/CONTRACTS.md`). Cloudflare Turnstile (explicit render, own small loader instead of a package) sends its token in `X-Turnstile-Token`. After a correct code the page stores the session, reads the basket once (so the one-time merge warning is kept), then does a full page load to the safe return path (`safeReturnPath`: same-origin paths only, checked after URL normalisation). Sign-out from the Account menu resets the basket cache. Sign-up is the same flow (S-1, D-067).
+
+**Basket** (F-3 to F-8): Add buttons render as plain buttons on the server and become live controls once the page is interactive; the live code is split into chunks loaded when the page is idle or on first press (D-072). Quantity stepper, header count and drawer, `/basket` page, warnings (price changed with "Review", limited stock, unavailable, merge result, zone no longer served), free-delivery progress, and "Checkout opens soon" (no checkout in Phase 5). The chosen delivery area is sent to the basket (`PUT /basket/zone`) only when it changes; a zone the basket refuses is not sent again, and the browser shows the basket's zone again.
+
+| # | Decision | Reason |
+|---|---|---|
+| P5-F1 (D-070) | Turnstile allowed in the CSP (`script-src` and `frame-src https://challenges.cloudflare.com`) on `/sign-in` only; sign-in links are full page loads so the wider CSP never applies elsewhere | Smallest CSP change; nonces and SRI are not possible with Partial Prerendering (KI-015) |
+| P5-F2 (D-071) | Confirmed-only basket writes (no optimistic update) | The server decides price, stock and limits; an optimistic count that is then refused would briefly tell the customer something false. Plan F-3 said "optimistic with rollback"; amended |
+| P5-F3 (D-072) | Live basket, Account menu and message area loaded as separate chunks; the budget is measured as gzip level 9 of the initial scripts of `/` and `/shop` (`scripts/check-production-build.mjs`) | Keeps first-load JS at 169.3 KB under the 170 KB budget; a real server's gzip level differs slightly (about 170.7 KiB from `next start`, review PERF-6) |
+| P5-F4 (D-073) | Custom cache handler (`src/config/stale-while-revalidate-cache-handler.js`) wrapping Next's default: serves the last good catalogue answer while refreshing in the background (PERF-1) | Visitors no longer wait for Django when the 30 s entry has expired; if the refresh fails, the old entry is served until its expiry and then the error state shows |
+| P5-F5 | One message area for the whole page (`notice-store.ts`): information messages clear after 10 s, errors stay until dismissed; Escape dismisses | One live region avoids repeated or competing announcements |
+
+## 10. Not built yet (by design)
+
+Product detail page (FE-07; needs owner/Architect approval), account deletion (F-11, waits for P5-DEL), checkout, address picker (Google Maps, checkout route only, ADR-0013), order tracking, rider screens, Sentry.

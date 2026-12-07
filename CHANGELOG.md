@@ -2,7 +2,24 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
-## [Phase 5 backend] - 2026-12-05 (branch `feature/phase-5-backend`, PR open, not merged)
+## [Phase 5 frontend] - 2026-12-06 (branch `feature/phase-5-frontend`, PR open, not merged)
+
+### Added
+- Sign-in and sign-up by phone and SMS code (`/sign-in`) through allauth headless, with Cloudflare Turnstile; Account menu with the masked number and Sign out; safe return path after sign-in.
+- Working basket on the server: Add controls and quantity stepper on product and kit cards, header count and drawer, `/basket` page with warnings (price changed and Review, limited stock, unavailable, merge result, zone no longer served), free-delivery progress, "Checkout opens soon".
+- Chosen delivery area sent to the basket; a refused area falls back to the basket's area.
+- Stale-while-revalidate cache handler for catalogue data (PERF-1).
+- `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (public site key).
+
+### Changed
+- First-load JavaScript 169.3 KB (budget 170): live basket, Account menu and message area load as separate chunks.
+- One message area for basket results (info clears after 10 s, errors stay until dismissed).
+- Buttons wrap at large text; header wraps on phones; kit cards show the Swahili name; product count leaves out dropped items; no-results offers the API's categories.
+
+### Fixed (found in independent review before release)
+- Open redirect through dot-segments in the return path (SEC-1, High).
+
+ - 2026-12-05 (branch `feature/phase-5-backend`, PR open, not merged)
 
 ### Added
 - Basket API (`/api/v1/basket`, lines, zone, review) for guests and customers; merge on sign-in; read-only basket admin; `purge_guest_baskets`.
