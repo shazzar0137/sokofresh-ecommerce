@@ -1,0 +1,76 @@
+# Phase 5 Frontend: Completion Report (Accounts and Basket)
+
+_Branch `feature/phase-5-frontend` (includes `feature/phase-5-backend`). Written 2026-12-07. Plan: `docs/PHASE_5_PLAN.md` §5. Review: `PHASE_5_FRONTEND_REVIEW.md`._
+
+**Status: quality gate passed for development; PR open, not merged.** Not for deployment (see §8).
+
+## 1. What changed
+
+| Plan item | Result |
+|---|---|
+| F-1 Sign-in (phone → code) | `/sign-in` "Sign in or create an account": Kenyan mobile number (Zod), Cloudflare Turnstile, 6-digit code, countdown and resend, server errors shown on the right field, full page load to a safe return path |
+| F-2 Account and sign-out | Header "Account" (plain link until the page is interactive), then a menu with the masked number and Sign out; sign-out clears the basket shown |
+| F-3 Add buttons | Product and kit cards: Add, then a − / count / + stepper; blocked with the reason at the stock or 99 limit. **Confirmed-only** (D-071), not optimistic as first planned |
+| F-4 Header count and drawer | Live count; drawer with the basket and a link to `/basket` |
+| F-5 `/basket` page | Lines with unit price, quantity, Remove; totals and delivery fee from the server; free-delivery progress |
+| F-6 Warnings | Price changed (with Review), limited stock, unavailable ("Not counted"), merge result after sign-in, zone no longer served |
+| F-7 Zone sync | The chosen delivery area is sent to the basket; a refused area is not resent and the basket's area is shown again |
+| F-8 Checkout | "Checkout opens soon…" (no checkout in Phase 5) |
+| F-9 / PERF-1 | Catalogue served from the last good cache entry while refreshing (D-073) |
+| F-10 Low items | A11Y-3, A11Y-4/API-9, INT-3, INT-5, INT-7 done; API-4 partly; INT-8/FSEC-3 not reproduced (title only) |
+| F-11 Account deletion | **Not built**: waits for the owner's approval of P5-DEL |
+
+Decisions recorded: D-070 (Turnstile CSP on `/sign-in` only), D-071 (confirmed-only writes), D-072 (budget measure and chunk split), D-073 (cache handler), D-074 (review outcome).
+
+## 2. Files
+
+- **New, sign-in:** `src/features/authentication/` (`allauth.ts`, `sign-in-form.tsx`, `turnstile.tsx`, `session-query.ts`, `return-path.ts`, `full-navigation.ts`, `account-button.tsx`, `account-menu.tsx`, `account-panel.tsx`), `src/app/sign-in/page.tsx`.
+- **New, basket:** `src/features/cart/` (`basket-query.ts`, `basket-api.ts`, `basket-actions.ts`, `basket-messages.ts`, `run-basket-change.ts`, `basket-control.tsx`, `plain-add-button.tsx`, `line-limits.ts`, `focus-intent.ts`, `notice-store.ts`, `notice-region.tsx`, `merge-notice.ts`, `basket-view.tsx`, `basket-drawer.tsx`, `live-basket-button*.tsx`, `basket-zone-sync.ts`, `checkout-button.tsx`), `src/app/basket/`.
+- **New, config:** `src/config/stale-while-revalidate-cache-handler.js`; Turnstile options in `security-headers.ts`, `public-env.ts`, `next.config.ts`; `.env.example`.
+- **Changed:** Add button, quantity stepper, basket button, site header, button component, delivery-area store, kit card, mappers, shop results, `src/api/errors.ts`, money and phone helpers.
+- **Mocks and tests:** `src/mocks/fixtures/store.ts` (shared basket + allauth simulator), `src/mocks/handlers.ts`, `tests/e2e/support/stub-backend.mjs`; new unit, component and e2e tests (§3).
+- **Docs:** FRONTEND_ARCHITECTURE §9–10, SECURITY, TESTING, ACCESSIBILITY, COMPONENTS, DESIGN_TOKENS; CONTRACTS.md "Frontend response (2026-12-06)" with FB-6 to FB-8; plan F-3 amended; CHANGELOG; PROJECT_STATE 00–05.
+
+## 3. Tests run (actual results)
+
+| Check | Result |
+|---|---|
+| Vitest (unit, component, integration, contract, jsdom axe) | **732 passed**, 43 files (commit `67b17b5`) |
+| ESLint, TypeScript | clean |
+| Production build + `check:production` | passed; first load **169.3 KB** gzip of 170 KB |
+| Playwright, full suite against the production build and stub backend | **163 passed, 25 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
+| Basket browser spec, repeated 3× | 114/114 (commit `047a36c`) |
+| Real Django (development settings, local) | guest basket and sign-in with merge passed earlier in the phase (opt-in) |
+| GitHub | Frontend CI and Secret scan green on `67b17b5` and later pushes |
+
+No real SMS was sent; the mocks use a fixed simulated code, and no phone numbers, codes or session values appear in logs or reports.
+
+## 4. Reviews, findings, fixes and re-review
+
+Six independent reviews (security, architecture, performance by dedicated agent types; accessibility, test quality, UX/contract by general-purpose agents, because no dedicated types exist for those). Results in `PHASE_5_FRONTEND_REVIEW.md`:
+
+- **High fixed:** SEC-1 (open redirect after sign-in).
+- **High open:** ARC-3 / KI-032 (sign-in not tested against production-settings Django in CI) — needs backend FB-6.
+- All accessibility findings fixed; Medium/Low findings fixed or recorded. Two new tests found and fixed real bugs (QA-6 refused area stayed selected; QA-7 Account menu showed a stale session).
+- **Re-review:** _see §5 of the review report._
+
+## 5. Branch, commits, PR
+
+Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed). PR: see §9. **Not merged.**
+
+## 6. Environment variable for deployment
+
+`NEXT_PUBLIC_TURNSTILE_SITE_KEY` — the Turnstile **site** key (public). Without it a production build shows "sign-in unavailable". The **secret** key goes only to the backend (`TURNSTILE_SECRET_KEY`), never to the frontend, GitHub or chat.
+
+## 7. Outstanding
+
+- **Owner:** approve or not P5-DEL (then F-11); privacy notice wording on sign-in (UX-6); product detail page in or out (UX-11); optionally raise the 170 KB budget before Phase 6 (KI-018).
+- **Backend:** FB-6 (closes ARC-3/KI-032), FB-7 (ARC-8), FB-8 (names of unmerged items).
+- **Frontend Low:** PERF-4, QA-13 remainder, SEC-4, KI-028 write hold.
+- Carried: KI-007, KI-013, KI-014, KI-015, KI-016, KI-023, KI-027 (deployment).
+
+## 8. Exact next action
+
+1. Architect: verify both Phase 5 PRs per plan §9.
+2. Owner: merge the Backend PR (#8) first.
+3. Then this branch is updated from `main` (merge, no force-push) and the real-backend browser checks are rerun; then the owner merges this PR.

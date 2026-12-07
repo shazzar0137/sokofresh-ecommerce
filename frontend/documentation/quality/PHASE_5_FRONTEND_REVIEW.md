@@ -87,7 +87,8 @@ A11Y-1 to A11Y-12 all **fixed**: Account panel fits phones and closes on focus l
 | QA-9 | **Fixed**: 99-per-item limit and a rate-limited write |
 | QA-10, QA-11, QA-12 | **Fixed**: robot-check refusal then a fresh widget; exact quantities; unique phone numbers per run |
 | QA-13 | **Partly fixed**: the mock checks stock before the line limit like the backend; the 50-line limit is not filled for real in a test (fixture too small) |
-| INT-8 / FSEC-3 (Phase 4 Low) | **Not reproduced**: could not be identified from its one-line title |
+| INT-8 / FSEC-3 (Phase 4 Low) | **Not reproduced**: only the title "error wording" is recorded in the Phase 4 integration review; new basket and sign-in wording was reviewed under UX-10 |
+| API-4 (Phase 4 Low, MSW mock differences) | **Partly**: the new basket and allauth mocks follow the backend's rules and are validated against the contract at runtime; older catalogue mock differences were not re-checked |
 
 ## 4. Verification after corrections (commit `67b17b5`)
 

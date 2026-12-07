@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { announceBasket } from "@/features/cart/basket-notice";
 import { BASKET_QUERY_KEY } from "@/features/cart/basket-query";
+import { dismissMerge } from "@/features/cart/merge-notice";
 
 import { authMessageFor, signOut } from "./allauth";
 import { signInHref } from "./return-path";
@@ -76,6 +77,7 @@ export default function AccountPanel({ onDone }: { onDone: () => void }) {
           try {
             await signOut();
             queryClient.setQueryData(SESSION_QUERY_KEY, null);
+            dismissMerge(); // nothing about the account's basket stays in this tab (re-review RR-2)
             // Remove the account's basket from the screen at once, then read the new
             // (empty) guest basket: on a shared phone nothing of it stays (SEC-5).
             await queryClient.resetQueries({ queryKey: BASKET_QUERY_KEY });

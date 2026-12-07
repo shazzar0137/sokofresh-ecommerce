@@ -1,6 +1,6 @@
 # 01 Current State
 
-_Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 backend, PR #6 integration corrections merged into PR #5, PR #5 storefront merged 2026-12-04); all 8 CI checks green on `main`. Phase 5 backend on `feature/phase-5-backend`, PR #8 open and not merged; frontend Phase 5 not verified from this session)_
+_Last verified: 2026-12-07 (Phase 5 frontend on `feature/phase-5-frontend`, PR open. Earlier: 2026-12-05, `origin/main` = `583a62f`: Phase 4 complete (PR #4 backend, PR #6 integration corrections merged into PR #5, PR #5 storefront merged 2026-12-04); all 8 CI checks green on `main`. Phase 5 backend on `feature/phase-5-backend`, PR #8 open and not merged; frontend Phase 5 not verified from this session)_
 
 ## Verified on disk
 
@@ -17,6 +17,17 @@ _Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 b
 | Testing | `docs/testing/TESTING_STRATEGY.md` (approved) |
 | Roadmap | `docs/IMPLEMENTATION_ROADMAP.md` (approved) |
 | Git | `origin/main` = `e9c9183`: PR #1 and PR #2 (Phase 3, merged 2026-11-27) and PR #4 (Phase 4 backend, merged 2026-11-30). Open: PR #5 (Phase 4 frontend) and PR #6 (Phase 4 integration corrections, base `feature/phase-4-catalogue-slice`). Ruleset "Protect main" active: no deletion, no force push, PR required (0 approvals), required check *Secret scan (gitleaks)* only (KI-020: seven more to add). The owner's local folder was updated to `0e6c91d` with `git pull` on 2026-11-27 (KI-021 resolved; some empty old folders remain, harmless) |
+
+## Phase 5 frontend (branch `feature/phase-5-frontend`, PR open, not merged; report `frontend/documentation/quality/PHASE_5_FRONTEND_COMPLETION_REPORT.md`)
+
+| Area | State (verified by tests on the branch, 2026-12-06/07) |
+|---|---|
+| Sign-in | `/sign-in`: phone → code via allauth headless, Turnstile (`X-Turnstile-Token`), countdown and resend, safe return path, full page load after success; Account menu with masked number and Sign out |
+| Basket | Server basket only (TanStack Query `["basket"]`, confirmed writes, D-071): Add/stepper on cards, header count + drawer, `/basket`, warnings (price change + Review, limited stock, unavailable, merge, zone no longer served), free-delivery progress, "Checkout opens soon"; delivery area sent to the basket |
+| Performance | First load 169.3 KB gzip (budget 170, D-072); stale-while-revalidate catalogue cache (D-073) |
+| Security | CSP widened for Turnstile on `/sign-in` only (D-070); SEC-1 open redirect fixed |
+| Tests | 732 Vitest; Playwright 163 passed / 25 skipped (opt-in); Frontend CI and Secret scan green |
+| Not built | Account deletion (F-11, waits for P5-DEL), product detail page, checkout |
 
 ## Phase 5 backend (branch `feature/phase-5-backend`, PR open, not merged; report `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`)
 

@@ -34,6 +34,11 @@ export function basketErrorMessage(error: unknown, itemName: string): string {
     if (error.code === "item_unavailable") return `Not on sale right now: ${itemName}. Nothing was added.`;
     if (error.code === "rate_limited") return "Too many changes at once. Please wait a moment and try again.";
   }
+  // A request that timed out or lost its connection may still have reached the
+  // server: don't claim nothing changed; the basket is read again (re-review RR-6).
+  if (error instanceof ApiError && (error.code === "timeout" || error.code === "network_error")) {
+    return `${userMessageFor(error)} We couldn't confirm the change; your basket shows what we have now.`;
+  }
   return `${userMessageFor(error)} Your basket was not changed.`;
 }
 

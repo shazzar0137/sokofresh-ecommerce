@@ -98,6 +98,37 @@ describe("SignInForm (F-1, F-2)", () => {
     expect(JSON.parse(window.sessionStorage.getItem("sokofresh:basket-merged")!)).toMatchObject({ code: "basket_merged", lines_added: 1 });
   });
 
+  it("keeps the form ('Signing you in…') until it leaves, so the one-time result can't be lost (RR-1)", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.get("*/api/v1/basket", async () => {
+        await held;
+        return undefined; // then the normal handler answers
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Signing you in…")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Continue" })).toBeNull();
+    release();
+    await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalled());
+  });
+
+  it("an older merge result in this tab is not shown for a new sign-in (RR-2)", async () => {
+    window.sessionStorage.setItem("sokofresh:basket-merged", JSON.stringify({ code: "basket_merged", lines_added: 3 }));
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalled());
+    expect(window.sessionStorage.getItem("sokofresh:basket-merged")).toBeNull(); // nothing to merge this time
+  });
+
   it("never returns to another website (also via dot-segments, SEC-1)", async () => {
     setNavigation("/sign-in", "next=/..//evil.example/x");
     const user = userEvent.setup();
@@ -309,6 +340,25 @@ describe("Account menu (F-1)", () => {
     // The account's basket is removed from the screen at once (SEC-5).
     expect(reset).toHaveBeenCalledWith({ queryKey: BASKET_QUERY_KEY });
     await waitFor(() => expect(screen.getByRole("button", { name: "Account" })).toHaveFocus());
+  });
+
+  it("sign-out also forgets a kept merge result (shared phones, RR-2)", async () => {
+    await fetch(new URL("/_allauth/browser/v1/auth/code/request", document.baseURI), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t", "X-Turnstile-Token": "t" },
+      body: JSON.stringify({ phone: "+254712000111" }),
+    });
+    await fetch(new URL("/_allauth/browser/v1/auth/code/confirm", document.baseURI), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t" },
+      body: JSON.stringify({ code: MOCK_SMS_CODE }),
+    });
+    window.sessionStorage.setItem("sokofresh:basket-merged", JSON.stringify({ code: "basket_merged", lines_added: 3 }));
+    const user = userEvent.setup();
+    renderWithQuery(<AccountButton />);
+    await user.click(await screen.findByRole("button", { name: "Account" }));
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(window.sessionStorage.getItem("sokofresh:basket-merged")).toBeNull());
   });
 
   it("Escape closes the panel and returns focus to the button", async () => {

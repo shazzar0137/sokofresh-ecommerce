@@ -59,3 +59,13 @@ describe("signInHref", () => {
     expect(signInHref("//evil.example")).toBe("/sign-in");
   });
 });
+
+describe("re-review RR-9", () => {
+  it.each(["/%73ign-in", "/SIGN-IN", "/Sign-In?next=/x", "/%5Fallauth/browser", "/API/v1/basket"])("never returns to %s", (raw) => {
+    expect(safeReturnPath(raw)).toBe("/");
+  });
+  it("a badly encoded path is refused", () => {
+    expect(safeReturnPath("/%E0%A4%A")).toBe("/");
+  });
+});
+

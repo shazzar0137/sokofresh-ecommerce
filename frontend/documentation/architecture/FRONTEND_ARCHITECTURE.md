@@ -1,6 +1,6 @@
 # Frontend Architecture (as implemented)
 
-_Updated 2026-12-01 (Phase 4 catalogue storefront). Describes the code that exists. Plans and requirements are in `FRONTEND_ANALYSIS_2026-11.md`; decisions in ADR-0001, 0004, 0009, 0011, 0013._
+_Updated 2026-12-07 (Phase 5 sign-in and basket; Phase 4 catalogue storefront before). Describes the code that exists. Plans and requirements are in `FRONTEND_ANALYSIS_2026-11.md`; decisions in ADR-0001, 0004, 0009, 0011, 0013._
 
 ## 1. How a page reaches the customer
 
@@ -64,7 +64,8 @@ The frontend formats prices but never computes prices, discounts, fees, totals o
 - Server data (catalogue, basket, orders): TanStack Query (`src/app/providers.tsx`, one client per tab).
 - Basket: **server-side** for every visitor (D-015); no client store. TanStack Query key `["basket"]` holds the server's answer; every change waits for the server's reply and then writes that reply into the cache (no optimistic updates, D-071).
 - Session: TanStack Query key `["session"]` from allauth's session endpoint; the Account menu asks again each time it opens.
-- Short-lived browser notes in `sessionStorage` only: the one-time merge result to show after sign-in, a "just signed in" flag, and refused zones; never prices, totals or the basket itself.
+- Short-lived browser notes in `sessionStorage` only: the one-time merge result to show after sign-in (cleared at the next sign-in and at sign-out) and a "just signed in" flag; never prices, totals or the basket itself. Zones the basket refused are remembered in memory for the page only.
+- Basket writes are sent one at a time, in the order made (`basket-actions.ts`), so a slow reply never replaces a newer one.
 - Filters and search: URL (`/shop?q=&category=&ordering=&page=`), so pages are shareable and work before the app's JavaScript loads (verified by blocking the bundles).
 - Chosen delivery area: the zone slug in `localStorage` (display preference only; fee and time always from the API; the real address is set at checkout).
 - Local UI state: React state.

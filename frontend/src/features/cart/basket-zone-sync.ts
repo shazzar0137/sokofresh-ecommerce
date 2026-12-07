@@ -70,6 +70,8 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
     const key = send ?? "(none)";
     if (refused.current.has(key)) {
       markAreaChoiceSynced();
+      // Chosen again after a refusal: show the basket's zone again (re-review RR-4).
+      if (slug !== (knownServerZone.current ?? null)) adoptDeliveryArea(knownServerZone.current ?? null);
       return;
     }
     const version = areaChoiceVersion();
@@ -82,8 +84,9 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
           knownServerZone.current = send;
         } else {
           refused.current.add(key);
-          // Show the basket's own zone again (or none), not the refused one.
-          adoptDeliveryArea(knownServerZone.current ?? null);
+          // Show the basket's own zone again (or none), not the refused one, unless
+          // the visitor has already chosen something newer (re-review RR-3).
+          if (areaChoiceVersion() === version) adoptDeliveryArea(knownServerZone.current ?? null);
         }
       })
       .finally(() => {

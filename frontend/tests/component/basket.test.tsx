@@ -113,7 +113,7 @@ describe("AddToBasketButton with the server basket (F-3)", () => {
     const user = userEvent.setup();
     renderWithQuery(<Card />);
     await user.click(await screen.findByRole("button", { name: "Add Sukuma wiki bunch to basket" }));
-    await waitFor(() => expect(status()).toHaveTextContent("We couldn't reach SokoFresh. Check your connection and try again. Your basket was not changed."));
+    await waitFor(() => expect(status()).toHaveTextContent("We couldn't reach SokoFresh. Check your connection and try again. We couldn't confirm the change; your basket shows what we have now."));
     expect(screen.queryByRole("group")).not.toBeInTheDocument();
   });
 

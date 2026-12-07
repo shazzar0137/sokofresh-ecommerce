@@ -29,7 +29,13 @@ export function safeReturnPath(raw: string | null | undefined): string {
   // Check the result too: "." and ".." segments (also as %2e) are resolved by URL(),
   // so "/..//evil.example" becomes "//evil.example", another site (review SEC-1).
   if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) return DEFAULT_RETURN_PATH;
-  if (BLOCKED_PATHS.some((blocked) => url.pathname === blocked || url.pathname.startsWith(`${blocked}/`))) {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(url.pathname).toLowerCase(); // "/%73ign-in", "/SIGN-IN" (re-review RR-9)
+  } catch {
+    return DEFAULT_RETURN_PATH;
+  }
+  if (BLOCKED_PATHS.some((blocked) => decoded === blocked || decoded.startsWith(`${blocked}/`))) {
     return DEFAULT_RETURN_PATH;
   }
   return path;

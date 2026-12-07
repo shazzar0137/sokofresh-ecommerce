@@ -22,7 +22,23 @@ import { rememberLineLimit } from "./line-limits";
  * Each function resolves to true on success, false on failure (already announced).
  */
 
-async function run(
+// Basket writes go one at a time, in the order they were made, so a slower reply
+// can never replace a newer one in the cache (re-review RR-5).
+let queue: Promise<unknown> = Promise.resolve();
+
+function run(
+  queryClient: QueryClient,
+  itemName: string,
+  call: () => Promise<Basket>,
+  success: (basket: Basket) => string | null,
+  onRefused?: (error: unknown) => void,
+): Promise<boolean> {
+  const result = queue.then(() => runNow(queryClient, itemName, call, success, onRefused));
+  queue = result.catch(() => undefined);
+  return result;
+}
+
+async function runNow(
   queryClient: QueryClient,
   itemName: string,
   call: () => Promise<Basket>,
@@ -54,7 +70,11 @@ export function changeQuantity(queryClient: QueryClient, line: BasketLine, quant
     queryClient,
     name,
     () => setLineQuantity(line.id, quantity),
-    (basket) => `${capitalise(name)}: ${quantity} in your basket. Basket total ${itemCount(basket.item_count)}.`,
+    (basket) => {
+      // The server's quantity, not the one asked for (re-review RR-6).
+      const now = basket.lines.find((l) => l.id === line.id)?.quantity ?? quantity;
+      return `${capitalise(name)}: ${now} in your basket. Basket total ${itemCount(basket.item_count)}.`;
+    },
     (error) => {
       if (error instanceof ApiError && error.maxQuantity !== undefined && (error.code === "insufficient_stock" || error.code === "quantity_limit")) {
         rememberLineLimit(line.id, error.maxQuantity);

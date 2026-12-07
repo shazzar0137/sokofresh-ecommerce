@@ -272,3 +272,89 @@ describe("Basket limits through the mock API (QA-9, QA-13; the 50-line limit is 
   });
 });
 
+
+describe("Re-review fixes (RR-3 to RR-6)", () => {
+  it("basket writes are sent one at a time, in order (RR-5)", async () => {
+    const { QueryClient } = await import("@tanstack/react-query");
+    const actions = await import("@/features/cart/basket-actions");
+    const client = new QueryClient();
+    const order: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.post("*/api/v1/basket/lines", async ({ request }) => {
+        const body = (await request.clone().json()) as { product: string };
+        order.push(`start ${body.product}`);
+        if (body.product === "sukuma-wiki") await held;
+        order.push(`end ${body.product}`);
+        return undefined;
+      }),
+    );
+    const first = actions.addToBasket(client, "product", "sukuma-wiki", "Sukuma wiki bunch");
+    const second = actions.addToBasket(client, "product", "tomatoes-1kg", "Tomatoes 1kg");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(order).toEqual(["start sukuma-wiki"]); // the second waits
+    release();
+    await Promise.all([first, second]);
+    expect(order).toEqual(["start sukuma-wiki", "end sukuma-wiki", "start tomatoes-1kg", "end tomatoes-1kg"]);
+  });
+
+  it("the change message uses the server's quantity; a timeout does not claim nothing changed (RR-6)", async () => {
+    const { QueryClient } = await import("@tanstack/react-query");
+    const actions = await import("@/features/cart/basket-actions");
+    const { currentNotice } = await import("@/features/cart/notice-store");
+    const { ApiError } = await import("@/api/errors");
+    const { basketErrorMessage } = await import("@/features/cart/basket-messages");
+    const client = new QueryClient();
+    await post("/api/v1/basket/lines", { product: "sukuma-wiki" });
+    const basket = await (await fetch(new URL("/api/v1/basket", document.baseURI))).json();
+    const line = basket.lines[0];
+    server.use(
+      http.patch("*/api/v1/basket/lines/:id", () => HttpResponse.json({ ...basket, lines: [{ ...line, quantity: 2 }], item_count: 2 })),
+    );
+    expect(await actions.changeQuantity(client, line, 5)).toBe(true);
+    await waitFor(() => expect(currentNotice()?.text).toMatch(/: 2 in your basket/));
+    const timeout = new ApiError({ status: 0, code: "timeout", title: "x" } as ConstructorParameters<typeof ApiError>[0]);
+    expect(basketErrorMessage(timeout, "x")).toMatch(/couldn.t confirm the change/);
+    expect(basketErrorMessage(timeout, "x")).not.toMatch(/not changed/);
+  });
+
+  it("a refused area chosen again goes straight back to the basket's zone (RR-4)", async () => {
+    await post("/api/v1/basket/lines", { product: "sukuma-wiki" });
+    await post("/api/v1/basket/zone", { zone: "kilimani" });
+    let puts = 0;
+    server.use(
+      http.put("*/api/v1/basket/zone", () => {
+        puts += 1;
+        return HttpResponse.json(
+          { type: "about:blank", title: "Validation failed", status: 422, detail: "x", code: "validation_error", errors: [{ field: "zone", code: "invalid", message: "x" }] },
+          { status: 422 },
+        );
+      }),
+    );
+    function Picker() {
+      const [slug, set] = useDeliveryArea();
+      return (
+        <>
+          <button type="button" onClick={() => set("ruaka")}>
+            choose Ruaka
+          </button>
+          <p>area: {slug ?? "none"}</p>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <Picker />
+      </>,
+    );
+    expect(await screen.findByText("area: kilimani")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "choose Ruaka" }));
+    await waitFor(() => expect(screen.getByText("area: kilimani")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "choose Ruaka" }));
+    await waitFor(() => expect(screen.getByText("area: kilimani")).toBeInTheDocument());
+    expect(puts).toBe(1);
+  });
+});
