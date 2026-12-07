@@ -1,6 +1,6 @@
 import { CSRF_HEADER_NAME, ensureCsrfToken } from "@/api/csrf";
 import { isRecord, parseRetryAfter, USER_MESSAGES } from "@/api/errors";
-import { PHONE_ERROR_MESSAGE } from "@/utils/phone";
+import { PHONE_ERROR_MESSAGE } from "@/utils/phone-messages";
 
 /**
  * Phone + one-time-code sign-in through django-allauth headless (ADR-0011,

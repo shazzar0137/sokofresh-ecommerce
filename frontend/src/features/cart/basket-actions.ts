@@ -33,7 +33,7 @@ function run(
   call: () => Promise<Basket>,
   success: (basket: Basket) => string | null,
   onRefused?: (error: unknown) => void,
-  failureMessage: (error: unknown) => string = (error) => basketErrorMessage(error, itemName),
+  failureMessage: (error: unknown) => string | null = (error) => basketErrorMessage(error, itemName),
 ): Promise<boolean> {
   const result = queue.then(() => runNow(queryClient, call, success, onRefused, failureMessage));
   queue = result.catch(() => undefined);
@@ -45,7 +45,7 @@ async function runNow(
   call: () => Promise<Basket>,
   success: (basket: Basket) => string | null,
   onRefused: ((error: unknown) => void) | undefined,
-  failureMessage: (error: unknown) => string,
+  failureMessage: (error: unknown) => string | null,
 ): Promise<boolean> {
   try {
     const basket = await call();
@@ -59,7 +59,8 @@ async function runNow(
     return true;
   } catch (error) {
     onRefused?.(error);
-    announceBasket(failureMessage(error), "error");
+    const message = failureMessage(error);
+    if (message) announceBasket(message, "error");
     // The basket may have changed elsewhere (another tab, stock): show the server's view.
     void queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
     return false;
@@ -130,10 +131,24 @@ export function removeFromBasket(queryClient: QueryClient, line: BasketLine): Pr
  * "refused": the basket said no (e.g. an area it doesn't serve); "failed": no
  * answer, a rate limit or a server error, worth trying again (review FR-4).
  */
-export type ZoneSyncResult = "ok" | "refused" | "failed";
+export interface ZoneSyncResult {
+  result: "ok" | "refused" | "failed";
+  /** From a 429's Retry-After. */
+  retryAfterSeconds?: number;
+}
 
-export async function syncZone(queryClient: QueryClient, slug: string | null): Promise<ZoneSyncResult> {
+/**
+ * `announceFailure: false` for an attempt that will be retried, so a weak
+ * connection doesn't pile up error messages; only the final outcome is said
+ * (re-review RR3-1).
+ */
+export async function syncZone(
+  queryClient: QueryClient,
+  slug: string | null,
+  { announceFailure = true }: { announceFailure?: boolean } = {},
+): Promise<ZoneSyncResult> {
   let refused = false;
+  let retryAfterSeconds: number | undefined;
   const ok = await run(
     queryClient,
     "your delivery area",
@@ -141,10 +156,14 @@ export async function syncZone(queryClient: QueryClient, slug: string | null): P
     () => null,
     (error) => {
       refused = error instanceof ApiError && [400, 404, 409, 422].includes(error.status);
+      if (error instanceof ApiError) retryAfterSeconds = error.retryAfterSeconds;
     },
-    (error) => `${userMessageFor(error)} Your delivery area wasn't changed.`,
+    (error) => {
+      const isRefusal = error instanceof ApiError && [400, 404, 409, 422].includes(error.status);
+      return announceFailure || isRefusal ? `${userMessageFor(error)} Your delivery area wasn't changed.` : null;
+    },
   );
-  return ok ? "ok" : refused ? "refused" : "failed";
+  return { result: ok ? "ok" : refused ? "refused" : "failed", retryAfterSeconds };
 }
 
 /** The customer has seen the changed prices (F-32). */

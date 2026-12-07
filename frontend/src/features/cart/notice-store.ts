@@ -31,7 +31,11 @@ let openError: string | null = null;
 export function announceBasket(text: string, tone: NoticeTone = "info", { visible = true }: { visible?: boolean } = {}): void {
   if (tone === "error") {
     openError = visible ? text : null;
-  } else if (openError && visible) {
+  } else if (!visible) {
+    // A message only for screen readers takes the error's place: it is no longer
+    // on screen, so it isn't brought back later (re-review RR3-3).
+    openError = null;
+  } else if (openError) {
     // Later good news is added after the error, not put in its place, so the
     // customer still learns what failed; it stays until dismissed.
     text = `${openError} ${text}`;

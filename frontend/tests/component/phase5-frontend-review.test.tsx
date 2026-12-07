@@ -2,14 +2,14 @@ import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QuantityStepper } from "@/components/cart/quantity-stepper";
 import { changeQuantityBy } from "@/features/cart/basket-actions";
 import { BASKET_QUERY_KEY, type Basket } from "@/features/cart/basket-query";
 import { BasketView } from "@/features/cart/basket-view";
 import { LiveBasketButton } from "@/features/cart/live-basket-button";
-import { announceBasket, currentNotice, dismissNotice } from "@/features/cart/notice-store";
+import { announceBasket, currentNotice, dismissNotice, subscribe } from "@/features/cart/notice-store";
 import { mapZones } from "@/features/catalogue/mappers";
 import { useDeliveryArea } from "@/features/delivery/delivery-area-store";
 import { deliveryZones } from "@/mocks/fixtures/catalogue";
@@ -153,7 +153,7 @@ describe("Adversarial review fixes", () => {
     await write("/api/v1/basket/lines", { product: "sukuma-wiki" });
     server.use(http.put("*/api/v1/basket/zone", unavailable));
     const { syncZone } = await import("@/features/cart/basket-actions");
-    expect(await syncZone(new QueryClient(), "ruaka")).toBe("failed");
+    expect((await syncZone(new QueryClient(), "ruaka")).result).toBe("failed");
     await waitFor(() => expect(currentNotice()?.text).toMatch(/Your delivery area wasn't changed\.$/));
   });
 
@@ -164,5 +164,72 @@ describe("Adversarial review fixes", () => {
     const changed = { ...line, warnings: [{ code: "price_changed", previous_price_kes: 30, price_kes: 40, reason: null, available_quantity: null }] } as typeof line;
     expect(priceChangeNote(changed)).toMatch(/^ Price changed from KES\s?30 to KES\s?40\.$/);
     expect(priceChangeNote(line)).toBe("");
+  });
+});
+
+describe("Re-review RR3 fixes", () => {
+  it("RR3-1, RR3-5: a weak connection gives one error, after the retries, and keeps the chosen area", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await write("/api/v1/basket/lines", { product: "sukuma-wiki" });
+      await write("/api/v1/basket/zone", { zone: "kilimani" }, "PUT");
+      let puts = 0;
+      server.use(
+        http.put("*/api/v1/basket/zone", () => {
+          puts += 1;
+          return unavailable();
+        }),
+      );
+      const errors: string[] = [];
+      const stop = subscribe(() => {
+        const n = currentNotice();
+        if (n?.tone === "error") errors.push(n.text);
+      });
+      function Picker() {
+        const [slug, set] = useDeliveryArea();
+        return (
+          <>
+            <button type="button" onClick={() => set("ruaka")}>
+              choose Ruaka
+            </button>
+            <p>area: {slug ?? "none"}</p>
+          </>
+        );
+      }
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderWithQuery(
+        <>
+          <LiveBasketButton zones={zones} mediaOrigins={[]} />
+          <Picker />
+        </>,
+      );
+      expect(await screen.findByText("area: kilimani")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "choose Ruaka" }));
+      await waitFor(() => expect(puts).toBe(1));
+      for (let i = 0; i < 6; i++) await act(() => vi.advanceTimersByTimeAsync(10_000));
+      await waitFor(() => expect(puts).toBe(4)); // first try + 3 retries, then it stops
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(puts).toBe(4);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(/Your delivery area wasn't changed\.$/);
+      expect(screen.getByText("area: ruaka")).toBeInTheDocument(); // the choice is kept
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
+
+  it("RR3-3: a screen-reader-only message ends the open error", async () => {
+    announceBasket("Sold out right now: Tomatoes. Nothing was added.", "error");
+    announceBasket("Checkout opens soon.", "info", { visible: false });
+    announceBasket("Added Carrots.");
+    await waitFor(() => expect(currentNotice()?.text).toBe("Added Carrots."));
+  });
+
+  it("RR3-2: the sign-in client's phone wording comes from a module without zod", async () => {
+    const fs = await import("node:fs");
+    const source = fs.readFileSync("src/utils/phone-messages.ts", "utf8");
+    expect(source).not.toMatch(/^import /m);
+    expect(fs.readFileSync("src/features/authentication/allauth.ts", "utf8")).not.toMatch(/from "@\/utils\/phone"/);
   });
 });

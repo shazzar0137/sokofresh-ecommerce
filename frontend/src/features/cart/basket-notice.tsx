@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useSyncExternalStore } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 
 /**
  * One shared message area for basket and sign-in results ("Added Tomatoes
@@ -22,7 +22,7 @@ import { lazy, Suspense, useSyncExternalStore } from "react";
  */
 
 export { announceBasket, __resetBasketNoticeForTests, type NoticeTone } from "./notice-store";
-import { currentNotice, subscribe } from "./notice-store";
+import { currentNotice, dismissNotice, subscribe } from "./notice-store";
 
 // If the message area's code can't be downloaded (weak connection, or a new
 // release replaced the file), a plain live region still reads the messages,
@@ -31,9 +31,25 @@ const NoticeRegion = lazy(() => import("./notice-region").catch(() => ({ default
 
 function PlainNoticeRegion() {
   const notice = useSyncExternalStore(subscribe, currentNotice, () => null);
+  const [hiddenId, setHiddenId] = useState<number | null>(null);
+  const shown = notice && notice.visible && hiddenId !== notice.id ? notice : null;
   return (
-    <div role="status" data-basket-notice className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-md empty:hidden">
-      {notice ? <p className="rounded-card bg-ink p-4 text-small text-white shadow-card">{notice.text}</p> : null}
+    <div data-basket-notice className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-start gap-2 empty:hidden">
+      <div role="status" className="flex-1">
+        {notice ? <p className={shown ? "rounded-card bg-ink p-4 text-small text-white shadow-card" : "sr-only"}>{notice.text}</p> : null}
+      </div>
+      {shown ? (
+        <button
+          type="button"
+          onClick={() => {
+            dismissNotice();
+            setHiddenId(shown.id);
+          }}
+          className="min-h-11 rounded-card bg-ink px-3 text-small font-semibold text-white underline underline-offset-2"
+        >
+          Dismiss
+        </button>
+      ) : null}
     </div>
   );
 }

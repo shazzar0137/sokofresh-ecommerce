@@ -168,7 +168,7 @@ test.describe("guest basket", () => {
     await ready(page);
     await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(/Something went wrong/);
     await page.getByRole("button", { name: "Add Sukuma wiki bunch to basket" }).click();
-    await expect(page.locator('[data-basket-notice][role="status"]')).toContainText("Added Sukuma wiki bunch.");
+    await expect(page.locator('[data-basket-notice] [role="status"]')).toContainText("Added Sukuma wiki bunch.");
   });
 
   test("if the basket drawer's code cannot load, the basket button opens the basket page (FR-1)", async ({ page }) => {

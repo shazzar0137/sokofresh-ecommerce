@@ -45,8 +45,17 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
   // Bumped to run the effect again when a newer choice waited for a request that
   // failed: the basket may come back unchanged, so nothing else would (RR2-1).
   const [retry, setRetry] = useState(0);
-  // Failed (not refused) sends of the current choice: tried again a few times (FR-4).
-  const failures = useRef({ version: -1, count: 0 });
+  // Failed (not refused) sends of one choice: tried again a few times, quietly
+  // until the last (FR-4, re-review RR3-1, RR3-5).
+  const failures = useRef({ key: "", count: 0 });
+  // One scheduled retry at most; cleared on unmount (re-review RR3-4).
+  const retryTimer = useRef<{ id: ReturnType<typeof setTimeout>; version: number } | null>(null);
+  useEffect(
+    () => () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current.id);
+    },
+    [],
+  );
   /** The server zone this tab last adopted or sent (undefined: none seen yet). */
   const knownServerZone = useRef<string | null | undefined>(undefined);
 
@@ -57,6 +66,13 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
 
   useEffect(() => {
     if (!basket || inflight.current) return;
+    if (retryTimer.current) {
+      // A retry is waiting: don't send early (a refetch would skip the pause),
+      // unless the visitor has chosen something newer since.
+      if (retryTimer.current.version === areaChoiceVersion()) return;
+      clearTimeout(retryTimer.current.id);
+      retryTimer.current = null;
+    }
     const basketZone = basket.zone?.slug ?? null;
     const hasBasket = basket.updated_at !== null;
     const serverZoneChanged = knownServerZone.current !== basketZone;
@@ -81,35 +97,40 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
       return;
     }
     const version = areaChoiceVersion();
-    const retryLater = (): boolean => {
-      if (failures.current.version !== version) failures.current = { version, count: 0 };
-      failures.current.count += 1;
-      if (failures.current.count > MAX_ZONE_RETRIES) return false;
-      setTimeout(() => setRetry((n) => n + 1), ZONE_RETRY_MS * failures.current.count);
-      return true;
-    };
+    const attempt = `${version}:${key}`;
+    if (failures.current.key !== attempt) failures.current = { key: attempt, count: 0 };
+    const willRetry = failures.current.count < MAX_ZONE_RETRIES;
     inflight.current = true;
     void import("./basket-actions")
-      .then((actions) => actions.syncZone(queryClient, send))
-      .catch((): ZoneSyncResult => "failed")
-      .then((result) => {
+      .then((actions) => actions.syncZone(queryClient, send, { announceFailure: !willRetry }))
+      .catch((): ZoneSyncResult => ({ result: "failed" }))
+      .then(({ result, retryAfterSeconds }) => {
+        inflight.current = false;
         if (result === "ok") {
           knownServerZone.current = send;
-        } else if (result === "failed" && areaChoiceVersion() === version && retryLater()) {
-          // No answer, or a temporary error: keep the choice and try again soon,
-          // instead of treating the area as refused (review FR-4).
-          return "retry";
-        } else {
-          // Only a real refusal is remembered; after repeated failures the choice can be tried again later.
-          if (result === "refused") refused.current.add(key);
+          failures.current = { key: "", count: 0 };
+        } else if (result === "refused") {
+          refused.current.add(key);
           // Show the basket's own zone again (or none), not the refused one, unless
           // the visitor has already chosen something newer (re-review RR-3).
           if (areaChoiceVersion() === version) adoptDeliveryArea(knownServerZone.current ?? null);
+        } else if (areaChoiceVersion() === version && willRetry) {
+          // No answer, or a temporary error: keep the choice and try again soon (FR-4).
+          failures.current.count += 1;
+          const wait = Math.max(ZONE_RETRY_MS * failures.current.count, (retryAfterSeconds ?? 0) * 1000);
+          retryTimer.current = {
+            version,
+            id: setTimeout(() => {
+              retryTimer.current = null;
+              setRetry((n) => n + 1);
+            }, wait),
+          };
+          return;
+        } else if (areaChoiceVersion() === version) {
+          // Still failing after the retries (the visitor was told once): keep their
+          // choice; it is sent again the next time the basket changes (RR3-5).
+          return;
         }
-      })
-      .then((outcome) => {
-        inflight.current = false;
-        if (outcome === "retry") return;
         // Only this choice is done: a newer one stays pending and is sent next.
         // On success the basket in the cache changes, so this effect runs again; on
         // failure it may not, so a newer choice still waiting triggers a retry.
