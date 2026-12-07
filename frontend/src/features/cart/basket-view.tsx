@@ -49,18 +49,41 @@ export function BasketView({
   /** Called when a link inside is followed (the panel closes itself). */
   onNavigate?: () => void;
 }) {
-  const { data: basket, isPending, isError, error, refetch } = useBasket();
+  const { data: basket, isPending, isError, error, refetch, fetchStatus } = useBasket();
   const containerRef = useRef<HTMLDivElement>(null);
   // A removed row takes its buttons with it: keep keyboard focus in the basket (WCAG 2.4.3).
   const keepFocus = () => requestAnimationFrame(() => containerRef.current?.focus());
 
+  if (isPending && fetchStatus === "paused") {
+    // Offline before the first answer: say so instead of loading forever (review FR-7).
+    return (
+      <div role="status" className="flex flex-col items-start gap-3 rounded-card bg-surface p-4">
+        <p className="text-body text-ink">You’re offline. Reconnect to see your basket.</p>
+        <Button variant="outline" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
   if (isPending) return <LoadingState label="Loading your basket" rows={3} />;
-  if (isError) {
+  // A failed refresh keeps the basket already shown (review FR-2); only a basket
+  // that never loaded is replaced by the error.
+  const staleNote =
+    isError && basket ? (
+      <p role="status" className="flex flex-wrap items-center gap-2 text-small text-ink-muted">
+        We couldn’t refresh your basket; this is what we last heard from the shop.
+        <button type="button" onClick={() => void refetch()} className="min-h-11 font-semibold text-ink underline underline-offset-2">
+          Refresh
+        </button>
+      </p>
+    ) : null;
+  if (isError && !basket) {
     return <ErrorState error={error} title="We couldn't load your basket" onRetry={() => void refetch()} headingLevel={headingLevel} />;
   }
   if (basket.lines.length === 0) {
     return (
       <div ref={containerRef} tabIndex={-1} role="region" aria-label="Your basket" className="flex flex-col gap-4 outline-none">
+        {staleNote}
         <BasketWarnings basket={basket} />
         <EmptyState
           headingLevel={headingLevel}
@@ -91,6 +114,7 @@ export function BasketView({
       )}
     >
       <div className="flex min-w-0 flex-col gap-4">
+        {staleNote}
         <BasketWarnings basket={basket} />
         <PriceChangeReview basket={basket} onDone={keepFocus} />
         <ul aria-label={`Basket items, ${itemCount(basket.item_count)}`} className="flex flex-col divide-y divide-line border-y border-line">
@@ -279,8 +303,8 @@ function BasketLineRow({ line, mediaOrigins, onRemoved }: { line: BasketLine; me
             busy={busy}
             increaseBlockedReason={increaseBlockedReason(line)}
             reasonVisible={warnings.length === 0}
-            onIncrease={() => void act((a) => a.changeQuantity(queryClient, line, line.quantity + 1))}
-            onDecrease={() => (line.quantity <= 1 ? remove() : void act((a) => a.changeQuantity(queryClient, line, line.quantity - 1)))}
+            onIncrease={() => void act((a) => a.changeQuantityBy(queryClient, line, 1))}
+            onDecrease={() => (line.quantity <= 1 ? remove() : void act((a) => a.changeQuantityBy(queryClient, line, -1)))}
           />
           <button
             type="button"

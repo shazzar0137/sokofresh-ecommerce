@@ -1,4 +1,6 @@
 import { CSRF_HEADER_NAME, ensureCsrfToken } from "@/api/csrf";
+import { isRecord, parseRetryAfter, USER_MESSAGES } from "@/api/errors";
+import { PHONE_ERROR_MESSAGE } from "@/utils/phone";
 
 /**
  * Phone + one-time-code sign-in through django-allauth headless (ADR-0011,
@@ -20,6 +22,7 @@ import { CSRF_HEADER_NAME, ensureCsrfToken } from "@/api/csrf";
 
 export const ALLAUTH_BASE = "/_allauth/browser/v1";
 export const TURNSTILE_HEADER = "X-Turnstile-Token";
+/** Same as the shop API client (DEFAULT_TIMEOUT_MS), not imported to keep openapi-fetch out of this chunk. */
 export const AUTH_TIMEOUT_MS = 15_000;
 
 /** What the signed-in session tells us. `display` is the backend's masked number (+2547*****111). */
@@ -69,16 +72,6 @@ const KNOWN_CODES = new Set<AuthErrorCode>([
   "incorrect_code",
 ]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function parseRetryAfter(header: string | null): number | undefined {
-  if (!header) return undefined;
-  const seconds = Number(header);
-  return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : undefined;
-}
-
 /** Reads `meta.is_authenticated` and `data.user` from an allauth body; untrusted input. */
 export function parseSession(body: unknown): SessionUser | null {
   if (!isRecord(body) || !isRecord(body.meta) || body.meta.is_authenticated !== true) return null;
@@ -116,7 +109,7 @@ export function authMessageFor(error: unknown): string {
   const code = error instanceof AuthError ? error.code : "unknown";
   switch (code) {
     case "invalid_phone":
-      return "Enter a Kenyan mobile number, for example 0712 345 678.";
+      return PHONE_ERROR_MESSAGE;
     case "turnstile_failed":
       return "We couldn't confirm you're not a robot. Please complete the check again.";
     case "too_many_requests":
@@ -129,11 +122,11 @@ export function authMessageFor(error: unknown): string {
     case "code_expired":
       return "That code has expired or was used too many times. Send a new code.";
     case "csrf_failed":
-      return "Your session needs refreshing. Please reload the page and try again.";
+      return USER_MESSAGES.csrf_failed;
     case "network_error":
-      return "We couldn't reach SokoFresh. Check your connection and try again.";
+      return USER_MESSAGES.network_error;
     case "timeout":
-      return "This is taking too long. Check your connection and try again.";
+      return USER_MESSAGES.timeout;
     default:
       return "Something went wrong. Please try again.";
   }

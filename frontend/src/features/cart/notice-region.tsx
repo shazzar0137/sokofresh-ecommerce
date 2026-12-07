@@ -3,7 +3,7 @@
 import { X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { currentNotice, subscribe } from "./notice-store";
+import { currentNotice, dismissNotice, subscribe } from "./notice-store";
 
 const INFO_MS = 10_000;
 
@@ -35,7 +35,10 @@ export default function NoticeRegion() {
     requestAnimationFrame(() => keepFocusClear(box));
     const onFocus = () => keepFocusClear(box);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setHiddenId(notice.id);
+      if (event.key === "Escape") {
+        dismissNotice();
+        setHiddenId(notice.id);
+      }
     };
     document.addEventListener("focusin", onFocus);
     document.addEventListener("keydown", onKey);
@@ -68,7 +71,10 @@ export default function NoticeRegion() {
         {shown ? (
           <button
             type="button"
-            onClick={() => setHiddenId(notice.id)}
+            onClick={() => {
+              dismissNotice();
+              setHiddenId(notice.id);
+            }}
             className="-m-2 inline-flex size-11 shrink-0 items-center justify-center rounded-pill hover:bg-cream/10"
           >
             <X aria-hidden="true" className="size-5" />

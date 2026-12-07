@@ -148,6 +148,56 @@ test.describe("guest basket", () => {
     await expect(page.locator("[data-basket-notice]")).toContainText("Added Sukuma wiki bunch.");
   });
 
+  /** Make one later chunk fail to download, picked by a text only its code contains. */
+  async function blockChunkContaining(page: Page, marker: string) {
+    await page.route("**/_next/static/chunks/**", async (route) => {
+      const response = await route.fetch();
+      const body = await response.text();
+      if (body.includes(marker)) return route.abort();
+      return route.fulfill({ response, body });
+    });
+  }
+
+  test("if the message area's code cannot load, messages are still shown and read (FR-1)", async ({ page }) => {
+    await blockChunkContaining(page, "Dismiss message");
+    await page.goto("/shop");
+    await ready(page);
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(/Something went wrong/);
+    await page.getByRole("button", { name: "Add Sukuma wiki bunch to basket" }).click();
+    await expect(page.locator('[data-basket-notice][role="status"]')).toContainText("Added Sukuma wiki bunch.");
+  });
+
+  test("if the basket drawer's code cannot load, the basket button opens the basket page (FR-1)", async ({ page }) => {
+    await blockChunkContaining(page, "Close basket");
+    await page.goto("/shop");
+    await ready(page);
+    await page.getByRole("button", { name: "Add Sukuma wiki bunch to basket" }).click();
+    await basketButton(page, 1);
+    await page.getByRole("banner").getByRole("button", { name: "Basket, 1 item" }).click();
+    await expect(page).toHaveURL(/\/basket$/);
+    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText(/Something went wrong/);
+  });
+
+  test("if the Account panel's code cannot load, the menu offers Sign in (FR-1)", async ({ page }) => {
+    await blockChunkContaining(page, "Checking your account");
+    await page.goto("/shop");
+    await ready(page);
+    await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+    await expect(page.getByText("We couldn’t load your account details.")).toBeVisible();
+    await expect(page.getByRole("link", { name: "go to Sign in" })).toHaveAttribute("href", "/sign-in");
+  });
+
+  test("if the delivery area dialog's code cannot load, the page says so (FR-1)", async ({ page }) => {
+    await blockChunkContaining(page, "Where should we deliver?");
+    await page.goto("/shop");
+    await ready(page);
+    await page.getByRole("banner").getByRole("button", { name: /Delivery area/ }).click();
+    const alert = page.getByRole("alert").filter({ hasText: "We couldn’t open the list of delivery areas." });
+    await expect(alert).toBeVisible();
+    await alert.getByRole("button", { name: "Close" }).click();
+    await expect(alert).toHaveCount(0);
+  });
+
   test("removing the last item from a card goes back to Add, with focus", async ({ page }) => {
     await page.goto("/shop");
     await ready(page);
@@ -314,6 +364,80 @@ test.describe("responsive: basket and sign-in", () => {
         expect(box.x + box.width).toBeLessThanOrEqual(width);
       });
     }
+  }
+});
+
+test.describe("all agreed widths: drawer, sign-in steps, Account menu (release gate)", () => {
+  test.skip(({ isMobile }) => isMobile, "Viewport sizes are set explicitly on the desktop project");
+  const overflowOf = (page: Page) =>
+    page.evaluate(() => {
+      const limit = document.documentElement.clientWidth;
+      const wide = [...document.querySelectorAll("body *")]
+        .filter((el) => el.getBoundingClientRect().right > limit + 1)
+        .slice(0, 3)
+        .map((el) => `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 30)}"`);
+      return { overflow: document.documentElement.scrollWidth - limit, wide };
+    });
+  const onScreen = async (box: { x: number; width: number } | null, width: number, what: string) => {
+    expect(box, what).not.toBeNull();
+    expect(box!.x, what).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width, what).toBeLessThanOrEqual(width + 0.5);
+  };
+
+  for (const [width, height] of [[360, 780], [390, 844], [768, 1024], [1024, 768], [1280, 800], [1440, 900]] as const) {
+    test(`${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto("/shop");
+      await ready(page);
+      await page.getByRole("button", { name: "Add Sukuma wiki bunch to basket" }).click();
+      await basketButton(page, 1);
+
+      // Stepper buttons are big enough to tap (WCAG 2.5.8: at least 24 × 24 px).
+      for (const name of ["One more Sukuma wiki bunch", "Remove Sukuma wiki bunch from basket"]) {
+        const box = (await page.getByRole("button", { name }).first().boundingBox())!;
+        expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(24);
+      }
+
+      // Open drawer: inside the screen, Close and the basket page link reachable.
+      await page.getByRole("banner").getByRole("button", { name: "Basket, 1 item" }).click();
+      const drawer = page.getByRole("dialog");
+      await expect(drawer).toBeVisible();
+      await onScreen(await drawer.boundingBox(), width, "drawer");
+      let { overflow, wide } = await overflowOf(page);
+      expect(overflow, `drawer: ${wide.join(" | ")}`).toBeLessThanOrEqual(0);
+      await onScreen(await drawer.getByRole("link", { name: "Open the basket page" }).boundingBox(), width, "basket page link");
+      await page.keyboard.press("Escape");
+      await expect(drawer).toBeHidden();
+
+      // Account menu open: the panel stays on screen.
+      await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+      const signInLink = page.getByRole("link", { name: "Sign in" });
+      await expect(signInLink).toBeVisible();
+      await onScreen(await signInLink.locator("xpath=ancestor::div[contains(@class,'shadow-card')][1]").boundingBox(), width, "account panel");
+
+      // Sign-in, both steps.
+      await fakeTurnstile(page);
+      await signInLink.click();
+      await expect(page).toHaveURL(/\/sign-in/);
+      ({ overflow, wide } = await overflowOf(page));
+      expect(overflow, `phone step: ${wide.join(" | ")}`).toBeLessThanOrEqual(0);
+      await page.getByLabel(/Mobile number/).fill(freshPhone());
+      await expect(page.getByText("Security check passed (test)")).toBeVisible();
+      await page.getByRole("button", { name: "Send code" }).click();
+      await expect(page.getByLabel("6-digit code")).toBeVisible();
+      ({ overflow, wide } = await overflowOf(page));
+      expect(overflow, `code step: ${wide.join(" | ")}`).toBeLessThanOrEqual(0);
+      await onScreen(await page.getByRole("button", { name: "Sign in" }).boundingBox(), width, "Sign in button");
+
+      // /basket with an item.
+      await page.goto("/basket");
+      await ready(page);
+      ({ overflow, wide } = await overflowOf(page));
+      expect(overflow, `/basket: ${wide.join(" | ")}`).toBeLessThanOrEqual(0);
+      const checkout = page.getByRole("button", { name: "Checkout" });
+      await checkout.scrollIntoViewIfNeeded();
+      await onScreen(await checkout.boundingBox(), width, "Checkout");
+    });
   }
 });
 

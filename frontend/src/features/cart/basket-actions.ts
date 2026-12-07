@@ -67,6 +67,35 @@ export function addToBasket(queryClient: QueryClient, kind: BasketItemKind, slug
   return run(queryClient, itemName, () => addLine(kind, slug), (basket) => `Added ${itemName}. Your basket has ${itemCount(basket.item_count)}.`);
 }
 
+/**
+ * One more or one fewer. The new quantity is worked out when the request is
+ * actually sent (after any earlier change), from the basket the server last
+ * confirmed, so two quick presses (even on two cards for the same item) both
+ * count (review FR-8).
+ */
+export function changeQuantityBy(queryClient: QueryClient, line: BasketLine, delta: 1 | -1): Promise<boolean> {
+  const name = lineName(line);
+  let target = line.quantity + delta;
+  return run(
+    queryClient,
+    name,
+    () => {
+      const latest = queryClient.getQueryData<Basket>(BASKET_QUERY_KEY)?.lines.find((l) => l.id === line.id)?.quantity ?? line.quantity;
+      target = Math.max(1, latest + delta);
+      return setLineQuantity(line.id, target);
+    },
+    (basket) => {
+      const now = basket.lines.find((l) => l.id === line.id)?.quantity ?? target;
+      return `${capitalise(name)}: ${now} in your basket. Basket total ${itemCount(basket.item_count)}.`;
+    },
+    (error) => {
+      if (error instanceof ApiError && error.maxQuantity !== undefined && (error.code === "insufficient_stock" || error.code === "quantity_limit")) {
+        rememberLineLimit(line.id, error.maxQuantity);
+      }
+    },
+  );
+}
+
 export function changeQuantity(queryClient: QueryClient, line: BasketLine, quantity: number): Promise<boolean> {
   const name = lineName(line);
   return run(
@@ -92,8 +121,18 @@ export function removeFromBasket(queryClient: QueryClient, line: BasketLine): Pr
 }
 
 /** Sends the chosen delivery area to the basket (F-6, F-31). Quiet on success: the fee updates in place. */
-export function syncZone(queryClient: QueryClient, slug: string | null): Promise<boolean> {
-  return run(queryClient, "your delivery area", () => setZone(slug), () => null);
+/**
+ * "refused": the basket said no (e.g. an area it doesn't serve); "failed": no
+ * answer, a rate limit or a server error, worth trying again (review FR-4).
+ */
+export type ZoneSyncResult = "ok" | "refused" | "failed";
+
+export async function syncZone(queryClient: QueryClient, slug: string | null): Promise<ZoneSyncResult> {
+  let refused = false;
+  const ok = await run(queryClient, "your delivery area", () => setZone(slug), () => null, (error) => {
+    refused = error instanceof ApiError && [400, 404, 409, 422].includes(error.status);
+  });
+  return ok ? "ok" : refused ? "refused" : "failed";
 }
 
 /** The customer has seen the changed prices (F-32). */

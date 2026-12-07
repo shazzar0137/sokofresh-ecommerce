@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -55,7 +55,11 @@ function useCountdown(): [number, (seconds: number) => void] {
   const [now, setNow] = useState(0);
   useEffect(() => {
     if (range.until <= range.from) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
+    const timer = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (t >= range.until) clearInterval(timer); // no re-render every second after the wait (FR-5)
+    }, 1000);
     return () => clearInterval(timer);
   }, [range]);
   const start = (seconds: number) => {
@@ -91,6 +95,7 @@ export function SignInForm() {
   const [widgetStatus, setWidgetStatus] = useState<TurnstileStatus>("loading");
   const [formError, setFormError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const confirming = useRef(false);
   const [sending, setSending] = useState(false);
   const [secondsLeft, startCountdown] = useCountdown();
   const [resending, setResending] = useState(false);
@@ -165,7 +170,17 @@ export function SignInForm() {
     }
   });
 
-  const onCode = codeForm.handleSubmit(async ({ code }) => {
+  // One confirmation at a time: a double tap must not spend two of the code's tries (FR-3).
+  const onCode = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (confirming.current) return;
+    confirming.current = true;
+    void codeForm.handleSubmit(confirmStep)(event).finally(() => {
+      confirming.current = false;
+    });
+  };
+
+  async function confirmStep({ code }: { code: string }) {
     setFormError(null);
     try {
       const user = await confirmCode(code);
@@ -191,12 +206,16 @@ export function SignInForm() {
     } catch (error) {
       if (error instanceof AuthError && error.code === "incorrect_code") {
         codeForm.setError("code", { message: authMessageFor(error) }, { shouldFocus: true });
+      } else if (error instanceof AuthError && (error.code === "too_many_requests" || error.code === "too_many_login_attempts")) {
+        // At this step the customer is entering codes, not asking for them (FR-6).
+        const wait = error.retryAfterSeconds ? ` Please wait ${formatWait(error.retryAfterSeconds)}, then ask for a new code.` : " Please wait a while, then ask for a new code.";
+        setFormError(`Too many tries.${wait}`);
       } else {
         if (error instanceof AuthError && error.code === "code_expired") startCountdown(0);
         setFormError(authMessageFor(error));
       }
     }
-  });
+  }
 
   if (finishing) {
     return (
@@ -206,7 +225,21 @@ export function SignInForm() {
     );
   }
 
-  if (session.data) {
+  // Already signed in (e.g. in another tab): replace the form only if nothing
+  // has been typed yet; otherwise keep the customer's input and say so (FR-10).
+  // Read on every render: react-hook-form only tracks `isDirty` once it has been read.
+  const typing = phoneForm.formState.isDirty;
+  const alreadySignedIn = Boolean(session.data) && (step === "code" || typing);
+  const signedInNote = alreadySignedIn ? (
+    <p role="status" className="text-small text-ink">
+      You are already signed in.{" "}
+      <a href={next} className="font-semibold underline underline-offset-2">
+        Continue
+      </a>
+    </p>
+  ) : null;
+
+  if (session.data && !alreadySignedIn) {
     return (
       <div className="flex flex-col gap-4">
         <p className="text-body">
@@ -250,6 +283,7 @@ export function SignInForm() {
     return (
       // method="post": even a submission without JavaScript never puts the number in the address (SEC-2).
       <form noValidate method="post" onSubmit={onPhone} className="flex flex-col gap-5">
+        {signedInNote}
         {errorBox}
         <PhoneField
           label="Mobile number"
@@ -276,6 +310,7 @@ export function SignInForm() {
   return (
     <div className="flex flex-col gap-5">
       <form noValidate method="post" onSubmit={onCode} className="flex flex-col gap-5">
+        {signedInNote}
         {errorBox}
         <TextField
           label="6-digit code"

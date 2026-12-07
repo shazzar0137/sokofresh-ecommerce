@@ -1,9 +1,11 @@
 "use client";
 
+
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { useId, type Ref } from "react";
 
 import { cn } from "@/lib/utils";
+import { ignoreKeyRepeat } from "@/utils/key-repeat";
 
 /**
  * The basket's "− 2 +" control (design p3, D-8), used on product and kit
@@ -61,6 +63,7 @@ export function QuantityStepper({
           type="button"
           className={buttonClass}
           aria-disabled={busy || undefined}
+          onKeyDown={ignoreKeyRepeat}
           onClick={() => {
             if (!busy) onDecrease();
           }}
@@ -78,6 +81,7 @@ export function QuantityStepper({
           className={buttonClass}
           aria-disabled={busy || blocked || undefined}
           aria-describedby={blocked ? reasonId : undefined}
+          onKeyDown={ignoreKeyRepeat}
           onClick={() => {
             if (!busy && !blocked) onIncrease();
           }}
@@ -94,3 +98,4 @@ export function QuantityStepper({
     </div>
   );
 }
+

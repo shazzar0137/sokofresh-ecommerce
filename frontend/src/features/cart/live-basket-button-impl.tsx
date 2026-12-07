@@ -1,18 +1,29 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType } from "react";
 
 import { BasketButton } from "@/components/navigation/basket-button";
+import { navigateFully } from "@/features/authentication/full-navigation";
 import type { ZoneModel } from "@/features/catalogue/mappers";
 
 import { announceBasket } from "./basket-notice";
+import type DrawerComponent from "./basket-drawer";
 import { useBasket } from "./basket-query";
 import { mergeSummary, rememberedMerge, rememberMerge, takeJustSignedIn } from "./merge-notice";
 import { useBasketZoneSync } from "./basket-zone-sync";
 
 const loadDrawer = () => import("./basket-drawer");
-const BasketDrawer = lazy(loadDrawer);
+// If the drawer's code can't be downloaded, open the basket page instead of
+// failing (review FR-1).
+const BasketDrawer = lazy<ComponentType<ComponentProps<typeof DrawerComponent>>>(() =>
+  loadDrawer().catch(() => ({ default: OpenBasketPage })),
+);
+
+function OpenBasketPage() {
+  useEffect(() => navigateFully("/basket"), []);
+  return null;
+}
 const noSubscription = () => () => {};
 
 /**

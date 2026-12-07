@@ -26,7 +26,8 @@ import type { Suggestion } from "./search-suggestion-source";
 
 const DEBOUNCE_MS = 250;
 /** The suggestion fetcher (TanStack Query + API client) loads on first focus, not with the page (FE-62). */
-const SearchSuggestionSource = lazy(() => import("./search-suggestion-source"));
+// Suggestions are extra: if their code can't be downloaded, search still works (review FR-1).
+const SearchSuggestionSource = lazy(() => import("./search-suggestion-source").catch(() => ({ default: () => null })));
 
 function useDebounced(value: string, delay: number): string {
   const [debounced, setDebounced] = useState(value);

@@ -6,7 +6,20 @@ import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 const loadPanel = () => import("./account-panel");
-const AccountPanel = lazy(loadPanel);
+// A panel whose code can't be downloaded still offers a way on (review FR-1).
+const AccountPanel = lazy(() => loadPanel().catch(() => ({ default: PanelUnavailable })));
+
+function PanelUnavailable() {
+  return (
+    <p className="text-small text-ink">
+      We couldn’t load your account details. Check your connection and reload the page, or{" "}
+      <a href="/sign-in" className="font-semibold underline underline-offset-2">
+        go to Sign in
+      </a>
+      .
+    </p>
+  );
+}
 
 /**
  * The header's compact Account menu (F-1): a button that shows or hides a

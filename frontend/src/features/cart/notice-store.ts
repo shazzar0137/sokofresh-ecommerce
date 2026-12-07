@@ -24,12 +24,28 @@ function emit(value: Notice | null) {
   for (const listener of listeners) listener();
 }
 
+/** An error the customer has not dismissed yet (review FR-9). */
+let openError: string | null = null;
+
 /** Shows (and announces) one message. */
 export function announceBasket(text: string, tone: NoticeTone = "info", { visible = true }: { visible?: boolean } = {}): void {
+  if (tone === "error") {
+    openError = visible ? text : null;
+  } else if (openError && visible) {
+    // Later good news is added after the error, not put in its place, so the
+    // customer still learns what failed; it stays until dismissed.
+    text = `${openError} ${text}`;
+    tone = "error";
+  }
   // Clear first, then fill on the next frame, so a repeated message is announced again.
   emit(null);
   const id = nextId++;
   setTimeout(() => emit({ id, text, tone, visible }), 50);
+}
+
+/** The customer dismissed the message shown. */
+export function dismissNotice(): void {
+  openError = null;
 }
 
 export function subscribe(listener: () => void) {
@@ -40,6 +56,7 @@ export function subscribe(listener: () => void) {
 
 /** For tests only. */
 export function __resetBasketNoticeForTests(): void {
+  openError = null;
   emit(null);
   nextId = 1;
 }

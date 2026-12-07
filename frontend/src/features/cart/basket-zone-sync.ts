@@ -12,6 +12,7 @@ import {
   useDeliveryArea,
 } from "@/features/delivery/delivery-area-store";
 
+import type { ZoneSyncResult } from "./basket-actions";
 import { BASKET_QUERY_KEY, type Basket } from "./basket-query";
 
 /**
@@ -44,6 +45,8 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
   // Bumped to run the effect again when a newer choice waited for a request that
   // failed: the basket may come back unchanged, so nothing else would (RR2-1).
   const [retry, setRetry] = useState(0);
+  // Failed (not refused) sends of the current choice: tried again a few times (FR-4).
+  const failures = useRef({ version: -1, count: 0 });
   /** The server zone this tab last adopted or sent (undefined: none seen yet). */
   const knownServerZone = useRef<string | null | undefined>(undefined);
 
@@ -78,22 +81,35 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
       return;
     }
     const version = areaChoiceVersion();
+    const retryLater = (): boolean => {
+      if (failures.current.version !== version) failures.current = { version, count: 0 };
+      failures.current.count += 1;
+      if (failures.current.count > MAX_ZONE_RETRIES) return false;
+      setTimeout(() => setRetry((n) => n + 1), ZONE_RETRY_MS * failures.current.count);
+      return true;
+    };
     inflight.current = true;
     void import("./basket-actions")
       .then((actions) => actions.syncZone(queryClient, send))
-      .catch(() => false)
-      .then((ok) => {
-        if (ok) {
+      .catch((): ZoneSyncResult => "failed")
+      .then((result) => {
+        if (result === "ok") {
           knownServerZone.current = send;
+        } else if (result === "failed" && areaChoiceVersion() === version && retryLater()) {
+          // No answer, or a temporary error: keep the choice and try again soon,
+          // instead of treating the area as refused (review FR-4).
+          return "retry";
         } else {
-          refused.current.add(key);
+          // Only a real refusal is remembered; after repeated failures the choice can be tried again later.
+          if (result === "refused") refused.current.add(key);
           // Show the basket's own zone again (or none), not the refused one, unless
           // the visitor has already chosen something newer (re-review RR-3).
           if (areaChoiceVersion() === version) adoptDeliveryArea(knownServerZone.current ?? null);
         }
       })
-      .finally(() => {
+      .then((outcome) => {
         inflight.current = false;
+        if (outcome === "retry") return;
         // Only this choice is done: a newer one stays pending and is sent next.
         // On success the basket in the cache changes, so this effect runs again; on
         // failure it may not, so a newer choice still waiting triggers a retry.
@@ -102,3 +118,6 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
       });
   }, [basket, slug, queryClient, retry]);
 }
+
+const MAX_ZONE_RETRIES = 3;
+const ZONE_RETRY_MS = 5_000;

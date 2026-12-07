@@ -129,6 +129,50 @@ describe("SignInForm (F-1, F-2)", () => {
     expect(window.sessionStorage.getItem("sokofresh:basket-merged")).toBeNull(); // nothing to merge this time
   });
 
+  it("a double submit of the code sends one confirmation (FR-3)", async () => {
+    let confirms = 0;
+    server.use(
+      http.post("*/_allauth/browser/v1/auth/code/confirm", () => {
+        confirms += 1;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+    const form = screen.getByRole("button", { name: "Sign in" }).closest("form")!;
+    act(() => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalled());
+    expect(confirms).toBe(1);
+  });
+
+  it("too many code tries: says so for this step, with the wait (FR-6)", async () => {
+    server.use(
+      http.post("*/_allauth/browser/v1/auth/code/confirm", () =>
+        Response.json({ status: 429, errors: [{ message: "x", code: "too_many_login_attempts" }] }, { status: 429, headers: { "Retry-After": "120" } }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), "000000");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await formError()).toHaveTextContent("Too many tries. Please wait 2 minutes, then ask for a new code.");
+  });
+
+  it("signed in elsewhere while typing: the number typed is kept, with a note (FR-10)", async () => {
+    const user = userEvent.setup();
+    const { client } = renderWithQuery(<SignInForm />);
+    await user.type(await screen.findByLabelText(/Mobile number/), "0712 000 111");
+    act(() => client.setQueryData(["session"], { id: 1, display: "+2547*****111" }));
+    expect(await screen.findByText(/You are already signed in\./)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Mobile number/)).toHaveValue("0712 000 111");
+  });
+
   it("never returns to another website (also via dot-segments, SEC-1)", async () => {
     setNavigation("/sign-in", "next=/..//evil.example/x");
     const user = userEvent.setup();

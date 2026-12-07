@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ignoreKeyRepeat } from "@/utils/key-repeat";
 
 import { itemKey, requestFocus, takeFocus } from "./focus-intent";
 import { loadBasketActions, runBasketChange } from "./run-basket-change";
@@ -55,6 +56,7 @@ export function PlainAddButton({ slug, kind, itemName, soldOut = false, label = 
       className={className}
       onPointerEnter={() => void loadBasketActions()}
       onFocus={() => void loadBasketActions()}
+      onKeyDown={ignoreKeyRepeat}
       onClick={async () => {
         if (busy) return;
         setBusy(true);

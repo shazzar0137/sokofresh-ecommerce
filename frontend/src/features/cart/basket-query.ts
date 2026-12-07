@@ -21,9 +21,12 @@ export type BasketItemKind = BasketLine["kind"];
 
 export const BASKET_QUERY_KEY = ["basket"] as const;
 
-export function useBasket() {
+export function useBasket<T = Basket>(select?: (basket: Basket) => T) {
   return useQuery({
     queryKey: BASKET_QUERY_KEY,
+    // `select` lets a card follow only its own line, so it re-renders only when
+    // that line changes (review FR-11).
+    select,
     queryFn: async () => (await import("./basket-api")).getBasket(),
     // Prices and stock change during the day; the basket is refetched when the
     // visitor comes back to the tab, and after 30 s on the next use.

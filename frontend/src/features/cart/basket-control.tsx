@@ -26,8 +26,8 @@ if (typeof window !== "undefined") {
  * otherwise the plain Add button.
  */
 export default function BasketControl(props: AddButtonProps) {
-  const { data: basket } = useBasket();
-  const line = findLine(basket, props.kind === "meal-kit" ? "meal_kit" : "product", props.slug);
+  const kind = props.kind === "meal-kit" ? "meal_kit" : "product";
+  const { data: line } = useBasket((basket) => findLine(basket, kind, props.slug));
   if (!line) return <PlainAddButton {...props} />;
   return <LineStepper {...props} line={line} />;
 }
@@ -60,11 +60,11 @@ function LineStepper({ line, ...props }: AddButtonProps & { line: NonNullable<Re
       itemName={props.itemName}
       busy={busy}
       increaseBlockedReason={increaseBlockedReason(line)}
-      onIncrease={() => void act((a) => a.changeQuantity(queryClient, line, line.quantity + 1))}
+      onIncrease={() => void act((a) => a.changeQuantityBy(queryClient, line, 1))}
       onDecrease={() =>
         void (line.quantity <= 1
           ? act((a) => a.removeFromBasket(queryClient, line), true)
-          : act((a) => a.changeQuantity(queryClient, line, line.quantity - 1)))
+          : act((a) => a.changeQuantityBy(queryClient, line, -1)))
       }
       tone={props.variant === "light" ? "onDark" : "default"}
       increaseRef={increaseRef}

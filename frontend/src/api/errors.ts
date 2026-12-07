@@ -24,7 +24,7 @@ export type ApiErrorCode = ProblemCode | ClientErrorCode;
  * backend adds a code to the contract and types are regenerated, this file
  * stops compiling until the new code has a message.
  */
-const USER_MESSAGES: Record<ApiErrorCode, string> = {
+export const USER_MESSAGES: Record<ApiErrorCode, string> = {
   validation_error: "Some details need checking. Please correct the highlighted fields.",
   malformed_request: "Something went wrong sending your request. Please try again.",
   bad_request: "Something went wrong sending your request. Please try again.",
@@ -136,7 +136,7 @@ export class ApiError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -168,7 +168,7 @@ function readMaxQuantity(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 99 ? value : undefined;
 }
 
-function parseRetryAfter(header: string | null): number | undefined {
+export function parseRetryAfter(header: string | null): number | undefined {
   if (!header) return undefined;
   const seconds = Number(header);
   return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : undefined;
