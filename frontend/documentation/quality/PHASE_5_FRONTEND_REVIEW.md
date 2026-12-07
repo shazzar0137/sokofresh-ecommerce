@@ -90,7 +90,7 @@ A11Y-1 to A11Y-12 all **fixed**: Account panel fits phones and closes on focus l
 | INT-8 / FSEC-3 (Phase 4 Low) | **Not reproduced**: only the title "error wording" is recorded in the Phase 4 integration review; new basket and sign-in wording was reviewed under UX-10 |
 | API-4 (Phase 4 Low, MSW mock differences) | **Partly**: the new basket and allauth mocks follow the backend's rules and are validated against the contract at runtime; older catalogue mock differences were not re-checked |
 
-## 4. Verification after corrections (commit `67b17b5`)
+## 4. Verification after corrections (commit `67b17b5`; final numbers after the re-reviews: 745 Vitest, 163 Playwright, 169.3 KB)
 
 - Vitest: **732 passed** (43 files); lint and type check clean.
 - Production build + `check:production`: first load **169.3 KB** gzip (budget 170).
@@ -98,6 +98,27 @@ A11Y-1 to A11Y-12 all **fixed**: Account panel fits phones and closes on focus l
 - Basket browser spec repeated 3 times at `047a36c`: 114/114.
 - GitHub: Frontend CI and Secret scan green on `67b17b5`.
 
-## 5. Re-review
+## 5. Re-reviews
 
-_Pending: written after the independent re-review._
+**First re-review** (`feature-dev:code-reviewer`, fresh agent, commit `37ecfa0`). It had file reading only, no shell, so it could not run the tests. It confirmed SEC-1 fixed (tried about 25 hostile return paths on paper; none left the site), SEC-2, SEC-3, SEC-5, ARC-1, ARC-2/7, ARC-4, QA-6, QA-7, and the binding rules (no Zustand, no browser basket, no optimistic writes, nothing computed, no checkout, deletion or product page, no phone numbers, codes or tokens logged or stored). New findings, all fixed in `b3a6d7c` with tests:
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| RR-1 | Medium | Sign-in set the session before the one-time basket read, so "Continue" appeared and leaving early lost the merge result | "Signing you in…" until it leaves; session set after the read |
+| RR-2 | Medium | A kept merge result was never cleared, so it could reappear after a later sign-in or survive sign-out | Cleared at each successful sign-in and at sign-out |
+| RR-3, RR-4 | Low | Refused-zone revert ignored a newer choice; choosing the refused zone again left it shown | Revert only if no newer choice; immediate revert on a repeat |
+| RR-5 | Low | Basket writes could overlap and an older reply could win | Writes queued in order |
+| RR-6 | Low | Message used the requested quantity; a timeout said "not changed" | Server's quantity; "couldn't confirm the change" for timeout/network |
+| RR-7 | Low | Six documentation claims wrong (storage of refused zones, slug length, dates, sign-out wording) | Corrected |
+| RR-8 | Info | Area slug stays after sign-out (not personal) | No change |
+| RR-9 | Info | `/%73ign-in` accepted as a return path | Decoded and lower-cased before the block list |
+
+**Second re-review** (general-purpose agent with a shell, commit `b3a6d7c`): ran Vitest (744 passed), ESLint (clean) and TypeScript (only `PageProps` errors because its copy had not run `next typegen`; the project's `typecheck` script runs it first). Verified RR-1, RR-2, RR-4, RR-5 queue (no stall: errors caught, every request has a timeout), RR-6 and RR-9 (no bypass, no real page wrongly blocked). New findings, fixed with tests:
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| RR2-1 | Low | A newer area chosen while a refused one was in flight was never sent (reproduced by the reviewer) | The zone sync runs again when a choice is still waiting; regression test fails without the fix |
+| RR2-2 | Low | A basket read in flight could still overwrite a newer write's answer | In-flight reads are cancelled before a write's answer is stored |
+| RR2-3, RR2-4 | Info | Two sentences in FRONTEND_ARCHITECTURE.md §9 out of date | Corrected |
+
+No Critical or High findings in either re-review.

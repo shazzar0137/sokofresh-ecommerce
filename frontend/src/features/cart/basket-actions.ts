@@ -47,6 +47,9 @@ async function runNow(
 ): Promise<boolean> {
   try {
     const basket = await call();
+    // A read still in flight was answered before this write: drop it, so it can
+    // never replace this newer answer (re-review RR2-2).
+    await queryClient.cancelQueries({ queryKey: BASKET_QUERY_KEY });
     queryClient.setQueryData(BASKET_QUERY_KEY, basket);
     const message = success(basket);
     if (message) announceBasket(message);

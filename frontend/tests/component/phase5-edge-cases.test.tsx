@@ -357,4 +357,55 @@ describe("Re-review fixes (RR-3 to RR-6)", () => {
     await waitFor(() => expect(screen.getByText("area: kilimani")).toBeInTheDocument());
     expect(puts).toBe(1);
   });
+
+  it("a newer area chosen while a refused one is in flight is still sent (RR2-1)", async () => {
+    await post("/api/v1/basket/lines", { product: "sukuma-wiki" });
+    await post("/api/v1/basket/zone", { zone: "kilimani" });
+    const sent: (string | null)[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    server.use(
+      http.put("*/api/v1/basket/zone", async ({ request }) => {
+        const { zone } = (await request.clone().json()) as { zone: string | null };
+        sent.push(zone);
+        if (zone === "ruaka") {
+          await held;
+          return HttpResponse.json(
+            { type: "about:blank", title: "Validation failed", status: 422, detail: "x", code: "validation_error", errors: [{ field: "zone", code: "invalid", message: "x" }] },
+            { status: 422 },
+          );
+        }
+        return undefined; // the normal handler accepts it
+      }),
+    );
+    const other = zones.find((z) => z.slug !== "ruaka" && z.slug !== "kilimani")!.slug;
+    function Picker() {
+      const [slug, set] = useDeliveryArea();
+      return (
+        <>
+          <button type="button" onClick={() => set("ruaka")}>
+            first
+          </button>
+          <button type="button" onClick={() => set(other)}>
+            second
+          </button>
+          <p>area: {slug ?? "none"}</p>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <Picker />
+      </>,
+    );
+    expect(await screen.findByText("area: kilimani")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "first" }));
+    await waitFor(() => expect(sent).toEqual(["ruaka"]));
+    await user.click(screen.getByRole("button", { name: "second" }));
+    release();
+    await waitFor(() => expect(sent).toEqual(["ruaka", other]));
+    await waitFor(() => expect(screen.getByText(`area: ${other}`)).toBeInTheDocument());
+  });
 });

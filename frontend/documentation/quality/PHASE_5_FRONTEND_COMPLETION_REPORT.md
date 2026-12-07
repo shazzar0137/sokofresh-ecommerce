@@ -35,28 +35,28 @@ Decisions recorded: D-070 (Turnstile CSP on `/sign-in` only), D-071 (confirmed-o
 
 | Check | Result |
 |---|---|
-| Vitest (unit, component, integration, contract, jsdom axe) | **732 passed**, 43 files (commit `67b17b5`) |
+| Vitest (unit, component, integration, contract, jsdom axe) | **745 passed**, 43 files (final commit) |
 | ESLint, TypeScript | clean |
 | Production build + `check:production` | passed; first load **169.3 KB** gzip of 170 KB |
-| Playwright, full suite against the production build and stub backend | **163 passed, 25 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
+| Playwright, full suite against the production build and stub backend (final code) | **163 passed, 25 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
 | Basket browser spec, repeated 3× | 114/114 (commit `047a36c`) |
 | Real Django (development settings, local) | guest basket and sign-in with merge passed earlier in the phase (opt-in) |
-| GitHub | Frontend CI and Secret scan green on `67b17b5` and later pushes |
+| GitHub | Frontend CI and Secret scan: see the PR's checks for the final commit |
 
 No real SMS was sent; the mocks use a fixed simulated code, and no phone numbers, codes or session values appear in logs or reports.
 
 ## 4. Reviews, findings, fixes and re-review
 
-Six independent reviews (security, architecture, performance by dedicated agent types; accessibility, test quality, UX/contract by general-purpose agents, because no dedicated types exist for those). Results in `PHASE_5_FRONTEND_REVIEW.md`:
+Six independent reviews and two re-reviews (security, architecture, performance by dedicated agent types; accessibility, test quality, UX/contract by general-purpose agents, because no dedicated types exist for those). Results in `PHASE_5_FRONTEND_REVIEW.md`:
 
 - **High fixed:** SEC-1 (open redirect after sign-in).
 - **High open:** ARC-3 / KI-032 (sign-in not tested against production-settings Django in CI) — needs backend FB-6.
 - All accessibility findings fixed; Medium/Low findings fixed or recorded. Two new tests found and fixed real bugs (QA-6 refused area stayed selected; QA-7 Account menu showed a stale session).
-- **Re-review:** _see §5 of the review report._
+- **Re-reviews:** two fresh agents (§5 of the review report). First: no Critical/High; 2 Medium (RR-1 merge result could be lost by leaving early; RR-2 an old merge result could reappear) and Low items, all fixed. Second (ran the tests itself): confirmed those fixes; 2 Low (RR2-1 a newer area not sent after a refused one; RR2-2 an in-flight read could overwrite a write) fixed with tests.
 
 ## 5. Branch, commits, PR
 
-Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed). PR: see §9. **Not merged.**
+Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed). PR: opened against `feature/phase-5-backend` (link in the handover). **Not merged.**
 
 ## 6. Environment variable for deployment
 

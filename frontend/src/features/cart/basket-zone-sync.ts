@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   adoptDeliveryArea,
@@ -41,6 +41,9 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
   const [slug] = useDeliveryArea();
   const refused = useRef(new Set<string>());
   const inflight = useRef(false);
+  // Bumped to run the effect again when a newer choice waited for a request that
+  // failed: the basket may come back unchanged, so nothing else would (RR2-1).
+  const [retry, setRetry] = useState(0);
   /** The server zone this tab last adopted or sent (undefined: none seen yet). */
   const knownServerZone = useRef<string | null | undefined>(undefined);
 
@@ -92,8 +95,10 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
       .finally(() => {
         inflight.current = false;
         // Only this choice is done: a newer one stays pending and is sent next.
-        // (The basket in the cache changes with the reply, so this effect runs again.)
+        // On success the basket in the cache changes, so this effect runs again; on
+        // failure it may not, so a newer choice still waiting triggers a retry.
         markAreaChoiceSynced(version);
+        if (isAreaChoicePending()) setRetry((n) => n + 1);
       });
-  }, [basket, slug, queryClient]);
+  }, [basket, slug, queryClient, retry]);
 }
