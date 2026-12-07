@@ -35,10 +35,10 @@ Decisions recorded: D-070 (Turnstile CSP on `/sign-in` only), D-071 (confirmed-o
 
 | Check | Result |
 |---|---|
-| Vitest (unit, component, integration, contract, jsdom axe) | **745 passed**, 43 files (final commit) |
+| Vitest (unit, component, integration, contract, jsdom axe) | **760 passed**, 44 files (final commit) |
 | ESLint, TypeScript | clean |
-| Production build + `check:production` | passed; first load **169.3 KB** gzip of 170 KB |
-| Playwright, full suite against the production build and stub backend (final code) | **163 passed, 25 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
+| Production build + `check:production` | passed; first load **169.7 KB** gzip of 170 KB (0.3 KB left) |
+| Playwright, full suite against the production build and stub backend (final code) | **183 passed, 31 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
 | Basket browser spec, repeated 3× | 114/114 (commit `047a36c`) |
 | Real Django (development settings, local) | guest basket and sign-in with merge passed earlier in the phase (opt-in) |
 | GitHub | Frontend CI and Secret scan: see the PR's checks for the final commit |
@@ -54,6 +54,8 @@ Six independent reviews and two re-reviews (security, architecture, performance 
 - All accessibility findings fixed; Medium/Low findings fixed or recorded. Two new tests found and fixed real bugs (QA-6 refused area stayed selected; QA-7 Account menu showed a stale session).
 - **Re-reviews:** two fresh agents (§5 of the review report). First: no Critical/High; 2 Medium (RR-1 merge result could be lost by leaving early; RR-2 an old merge result could reappear) and Low items, all fixed. Second (ran the tests itself): confirmed those fixes; 2 Low (RR2-1 a newer area not sent after a refused one; RR2-2 an in-flight read could overwrite a write) fixed with tests.
 
+- **Specialist review round (Phase 5 agent tasking, 2026-12-07):** Archaeologist (no duplicated infrastructure), Frontend Reviewer (1 High FR-1: a failed chunk download could take every page to the error screen; fixed with four chunk-blocking tests), Adversarial Reviewer running the app (1 Medium ADV-F-1: another tab kept the account's basket after sign-out; fixed with cross-tab sync), then two more re-reviews (RR3, RR4) whose findings are fixed. Every new regression test was checked to fail without its fix. New release-gate test at all six agreed widths. Known issue KI-033 (second tab's header count) recorded, Low, pre-existing, cause open.
+
 ## 5. Branch, commits, PR
 
 Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed). PR: opened against `feature/phase-5-backend` (link in the handover). **Not merged.**
@@ -66,7 +68,8 @@ Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed
 
 - **Owner:** approve or not P5-DEL (then F-11); privacy notice wording on sign-in (UX-6); product detail page in or out (UX-11); optionally raise the 170 KB budget before Phase 6 (KI-018).
 - **Backend:** FB-6 (closes ARC-3/KI-032), FB-7 (ARC-8), FB-8 (names of unmerged items).
-- **Frontend Low:** PERF-4, QA-13 remainder, SEC-4, KI-028 write hold.
+- **Frontend Low:** PERF-4, QA-13 remainder, SEC-4, KI-028 write hold, KI-033 (second tab's header count).
+- **Budget:** 169.7 of 170 KB; Phase 6 needs more splitting or the owner's decision on a new budget (KI-018).
 - Carried: KI-007, KI-013, KI-014, KI-015, KI-016, KI-023, KI-027 (deployment).
 
 ## 8. Exact next action

@@ -24,9 +24,9 @@ _Last verified: 2026-12-07 (Phase 5 frontend on `feature/phase-5-frontend`, PR o
 |---|---|
 | Sign-in | `/sign-in`: phone → code via allauth headless, Turnstile (`X-Turnstile-Token`), countdown and resend, safe return path, full page load after success; Account menu with masked number and Sign out |
 | Basket | Server basket only (TanStack Query `["basket"]`, confirmed writes, D-071): Add/stepper on cards, header count + drawer, `/basket`, warnings (price change + Review, limited stock, unavailable, merge, zone no longer served), free-delivery progress, "Checkout opens soon"; delivery area sent to the basket |
-| Performance | First load 169.3 KB gzip (budget 170, D-072); stale-while-revalidate catalogue cache (D-073) |
+| Performance | First load 169.7 KB gzip (budget 170, D-072; 0.3 KB left); stale-while-revalidate catalogue cache (D-073) |
 | Security | CSP widened for Turnstile on `/sign-in` only (D-070); SEC-1 open redirect fixed |
-| Tests | 745 Vitest; Playwright 163 passed / 25 skipped (opt-in); Frontend CI and Secret scan green |
+| Tests | 760 Vitest; Playwright 183 passed / 31 skipped (opt-in), incl. a release-gate test at 360–1440 px; Frontend CI and Secret scan green |
 | Not built | Account deletion (F-11, waits for P5-DEL), product detail page, checkout |
 
 ## Phase 5 backend (branch `feature/phase-5-backend`, PR open, not merged; report `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`)

@@ -168,7 +168,7 @@ describe("Adversarial review fixes", () => {
 });
 
 describe("Re-review RR3 fixes", () => {
-  it("RR3-1, RR3-5: a weak connection gives one error, after the retries, and keeps the chosen area", async () => {
+  it("RR3-1, RR3-5, RR4-1: a weak connection gives one error after the retries; the screen matches it and the area can be chosen again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       await write("/api/v1/basket/lines", { product: "sukuma-wiki" });
@@ -212,7 +212,14 @@ describe("Re-review RR3 fixes", () => {
       expect(puts).toBe(4);
       expect(errors).toHaveLength(1);
       expect(errors[0]).toMatch(/Your delivery area wasn't changed\.$/);
-      expect(screen.getByText("area: ruaka")).toBeInTheDocument(); // the choice is kept
+      // The screen matches "wasn't changed": the basket's area is shown again (RR4-1)…
+      await waitFor(() => expect(screen.getByText("area: kilimani")).toBeInTheDocument());
+      // …and choosing the area again sends it again (it was not refused).
+      server.resetHandlers();
+      await user.click(screen.getByRole("button", { name: "choose Ruaka" }));
+      await waitFor(() => expect(puts).toBe(4));
+      await waitFor(async () => expect((await readBasket()).zone?.slug).toBe("ruaka"));
+      await waitFor(() => expect(screen.getByText("area: ruaka")).toBeInTheDocument());
       stop();
     } finally {
       vi.useRealTimers();

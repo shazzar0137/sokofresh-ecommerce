@@ -122,3 +122,73 @@ A11Y-1 to A11Y-12 all **fixed**: Account panel fits phones and closes on focus l
 | RR2-3, RR2-4 | Info | Two sentences in FRONTEND_ARCHITECTURE.md §9 out of date | Corrected |
 
 No Critical or High findings in either re-review.
+
+## 6. Specialist review round (2026-12-07, Phase 5 agent tasking)
+
+Run against `5f1a64b` with the roles from the Phase 5 agent tasking. The shared "Agent Orchestration Charter" document is not in the repository; the roles as given in the tasking were followed.
+
+| Role | Agent | Note |
+|---|---|---|
+| Project Archaeologist | `feature-dev:code-explorer` | Run after implementation (not before, as the tasking asks): the map was made by the implementer at the start. It had file reading only; the dead-code check it could not do was done by the implementer (no unused source files; Phase 4 "not added" stand-in fully removed) |
+| Frontend Reviewer | `feature-dev:code-reviewer` | Read-only; could not run tests |
+| Adversarial Reviewer | general-purpose with a shell | Built and ran the app and the stub backend; 148 adversarial browser tests at six widths on desktop and phone projects |
+| Accessibility & UX, Test & QA, Performance | — | Covered by the first round (§1–3) and the adversarial run (axe on drawer, `/basket`, both sign-in steps, open Account menu: 0 violations; keyboard-only journeys; 200% text) |
+
+**Archaeologist:** no duplicated basket, sign-in, API or notification infrastructure. Small repeats in `allauth.ts` (helpers and messages copied from `api/errors.ts` and `utils/phone.ts`) were replaced by imports; the separate allauth error type is justified (allauth's own format, 401 as a normal state).
+
+**Frontend Reviewer:**
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| FR-1 | High | Lazily loaded parts without a fallback: a failed chunk download could replace every page with the error page (message area in the root layout) or crash on tapping Account or Basket; same for the delivery-area dialog and search suggestions | Fallback for each: plain live region, Sign in link, `/basket` page, short notice, nothing. Four e2e tests block each chunk; each fails without the fix |
+| FR-2 | Medium | A failed background refresh replaced the loaded basket with an error | Basket kept with a "couldn't refresh" note and Refresh |
+| FR-3 | Medium | Double submit of the code spent two of its tries | One confirmation at a time |
+| FR-4 | Medium | A zone send that failed (no connection, 429, 5xx) was treated as refused | Only a 4xx refusal reverts; otherwise kept and retried 3 times |
+| FR-5 | Low | Countdown timer ran for ever | Stops at zero |
+| FR-6 | Low | Confirm-step 429 said "too many codes requested" | "Too many tries. Please wait N minutes…" |
+| FR-7 | Low | Offline basket showed "Loading" for ever | "You're offline" with Try again |
+| FR-8 | Low | Held Enter added several; two cards for one item lost an increment | Key repeat ignored; quantity worked out when sent |
+| FR-9 | Low | A later success message erased an undismissed error | Error kept, news added after it, until dismissed |
+| FR-10 | Low | Session appearing while typing replaced the form | Input kept, note "You are already signed in" |
+| FR-11 | Info | Every card re-rendered on any basket change | Each card follows its own line |
+
+**Adversarial Reviewer:** no Critical or High. Never showed a refused change as done; counts agreed across header, drawer and page; no guest/account leak between browser profiles; return paths safe; input kept on every error; layout and axe clean at all six widths and 200% text.
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| ADV-F-1 | Medium | After sign-out in one tab, another tab kept showing the account's basket | Tabs told through BroadcastChannel; the other tab drops the basket at once |
+| ADV-F-2 | Low | Another tab's header count did not follow a change | Same mechanism |
+| ADV-F-3 | Low | Vague wording for a line removed elsewhere and for a refused area | Precise wording |
+| ADV-F-4 | Low | Enter then an immediate Tab closed the loading Account menu | Kept open while loading |
+| ADV-F-5 | Low | Kit contents toggle 20 px tall | 44 px |
+| ADV-F-6 | Info | Price change shown but not announced | Announced with the change |
+
+**Release-gate additions:** a permanent browser test at 360/390/768/1024/1280/1440 px for the open drawer, Account menu, both sign-in steps and `/basket` with an item (no sideways scroll, nothing off screen, stepper buttons ≥ 24 px).
+
+**New known issue:** KI-033 (second tab after sign-in: header count sometimes missing; pre-existing, cause not found).
+
+**Verification after this round (`f1853cf`):** Vitest 757 passed; typecheck and lint clean; build + `check:production` 169.7 KB of 170 KB; Playwright 183 passed, 31 skipped (opt-in); GitHub checks on the PR.
+
+**Re-reviews of this round:**
+
+1. **RR3** (general-purpose agent with a shell, commit `f1853cf`): ran typecheck, lint, Vitest (757 passed), the production build and budget check (169.7 KB) and the basket browser spec (32 passed). Verified FR-1 to FR-11 and ADV-F-1 to F-6; no Critical or High. Findings, all fixed in `2b33f81` with tests:
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| RR3-1 | Medium | Retried delivery-area sends announced an error each time and left a stale error merged into later messages | Retried attempts are quiet; only the final outcome is announced; a 429's Retry-After is respected |
+| RR3-2 | Low | The sign-in client pulled zod (31.6 KB gzip) into the Account menu's download through one shared message | Message moved to a module without imports |
+| RR3-3 | Low | An error came back after a screen-reader-only message; the fallback message area had no Dismiss | Error closed when replaced; Dismiss added (outside the live region) |
+| RR3-4 | Low | Retry timer untracked; refetches could send during the pause | One tracked timer, cleared on unmount and on a newer choice |
+| RR3-5 | Low | After the retries ran out, a later failure cleared the chosen area at once | Failures counted per choice and reset on success |
+
+2. **RR4** (general-purpose agent, commit `2b33f81`): Vitest 760 passed, lint clean, types clean apart from generated route types not built in its copy. Verified RR3-1 to RR3-5 and no regressions. Findings, fixed with tests:
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| RR4-1 | Low | After all retries failed, the header kept the new area while the message said it wasn't changed, and choosing it again did nothing | The basket's area is shown again; not marked refused, so choosing it again sends it |
+| RR4-2 | Low | If the sending code itself failed to download on the last try, nothing was said | Announced |
+| RR4-3 | Info | Timer reference left set after cleanup | Cleared |
+
+**KI-033 investigation:** in the stuck state the tab is visible, no streamed sections are waiting to be revealed, and bringing the tab to the front does not help, while the live header component reports that it is mounted with the basket. The re-reviewer's animation-frame explanation is therefore ruled out; the cause is still open.
+
+**Final verification:** Vitest 760 passed; typecheck and lint clean; build + `check:production` 169.7 KB of 170 KB; Playwright 183 passed, 31 skipped (opt-in).

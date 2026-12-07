@@ -14,6 +14,7 @@ import {
 
 import type { ZoneSyncResult } from "./basket-actions";
 import { BASKET_QUERY_KEY, type Basket } from "./basket-query";
+import { announceBasket } from "./notice-store";
 
 /**
  * Keeps the delivery area in the browser and the basket's zone on the server
@@ -53,6 +54,7 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
   useEffect(
     () => () => {
       if (retryTimer.current) clearTimeout(retryTimer.current.id);
+      retryTimer.current = null; // so a re-run effect isn't blocked (RR4-3)
     },
     [],
   );
@@ -103,7 +105,11 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
     inflight.current = true;
     void import("./basket-actions")
       .then((actions) => actions.syncZone(queryClient, send, { announceFailure: !willRetry }))
-      .catch((): ZoneSyncResult => ({ result: "failed" }))
+      .catch((): ZoneSyncResult => {
+        // The code for sending couldn't be downloaded: on the last try, still say so (RR4-2).
+        if (!willRetry) announceBasket("We couldn't reach SokoFresh. Check your connection and try again. Your delivery area wasn't changed.", "error");
+        return { result: "failed" };
+      })
       .then(({ result, retryAfterSeconds }) => {
         inflight.current = false;
         if (result === "ok") {
@@ -127,9 +133,10 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
           };
           return;
         } else if (areaChoiceVersion() === version) {
-          // Still failing after the retries (the visitor was told once): keep their
-          // choice; it is sent again the next time the basket changes (RR3-5).
-          return;
+          // Still failing after the retries (the visitor was told once): show the
+          // basket's zone again, so the screen matches "wasn't changed"; it is not
+          // marked refused, so choosing the area again sends it again (RR4-1).
+          adoptDeliveryArea(knownServerZone.current ?? null);
         }
         // Only this choice is done: a newer one stays pending and is sent next.
         // On success the basket in the cache changes, so this effect runs again; on
