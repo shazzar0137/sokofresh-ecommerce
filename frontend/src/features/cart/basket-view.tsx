@@ -203,8 +203,12 @@ function lineWarningText(line: BasketLine): string[] {
       return [w.reason === "not_sold" ? "No longer on sale. It is not counted in your total; remove it when you are ready." : "Sold out right now. It is not counted in your total."];
     }
     if (w.code === "limited_stock") {
+      // No number above the low-stock level (D-079, contract v0.3.3).
+      if (w.available_quantity === null) {
+        return [`Not all of these are available now: ${line.counted_quantity} counted in your total.`];
+      }
       // 0 on an available line: the stock is taken by earlier lines in this basket (contract, 2026-12-05).
-      if (!w.available_quantity) {
+      if (w.available_quantity === 0) {
         return ["Other items in your basket (such as a meal kit) already use all of this item's stock, so it is not counted in your total. Lower the quantity or remove it."];
       }
       return [`Only ${w.available_quantity} available now: ${line.counted_quantity} counted in your total.`];

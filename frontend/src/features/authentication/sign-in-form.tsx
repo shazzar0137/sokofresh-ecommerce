@@ -10,9 +10,10 @@ import { z } from "zod";
 import { PhoneField } from "@/components/forms/phone-field";
 import { TextField } from "@/components/forms/text-field";
 import { Button } from "@/components/ui/button";
-import { turnstileSiteKey } from "@/config/public-env";
+import { privacyPolicyUrl, turnstileSiteKey } from "@/config/public-env";
 import { announceBasket } from "@/features/cart/basket-notice";
 import { tellOtherTabs } from "@/features/cart/basket-broadcast";
+import { endSignInHold, startSignInHold } from "@/features/cart/sign-in-hold";
 import { dismissMerge, markJustSignedIn, rememberMerge } from "@/features/cart/merge-notice";
 import { formatKenyanMobileLocal, kenyanMobileSchema } from "@/utils/phone";
 
@@ -183,6 +184,9 @@ export function SignInForm() {
 
   async function confirmStep({ code }: { code: string }) {
     setFormError(null);
+    // Basket changes in every tab wait until this sign-in is settled and its
+    // one-time result has been read (Stage A FE-2, KI-028).
+    startSignInHold();
     try {
       const user = await confirmCode(code);
       setFinishing(true);
@@ -216,6 +220,8 @@ export function SignInForm() {
         if (error instanceof AuthError && error.code === "code_expired") startCountdown(0);
         setFormError(authMessageFor(error));
       }
+    } finally {
+      endSignInHold();
     }
   }
 
@@ -295,9 +301,11 @@ export function SignInForm() {
           {...phoneForm.register("phone")}
         />
         {robotCheck}
+        <PrivacyNotice />
         <Button
           type="submit"
           size="lg"
+          aria-describedby={PRIVACY_NOTICE_ID}
           disabled={!interactive || secondsLeft > 0}
           aria-disabled={sending || undefined}
           aria-busy={sending || undefined}
@@ -372,5 +380,28 @@ export function SignInForm() {
         </Button>
       </div>
     </div>
+  );
+}
+
+const PRIVACY_NOTICE_ID = "sign-in-privacy-notice";
+
+/**
+ * Told when the number is collected (Kenya Data Protection Act; owner decision
+ * D-080, wording from the Phase 5 Stage A coordination §6). The Send button
+ * refers to it, so screen readers hear it with the button.
+ */
+function PrivacyNotice() {
+  const policy = privacyPolicyUrl ? (
+    <a href={privacyPolicyUrl} className="font-semibold text-ink underline underline-offset-2">
+      privacy policy
+    </a>
+  ) : (
+    "privacy policy"
+  );
+  return (
+    <p id={PRIVACY_NOTICE_ID} className="text-small text-ink-muted">
+      We use your phone number to send your sign-in code and to identify your account and basket. We don&rsquo;t share it with anyone
+      except our SMS provider, which delivers the code. See our {policy} for how long we keep your data and how to ask us to delete it.
+    </p>
   );
 }

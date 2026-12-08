@@ -1,8 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { addLine, removeLine, reviewPrices, setLineQuantity, setZone } from "./basket-api";
+import { addLine, getBasket, removeLine, reviewPrices, setLineQuantity, setZone } from "./basket-api";
 import { basketErrorMessage, capitalise, itemCount, lineName, priceChangeNote } from "./basket-messages";
 import { tellOtherTabs } from "./basket-broadcast";
+import { waitForSignIn } from "./sign-in-hold";
 import { announceBasket } from "./basket-notice";
 import { ApiError, userMessageFor } from "@/api/errors";
 
@@ -35,7 +36,14 @@ function run(
   onRefused?: (error: unknown) => void,
   failureMessage: (error: unknown) => string | null = (error) => basketErrorMessage(error, itemName),
 ): Promise<boolean> {
-  const result = queue.then(() => runNow(queryClient, call, success, onRefused, failureMessage));
+  const result = queue.then(async () => {
+    // A sign-in is being confirmed (here or in another tab): wait, then read the
+    // basket again, which is now the account's (Stage A FE-2).
+    if (await waitForSignIn()) {
+      await queryClient.fetchQuery({ queryKey: BASKET_QUERY_KEY, queryFn: getBasket, staleTime: 0 }).catch(() => undefined);
+    }
+    return runNow(queryClient, call, success, onRefused, failureMessage);
+  });
   queue = result.catch(() => undefined);
   return result;
 }
@@ -77,6 +85,16 @@ export function addToBasket(queryClient: QueryClient, kind: BasketItemKind, slug
  * confirmed, so two quick presses (even on two cards for the same item) both
  * count (review FR-8).
  */
+/**
+ * The line as the server last confirmed it: by id, or by item when the id has
+ * changed (baskets combined at sign-in while this change waited, FE-2).
+ */
+function currentLine(queryClient: QueryClient, line: BasketLine): BasketLine | undefined {
+  const lines = queryClient.getQueryData<Basket>(BASKET_QUERY_KEY)?.lines ?? [];
+  const slugOf = (l: BasketLine) => l.product?.slug ?? l.meal_kit?.slug;
+  return lines.find((l) => l.id === line.id) ?? lines.find((l) => l.kind === line.kind && slugOf(l) === slugOf(line));
+}
+
 export function changeQuantityBy(queryClient: QueryClient, line: BasketLine, delta: 1 | -1): Promise<boolean> {
   const name = lineName(line);
   let target = line.quantity + delta;
@@ -84,9 +102,9 @@ export function changeQuantityBy(queryClient: QueryClient, line: BasketLine, del
     queryClient,
     name,
     () => {
-      const latest = queryClient.getQueryData<Basket>(BASKET_QUERY_KEY)?.lines.find((l) => l.id === line.id)?.quantity ?? line.quantity;
-      target = Math.max(1, latest + delta);
-      return setLineQuantity(line.id, target);
+      const latest = currentLine(queryClient, line);
+      target = Math.max(1, (latest?.quantity ?? line.quantity) + delta);
+      return setLineQuantity(latest?.id ?? line.id, target);
     },
     (basket) => {
       const updated = basket.lines.find((l) => l.id === line.id);

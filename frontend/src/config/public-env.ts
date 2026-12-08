@@ -42,3 +42,16 @@ export const turnstileSiteKey: string =
  * production-build check fails if it appears.
  */
 export const isPlaceholderContentEnabled: boolean = process.env.NODE_ENV !== "production";
+
+/**
+ * Address of the privacy policy linked from the sign-in privacy notice (D-080).
+ * The policy does not exist yet (required before go-live with ODPC registration);
+ * while unset, the notice names the policy without linking to a missing page.
+ * Only same-site paths ("/privacy") or https addresses are accepted.
+ */
+export const privacyPolicyUrl: string | null = (() => {
+  const value = process.env.NEXT_PUBLIC_PRIVACY_POLICY_URL?.trim();
+  if (!value) return null;
+  if (value.startsWith("/") && !value.startsWith("//")) return value;
+  return value.startsWith("https://") ? value : null;
+})();

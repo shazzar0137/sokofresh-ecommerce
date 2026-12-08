@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test } from "@playwright/test";
 
 /**
@@ -11,7 +13,7 @@ import { expect, test } from "@playwright/test";
  * writes itself (route.fetch, same cookies) and hands the answer to the page.
  */
 const siteOrigin = process.env.E2E_SITE_ORIGIN;
-test.beforeEach(async ({ page, baseURL }) => {
+async function presentSiteOrigin(page: import("@playwright/test").Page, baseURL: string | undefined) {
   if (!siteOrigin || !baseURL) return;
   const own = new URL(baseURL).origin;
   await page.route(
@@ -22,7 +24,8 @@ test.beforeEach(async ({ page, baseURL }) => {
       await route.fulfill({ response: await route.fetch({ headers: { ...request.headers(), origin: siteOrigin } }) });
     },
   );
-});
+}
+test.beforeEach(async ({ page, baseURL }) => presentSiteOrigin(page, baseURL));
 
 /**
  * Runs only with a real Django backend (E2E_BACKEND_ORIGIN, see
@@ -152,44 +155,178 @@ test("guest basket on the real API: add, reload, fee from the chosen area, total
 });
 
 /**
- * Sign-in needs the SMS code. Under production settings CI has no SMS provider
- * (the API answers "sms_unavailable"), so this runs only when E2E_SMS_LOG
- * points at the log of a development Django using ConsoleSmsBackend (local
- * checks). A CI-readable simulated SMS backend is requested from the backend
- * (CONTRACTS.md FB-6). The code is read from the log and never printed.
+ * Sign-in against the real API (Stage A FE-1, KI-032). In Real-stack CI the
+ * backend runs with production settings and the CI-only simulated SMS backend
+ * (BE-1), which appends "<masked number> <message>" lines to a private file in
+ * the job's temp folder; E2E_SMS_LOG points at it. Locally it can also be the
+ * log of a development Django using ConsoleSmsBackend. The code is read from the
+ * file and never printed. Without E2E_SMS_LOG (a plain local run) it is skipped.
  */
-test("sign-in with the real API: guest basket combined into the account basket", async ({ page }) => {
+/** Answers like Cloudflare's always-pass test widget, and says so on the page once it has. */
+const TURNSTILE_STAND_IN = `window.turnstile = { render(el, o) { setTimeout(() => { o.callback("XXXX.DUMMY.TOKEN.XXXX"); el.textContent = "Security check passed (test)"; }, 50); return "w"; }, remove(id) {} };`;
+
+function readSms(path: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return ""; // nothing sent yet
+  }
+}
+
+async function signInWithRealCode(page: import("@playwright/test").Page, phone: string, smsLog: string) {
+  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page.getByLabel(/Mobile number/)).toBeVisible();
+  const before = readSms(smsLog).length;
+  await page.getByLabel(/Mobile number/).fill(phone);
+  await expect(page.getByText("Security check passed (test)")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Send code" }).click();
+  await expect(page.getByLabel("6-digit code")).toBeVisible();
+  const lastDigits = phone.replace(/\D/g, "").slice(-3);
+  let code: string | null = null;
+  await expect
+    .poll(() => {
+      const line = readSms(smsLog)
+        .slice(before)
+        .split("\n")
+        .find((l) => l.includes(lastDigits) && /code is \d{6}/.test(l));
+      code = line ? /code is (\d{6})/.exec(line)![1]! : null;
+      return code;
+    })
+    .not.toBeNull();
+  await page.getByLabel("6-digit code").fill(code!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+async function signOut(page: import("@playwright/test").Page) {
+  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("banner").getByRole("button", { name: "Account" })).toHaveAttribute("aria-expanded", "false", { timeout: 10_000 }).catch(() => undefined);
+}
+
+test("sign-in with the real API: guest basket combined; sign-out keeps it; signing in again does not double it (FE-1)", async ({ page }) => {
   const smsLog = process.env.E2E_SMS_LOG;
-  test.skip(!smsLog, "needs E2E_SMS_LOG (development Django with ConsoleSmsBackend)");
-  const { readFileSync } = await import("node:fs");
-  const phone = `0712 ${String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0").replace(/(\d{3})(\d{3})/, "$1 $2")}`;
+  test.skip(!smsLog, "needs E2E_SMS_LOG (Real-stack CI's simulated SMS file, or a development Django's SMS log)");
+  test.slow(); // three sign-ins
+  const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
+  const phone = `0712 ${digits.slice(0, 3)} ${digits.slice(3)}`;
   await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>
     route.fulfill({
       contentType: "text/javascript",
-      body: `window.turnstile = { render(el, o) { setTimeout(() => o.callback("XXXX.DUMMY.TOKEN.XXXX"), 50); return "w"; }, remove() {} };`,
+      // Cloudflare's public test keys accept any token (CI only).
+      body: TURNSTILE_STAND_IN,
     }),
   );
+
+  // 1. A guest adds an item, then signs in: the item is combined into the account's basket.
   await page.goto("/shop?ordering=price");
   await basketCount(page);
-  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: /^Add .* to basket$/ }).first().click();
+  const firstAdd = page.getByRole("list", { name: "Products" }).getByRole("button", { name: /^Add .* to basket$/ }).first();
+  const itemName = (await firstAdd.getAttribute("aria-label"))!.replace(/^Add (.*) to basket$/, "$1");
+  await firstAdd.click();
   await expect.poll(() => basketCount(page)).toBe(1);
-
-  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
-  await page.getByRole("link", { name: "Sign in" }).click();
-  const before = readFileSync(smsLog!, "utf8").length;
-  await page.getByLabel(/Mobile number/).fill(phone);
-  await page.waitForTimeout(200); // the stand-in widget's token
-  await page.getByRole("button", { name: "Send code" }).click();
-  await expect(page.getByLabel("6-digit code")).toBeVisible();
-  let code: string | null = null;
-  await expect.poll(() => (code = /code is (\d{6})/.exec(readFileSync(smsLog!, "utf8").slice(before))?.[1] ?? null)).not.toBeNull();
-  await page.getByLabel("6-digit code").fill(code!);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await signInWithRealCode(page, phone, smsLog!);
   await expect(page).toHaveURL(/\/shop\?ordering=price$/);
-  expect(await basketCount(page)).toBe(1); // the guest's item is now in the account's basket
-
+  await expect.poll(() => basketCount(page)).toBe(1);
+  // The one-time "combined" result is said after sign-in.
+  await expect(page.locator("[data-basket-notice]")).toContainText(/You are signed in\. We added 1 item from before you signed in/);
   await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
   await expect(page.getByText(/Signed in as \+2547\*+\d{3}/)).toBeVisible();
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect.poll(() => basketCount(page)).toBe(0); // a new guest basket; the account keeps its own
+  await page.keyboard.press("Escape");
+
+  // 2. Sign-out: the browser gets a new, empty guest basket; the account keeps its own.
+  await signOut(page);
+  await expect.poll(() => basketCount(page)).toBe(0);
+
+  // 3. Signing in again with nothing new: still exactly one item (no doubling).
+  await signInWithRealCode(page, phone, smsLog!);
+  await expect(page).toHaveURL(/\/shop\?ordering=price$/);
+  await expect.poll(() => basketCount(page)).toBe(1);
+  await signOut(page);
+  await expect.poll(() => basketCount(page)).toBe(0);
+
+  // 4. The same item added as a guest is combined into the same line (quantity 2, one line).
+  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: `Add ${itemName} to basket` }).click();
+  await expect.poll(() => basketCount(page)).toBe(1);
+  await signInWithRealCode(page, phone, smsLog!);
+  await expect(page).toHaveURL(/\/shop\?ordering=price$/);
+  await expect.poll(() => basketCount(page)).toBe(2);
+  await page.goto("/basket");
+  await expect(page.getByRole("group", { name: `${itemName} in your basket` })).toContainText("2");
+  await expect(page.getByRole("group", { name: /in your basket$/ })).toHaveCount(1);
 });
+
+test("a basket change in another tab waits while a sign-in is confirmed: the item is kept and the customer stays signed in (FE-2)", async ({ page, context, baseURL }) => {
+  const smsLog = process.env.E2E_SMS_LOG;
+  test.skip(!smsLog, "needs E2E_SMS_LOG (Real-stack CI's simulated SMS file, or a development Django's SMS log)");
+  test.slow();
+  const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
+  const phone = `0712 ${digits.slice(0, 3)} ${digits.slice(3)}`;
+  await context.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: TURNSTILE_STAND_IN,
+    }),
+  );
+  const events: string[] = [];
+  // Tab A: the code confirmation takes 2.5 s, as on a slow connection.
+  await page.route("**/_allauth/browser/v1/auth/code/confirm", async (route) => {
+    events.push("confirm sent");
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    const request = route.request();
+    const response = await route.fetch({ headers: { ...request.headers(), ...(siteOrigin ? { origin: siteOrigin } : {}) } });
+    events.push("confirm answered");
+    await route.fulfill({ response });
+  });
+  // Tab B: a second tab of the same browser on the shop.
+  const other = await context.newPage();
+  await presentSiteOrigin(other, baseURL);
+  other.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/api/v1/basket/lines")) events.push("tab B add sent");
+  });
+  await other.goto("/shop?ordering=price");
+  await basketCount(other);
+
+  await page.bringToFront();
+  await page.goto("/shop?ordering=price");
+  await basketCount(page);
+  // Start signing in on tab A, up to the code.
+  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  const before = readSms(smsLog!).length;
+  await page.getByLabel(/Mobile number/).fill(phone);
+  await expect(page.getByText("Security check passed (test)")).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Send code" }).click();
+  await expect(page.getByLabel("6-digit code")).toBeVisible();
+  const lastDigits = phone.replace(/\D/g, "").slice(-3);
+  let code: string | null = null;
+  await expect
+    .poll(() => {
+      const line = readSms(smsLog!).slice(before).split("\n").find((l) => l.includes(lastDigits) && /code is \d{6}/.test(l));
+      code = line ? /code is (\d{6})/.exec(line)![1]! : null;
+      return code;
+    })
+    .not.toBeNull();
+  await page.getByLabel("6-digit code").fill(code!);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect.poll(() => events.includes("confirm sent")).toBe(true);
+
+  // Meanwhile, tab B adds an item.
+  await other.bringToFront();
+  const add = other.getByRole("list", { name: "Products" }).getByRole("button", { name: /^Add .* to basket$/ }).first();
+  const itemName = (await add.getAttribute("aria-label"))!.replace(/^Add (.*) to basket$/, "$1");
+  await add.click();
+
+  // Tab A finishes signing in; tab B's add was sent only after the confirmation answered.
+  await page.bringToFront();
+  await expect(page).toHaveURL(/\/shop\?ordering=price$/, { timeout: 20_000 });
+  await expect.poll(() => events.includes("tab B add sent"), { timeout: 25_000 }).toBe(true);
+  expect(events.indexOf("tab B add sent")).toBeGreaterThan(events.indexOf("confirm answered"));
+
+  // The customer is still signed in, and the item is in the account's basket.
+  await page.goto("/basket");
+  await expect(page.getByRole("group", { name: `${itemName} in your basket` })).toBeVisible();
+  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+  await expect(page.getByText(/Signed in as \+2547\*+\d{3}/)).toBeVisible();
+});
+

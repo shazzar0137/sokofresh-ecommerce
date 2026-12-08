@@ -416,3 +416,16 @@ describe("Account menu (F-1)", () => {
     expect(button).toHaveFocus();
   });
 });
+
+describe("Stage A FE-4: privacy notice (D-080)", () => {
+  it("is shown on the phone step with the approved wording and is read with the Send button", async () => {
+    renderWithQuery(<SignInForm />);
+    const notice = await screen.findByText(/We use your phone number to send your sign-in code and to identify your account and basket\./);
+    expect(notice).toHaveTextContent(
+      "We use your phone number to send your sign-in code and to identify your account and basket. We don’t share it with anyone except our SMS provider, which delivers the code. See our privacy policy for how long we keep your data and how to ask us to delete it.",
+    );
+    expect(screen.getByRole("button", { name: "Send code" })).toHaveAccessibleDescription(notice.textContent!.replace(/\s+/g, " ").trim());
+    // No policy page yet: the words are there without a link to a missing page.
+    expect(screen.queryByRole("link", { name: "privacy policy" })).toBeNull();
+  });
+});

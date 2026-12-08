@@ -240,3 +240,103 @@ describe("Re-review RR3 fixes", () => {
     expect(fs.readFileSync("src/features/authentication/allauth.ts", "utf8")).not.toMatch(/from "@\/utils\/phone"/);
   });
 });
+
+describe("Stage A FE-3: contract v0.3.3 (D-079 stock numbers)", () => {
+  it("above the low-stock level a refusal gives no number, and the message says so without one", async () => {
+    const { ApiError } = await import("@/api/errors");
+    const { basketErrorMessage } = await import("@/features/cart/basket-messages");
+    mockStore().setStock("sukuma-wiki", 30); // above the mock's low-stock level (10)
+    const many = await write("/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 40 });
+    expect(many.status).toBe(409);
+    const body = await many.json();
+    expect(body.code).toBe("insufficient_stock");
+    expect(body).not.toHaveProperty("max_quantity");
+    const error = new ApiError({ status: 409, code: "insufficient_stock", title: "x" } as ConstructorParameters<typeof ApiError>[0]);
+    expect(basketErrorMessage(error, "sukuma wiki bunch")).toBe("Not enough in stock: sukuma wiki bunch. Your basket was not changed.");
+  });
+
+  it("at the low-stock level the exact number is given, and one above it is not", async () => {
+    mockStore().setStock("sukuma-wiki", 10);
+    expect(await (await write("/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 11 })).json()).toMatchObject({ max_quantity: 10 });
+    mockStore().setStock("sukuma-wiki", 11);
+    expect(await (await write("/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 12 })).json()).not.toHaveProperty("max_quantity");
+  });
+
+  it("a limited line without a number: words instead of a number, and + is blocked", async () => {
+    mockStore().setStock("sukuma-wiki", 40);
+    await write("/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 35 });
+    mockStore().setStock("sukuma-wiki", 30); // stock fell below what is in the basket, still above low
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    expect(await screen.findByText("Not all of these are available now: 30 counted in your total.")).toBeInTheDocument();
+    const plus = screen.getByRole("button", { name: "One more Sukuma wiki bunch" });
+    expect(plus).toHaveAttribute("aria-disabled", "true");
+    expect(plus).toHaveAccessibleDescription("Not enough in stock for more");
+  });
+});
+
+describe("Stage A FE-2: basket changes wait while a sign-in is confirmed", () => {
+  afterEach(async () => (await import("@/features/cart/sign-in-hold")).endSignInHold());
+
+  it("a change made during the hold is sent only after it ends, then the basket is read again", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    const { addToBasket } = await import("@/features/cart/basket-actions");
+    const order: string[] = [];
+    server.use(
+      http.post("*/api/v1/basket/lines", () => {
+        order.push("POST");
+        return undefined;
+      }),
+      http.get("*/api/v1/basket", () => {
+        order.push("GET");
+        return undefined;
+      }),
+    );
+    hold.startSignInHold();
+    expect(hold.isSignInHeld()).toBe(true);
+    const done = addToBasket(new QueryClient(), "product", "sukuma-wiki", "Sukuma wiki bunch");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(order).toEqual([]); // nothing sent while held
+    hold.endSignInHold();
+    expect(await done).toBe(true);
+    expect(order).toEqual(["GET", "POST"]);
+  });
+
+  it("a hold left behind by a closed tab expires by itself", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    window.localStorage.setItem("sokofresh:sign-in-hold", String(Date.now() - 1));
+    expect(hold.isSignInHeld()).toBe(false);
+    expect(await hold.waitForSignIn()).toBe(false);
+    window.localStorage.setItem("sokofresh:sign-in-hold", String(Date.now() + 300));
+    const started = Date.now();
+    expect(await hold.waitForSignIn()).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
+  });
+
+  it("the sign-in form holds during the confirmation and always releases it, also on a wrong code", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    let heldDuringConfirm: boolean | null = null;
+    server.use(
+      http.post("*/_allauth/browser/v1/auth/code/confirm", () => {
+        heldDuringConfirm = hold.isSignInHeld();
+        return HttpResponse.json({ status: 400, errors: [{ message: "x", code: "incorrect_code", param: "code" }] }, { status: 400 });
+      }),
+    );
+    window.turnstile = {
+      render: (_el, o) => {
+        queueMicrotask(() => o.callback("t"));
+        return "w";
+      },
+      remove: () => undefined,
+    };
+    const { SignInForm } = await import("@/features/authentication/sign-in-form");
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await user.type(await screen.findByLabelText(/Mobile number/), "0712000111");
+    await user.click(screen.getByRole("button", { name: "Send code" }));
+    await user.type(await screen.findByLabelText("6-digit code"), "000000");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(heldDuringConfirm).toBe(true));
+    await waitFor(() => expect(hold.isSignInHeld()).toBe(false));
+    delete window.turnstile;
+  });
+});

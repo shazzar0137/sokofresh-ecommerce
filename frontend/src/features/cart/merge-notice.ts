@@ -102,11 +102,6 @@ export function takeJustSignedIn(): boolean {
   }
 }
 
-/** "sukuma-wiki" → "sukuma wiki" (the API names unmerged items by slug only). */
-function slugToWords(slug: string): string {
-  return slug.replace(/-/g, " ");
-}
-
 /** The customer's sentence(s) for a merge result, or null when nothing needs saying. */
 export function mergeSummary(warning: Warning): string | null {
   const moved = (warning.lines_added ?? 0) + (warning.lines_combined ?? 0);
@@ -115,7 +110,8 @@ export function mergeSummary(warning: Warning): string | null {
   if ((warning.quantity_capped ?? 0) > 0) parts.push("Some quantities were lowered to what is available (and at most 99 of each item).");
   const notMerged = warning.lines_not_merged ?? 0;
   if (notMerged > 0) {
-    const names = (warning.items_not_merged ?? []).map(slugToWords);
+    // Real names from the API (contract v0.3.3, Stage A FE-3).
+    const names = (warning.items_not_merged ?? []).map((item) => item.name_en);
     parts.push(
       `${notMerged} ${notMerged === 1 ? "item" : "items"} could not be added because a basket holds at most 50 different items${names.length ? `: ${names.join(", ")}` : ""}.`,
     );

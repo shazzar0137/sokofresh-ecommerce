@@ -47,6 +47,8 @@ export const MOCK_NUMBERS = {
 export const MOCK_FAILING_TURNSTILE_TOKEN = "fail";
 
 const MAX_QUANTITY = 99;
+/** Low-stock level used by the mock for D-079 (the backend uses each product's own or the store setting). */
+export const MOCK_LOW_STOCK = 10;
 const MAX_LINES = 50;
 
 interface LineState {
@@ -146,6 +148,17 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
     return 20;
   }
 
+  /**
+   * D-079 (contract v0.3.3), as the backend: an exact number only when every
+   * product involved is sold out or at/below the low-stock level.
+   */
+  function mayShowExact(kind: "product" | "meal_kit", slug: string): boolean {
+    return [...usage(kind, slug, 1).keys()].every((product) => {
+      const stock = stockOf(product);
+      return stock === 0 || stock <= MOCK_LOW_STOCK;
+    });
+  }
+
   function priceOf(kind: "product" | "meal_kit", slug: string): number {
     if (priceOverride.has(slug)) return priceOverride.get(slug) as number;
     return kind === "product" ? (productRecord(slug)?.price_kes ?? 0) : (kitRecord(slug)?.price_kes ?? 0);
@@ -213,7 +226,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
         warnings.push({ code: "unavailable", reason: available ? "out_of_stock" : "not_sold", available_quantity: null, previous_price_kes: null, price_kes: null });
       } else if (line.quantity > max) {
         counted = max;
-        warnings.push({ code: "limited_stock", reason: null, available_quantity: max, previous_price_kes: null, price_kes: null });
+        warnings.push({ code: "limited_stock", reason: null, available_quantity: mayShowExact(line.kind, line.slug) ? max : null, previous_price_kes: null, price_kes: null });
       }
       if (available && !shopHasNone && price !== line.seenPrice) {
         warnings.push({ code: "price_changed", reason: null, available_quantity: null, previous_price_kes: line.seenPrice, price_kes: price });
@@ -289,7 +302,9 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
   function setQuantity(basket: BasketState, kind: "product" | "meal_kit", slug: string, quantity: number, existing?: LineState): MockResponse | null {
     if (quantity > MAX_QUANTITY) return problem(409, "quantity_limit", "Quantity limit", { max_quantity: MAX_QUANTITY });
     const max = maxFor(basket, kind, slug, existing?.id);
-    if (quantity > max) return problem(409, "insufficient_stock", "Not enough stock", { max_quantity: max });
+    if (quantity > max) {
+      return mayShowExact(kind, slug) ? problem(409, "insufficient_stock", "Not enough stock", { max_quantity: max }) : problem(409, "insufficient_stock", "Not enough stock");
+    }
     return null;
   }
 
@@ -441,7 +456,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
       let combined = 0;
       let capped = 0;
       let notMerged = 0;
-      const notMergedSlugs: string[] = [];
+      const notMergedItems: S["NotMergedItem"][] = [];
       for (const line of guest.lines) {
         const same = saved.lines.find((l) => l.kind === line.kind && l.slug === line.slug);
         if (same) {
@@ -464,7 +479,8 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
           added += 1;
         } else {
           notMerged += 1;
-          notMergedSlugs.push(line.slug);
+          const named = line.kind === "product" ? productBody(line.slug) : kitRecord(line.slug);
+          notMergedItems.push({ kind: line.kind, slug: line.slug, name_en: named?.name_en ?? line.slug, name_sw: named?.name_sw ?? null });
         }
       }
       const guestIsNewer = !saved.updatedAt || (guest.updatedAt ?? "") >= saved.updatedAt;
@@ -478,7 +494,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
           lines_combined: combined,
           quantity_capped: capped,
           lines_not_merged: notMerged,
-          items_not_merged: notMergedSlugs,
+          items_not_merged: notMergedItems,
         };
       }
       if (guest.lines.length > 0 || guest.zone) touch(saved);

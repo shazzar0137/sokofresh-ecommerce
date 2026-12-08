@@ -39,6 +39,8 @@ export function increaseBlockedReason(line: BasketLine): string | null {
   if (limited && typeof limited.available_quantity === "number" && line.quantity >= limited.available_quantity) {
     return limited.available_quantity === 0 ? "No more available" : `Only ${limited.available_quantity} available`;
   }
+  // Limited without a number (above the low-stock level, D-079): no more than now.
+  if (limited && limited.available_quantity === null) return "Not enough in stock for more";
   if (line.quantity >= MAX_LINE_QUANTITY) return `Up to ${MAX_LINE_QUANTITY} per item`;
   const refused = rememberedLimit(line.id);
   if (refused !== null && line.quantity >= refused) return refused === 0 ? "None available right now" : `Only ${refused} available right now`;

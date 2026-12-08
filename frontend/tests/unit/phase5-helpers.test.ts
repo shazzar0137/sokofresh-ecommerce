@@ -111,7 +111,15 @@ describe("mergeSummary (API-2)", () => {
   it("counts moved items", () => expect(mergeSummary(w({ lines_added: 2, lines_combined: 1 }))).toBe("We added 3 items from before you signed in to your account's basket."));
   it("mentions lowered quantities, with the 99 limit", () => expect(mergeSummary(w({ lines_combined: 1, quantity_capped: 1 }))).toContain("Some quantities were lowered to what is available (and at most 99 of each item)."));
   it("names the items that did not fit", () =>
-    expect(mergeSummary(w({ lines_not_merged: 2, items_not_merged: ["sukuma-wiki", "ripe-bananas"] }))).toBe(
-      "2 items could not be added because a basket holds at most 50 different items: sukuma wiki, ripe bananas.",
-    ));
+    expect(
+      mergeSummary(
+        w({
+          lines_not_merged: 2,
+          items_not_merged: [
+            { kind: "product", slug: "sukuma-wiki", name_en: "Sukuma wiki bunch", name_sw: "Sukuma wiki" },
+            { kind: "meal_kit", slug: "githeri-kit", name_en: "Githeri kit", name_sw: null },
+          ],
+        }),
+      ),
+    ).toBe("2 items could not be added because a basket holds at most 50 different items: Sukuma wiki bunch, Githeri kit."));
 });
