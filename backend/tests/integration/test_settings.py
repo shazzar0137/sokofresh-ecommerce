@@ -442,6 +442,8 @@ def test_ci_simulated_sms_starts_on_a_ci_runner_with_test_keys():
             {"AFRICASTALKING_USERNAME": "sokofresh", "AFRICASTALKING_API_KEY": "not-a-real-key"},
             "cannot be used with Africa's Talking credentials",
         ),
+        ({"SMS_CI_OUTBOX_FILE": ""}, "needs an absolute SMS_CI_OUTBOX_FILE"),
+        ({"SMS_CI_OUTBOX_FILE": "relative/outbox.txt"}, "needs an absolute SMS_CI_OUTBOX_FILE"),
     ],
 )
 def test_ci_simulated_sms_is_refused_outside_its_ci_setup(change, message):
@@ -470,3 +472,12 @@ def test_ci_simulated_sms_flag_alone_is_refused(backend):
     }
     result = run_manage("check", env_overrides=env)
     assert "DJANGO_ALLOW_CI_SIMULATED_SMS is for CI only" in result.stderr
+
+
+@pytest.mark.parametrize("days", ["0", "-1"])
+def test_production_refuses_a_guest_basket_lifetime_below_one_day(days):
+    """Re-review SA-8."""
+    result = run_manage(
+        "check", env_overrides={**PROD_ENV, "DJANGO_GUEST_BASKET_MAX_IDLE_DAYS": days}
+    )
+    assert "DJANGO_GUEST_BASKET_MAX_IDLE_DAYS must be 1 or more" in result.stderr

@@ -18,10 +18,12 @@ from .base import (
     AFRICASTALKING_SANDBOX,
     AFRICASTALKING_USERNAME,
     DEMO_SEED_ALLOWED,
+    GUEST_BASKET_MAX_IDLE_DAYS,
     MEDIA_URL,
     PHONE_HASH_KEY,
     SECRET_KEY,
     SMS_BACKEND,
+    SMS_CI_OUTBOX_FILE,
     SMS_DAILY_BUDGET,
     STOREFRONT_SERVER_KEY,
     TURNSTILE_SECRET_KEY,
@@ -180,6 +182,8 @@ if _ci_simulated_sms:
         raise ImproperlyConfigured(
             "CiFileSmsBackend cannot be used with Africa's Talking credentials (CI only)."
         )
+    if not SMS_CI_OUTBOX_FILE.startswith("/"):
+        raise ImproperlyConfigured("CiFileSmsBackend needs an absolute SMS_CI_OUTBOX_FILE.")
 elif getattr(_sms_backend, "dev_only", True):
     raise ImproperlyConfigured("Development SMS backends cannot be used in production.")
 elif env.bool("DJANGO_ALLOW_CI_SIMULATED_SMS", default=False):
@@ -205,6 +209,8 @@ else:
         raise ImproperlyConfigured("TURNSTILE_SITE_KEY must be the site's real Turnstile key.")
     if not TURNSTILE_SECRET_KEY or TURNSTILE_SECRET_KEY.startswith(_TEST_KEY_PREFIXES):
         raise ImproperlyConfigured("TURNSTILE_SECRET_KEY must be the site's real Turnstile secret.")
+if GUEST_BASKET_MAX_IDLE_DAYS < 1:
+    raise ImproperlyConfigured("DJANGO_GUEST_BASKET_MAX_IDLE_DAYS must be 1 or more.")
 if SMS_DAILY_BUDGET < 1:
     raise ImproperlyConfigured("SMS_DAILY_BUDGET must be 1 or more.")
 from apps.notifications.sms import AfricasTalkingSmsBackend  # noqa: E402

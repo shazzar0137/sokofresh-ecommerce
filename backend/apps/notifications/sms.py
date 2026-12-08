@@ -20,6 +20,7 @@ phone number.
 
 import logging
 import os
+import stat
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -112,9 +113,17 @@ class CiFileSmsBackend(BaseSmsBackend):
         path = Path(settings.SMS_CI_OUTBOX_FILE)
         if not settings.SMS_CI_OUTBOX_FILE or not path.is_absolute():
             raise SmsNotConfigured("SMS_CI_OUTBOX_FILE must be an absolute path.")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        # Owner-only file (0600): the codes are for this CI job only.
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        # Owner-only folder (0700) and file (0600); no symlinks followed, and a
+        # file or folder someone else made is refused (re-review SA-4).
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        folder = path.parent.lstat()
+        if folder.st_uid != os.getuid() or stat.S_IMODE(folder.st_mode) & 0o077:
+            raise SmsNotConfigured("SMS_CI_OUTBOX_FILE's folder must be private to this user.")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+            os.close(fd)
+            raise SmsNotConfigured("SMS_CI_OUTBOX_FILE must be a private (0600) file.")
         with os.fdopen(fd, "a", encoding="utf-8") as handle:
             handle.write(f"{mask_phone(message.to)} {message.body}\n")
 

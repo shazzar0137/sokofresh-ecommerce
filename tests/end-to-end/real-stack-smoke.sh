@@ -155,6 +155,9 @@ check "GET basket shows the line" yes \
 #     keeps its basket; the browser gets an empty guest basket) and sign in again
 #     (nothing is counted twice).
 OUTBOX="${SMS_CI_OUTBOX_FILE:?set SMS_CI_OUTBOX_FILE (CI-only simulated SMS)}"
+# A second number: step 3 already used one of +254799000777's 3 codes per 10
+# minutes, and 7c needs 3 sign-ins.
+body='{"phone":"+254799000778"}'
 sign_in() {  # sign_in <label>: request a code for $body, read it, confirm it
   local before code_value
   before=$(wc -l <"$OUTBOX" 2>/dev/null || echo 0)
@@ -189,7 +192,19 @@ code=$(status -b "$JAR" -c "$JAR" "${EDGE[@]}" "${BROWSER[@]}" -H "X-CSRFToken: 
 check "DELETE auth/session (sign out)" 401 "$code"
 check "after sign-out the browser has an empty guest basket" 0 "$(basket_field 'b["item_count"]')"
 sign_in "second sign-in"
-check "account basket kept, nothing counted twice" 2 "$(basket_field 'b["item_count"]')"
+check "account basket kept after sign-out and sign-in" 2 "$(basket_field 'b["item_count"]')"
+# Doubling check (re-review SA-6): a guest adds the same item again, then signs
+# in to the same account: quantities are combined once (2 + 1 = 3, one line).
+code=$(status -b "$JAR" -c "$JAR" "${EDGE[@]}" "${BROWSER[@]}" -H "X-CSRFToken: $token" \
+  -X DELETE "$ALLAUTH/auth/session")
+check "DELETE auth/session (second sign-out)" 401 "$code"
+code=$(status -b "$JAR" -c "$JAR" "${EDGE[@]}" "${BROWSER[@]}" -H "X-CSRFToken: $token" \
+  -H "Content-Type: application/json" --data '{"product":"sukuma-wiki","quantity":1}' \
+  "$STOREFRONT_URL/api/v1/basket/lines")
+check "guest adds the same item again" 200 "$code"
+sign_in "third sign-in"
+check "same item combined once: 3 items, 1 line, 1 line combined" "3 1 1" \
+  "$(basket_field '"%d %d %s" % (b["item_count"], len(b["lines"]), next((w["lines_combined"] for w in b["warnings"] if w["code"] == "basket_merged"), "none"))')"
 
 # 8. What a customer actually sees (Phase 4 integration review QA-1 / ARC-1):
 #    server-rendered pages call Django directly (D-061). A 200 alone proved

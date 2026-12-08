@@ -62,3 +62,33 @@ def test_ci_file_backend_needs_an_absolute_path(settings, path):
     settings.SMS_CI_OUTBOX_FILE = path
     with pytest.raises(sms.SmsNotConfigured):
         sms.send_sms("0712345678", "hello")
+
+
+def test_ci_file_backend_refuses_a_symlink(settings, tmp_path):
+    """Re-review SA-4: a link planted at the path is not followed."""
+    folder = tmp_path / "ci"
+    folder.mkdir(mode=0o700)
+    target = tmp_path / "elsewhere.txt"
+    target.write_text("")
+    (folder / "outbox.txt").symlink_to(target)
+    settings.SMS_BACKEND = "apps.notifications.sms.CiFileSmsBackend"
+    settings.SMS_CI_OUTBOX_FILE = str(folder / "outbox.txt")
+    with pytest.raises(OSError):
+        sms.send_sms("0712345678", "Your SokoFresh code is 123456.")
+    assert target.read_text() == ""
+
+
+@pytest.mark.parametrize("what", ["folder", "file"])
+def test_ci_file_backend_refuses_shared_permissions(settings, tmp_path, what):
+    folder = tmp_path / "ci"
+    folder.mkdir(mode=0o700)
+    path = folder / "outbox.txt"
+    if what == "folder":
+        folder.chmod(0o777)
+    else:
+        path.write_text("")
+        path.chmod(0o644)
+    settings.SMS_BACKEND = "apps.notifications.sms.CiFileSmsBackend"
+    settings.SMS_CI_OUTBOX_FILE = str(path)
+    with pytest.raises(sms.SmsNotConfigured):
+        sms.send_sms("0712345678", "Your SokoFresh code is 123456.")

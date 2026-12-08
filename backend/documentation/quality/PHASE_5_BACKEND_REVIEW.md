@@ -158,3 +158,25 @@ New or residual items from the first re-review (none Critical or High), all **fi
 | RR-5 | Low | The CI-flag check matches the Africa's Talking class by name |
 | RR-6 | Low | After a swallowed merge failure, guest items are hidden until the next sign-in and lost at sign-out |
 | RR-7 | Info | The one-day window maximum is defined twice and not enforced in `hit()` |
+
+
+## Stage A backend round (2026-12-08): re-review of `d62e5d7`
+
+Reviewer: `code-modernization:security-auditor` (read-only; own copy and database; respx only). Suite in its run: 910 passed. Verdicts: BE-1 PASS on code (18 startup combinations tried; nothing sensitive logged), BE-2 PASS with a deviation, BE-3 PASS as worded (goal partly met), BE-4 PASS, BE-12 PASS.
+
+| ID | Sev. | Finding | Status |
+|---|---|---|---|
+| SA-1 | Low | Relative session expiry: a failed write (409) or any session save restarted the 30 days | **Fixed**: absolute expiry date; token re-assigned only when it differs; test |
+| SA-2 | Low | `counted_quantity` / line totals still show stock below 99 | Accepted residual (KI-031, F-28 and docstring say so) |
+| SA-3 | Low | Merge cap and yes/no probing reveal stock | Accepted residual (KI-031) |
+| SA-4 | Low | CI SMS file: fixed `/tmp` path, symlinks followed, shared permissions kept | **Fixed**: `$RUNNER_TEMP`, 0700 folder, `O_NOFOLLOW`, owner and 0600 checked; tests |
+| SA-5 | Low | Missing/relative `SMS_CI_OUTBOX_FILE` failed only at send time | **Fixed**: refused at startup; tests |
+| SA-6 | Low | Smoke "no doubling" was trivially true | **Fixed**: a real doubling round (guest re-adds, third sign-in → 3 items, 1 line, 1 combined) with a second number |
+| SA-7 | Info | No CI evidence until pushed | Pushed; see PR #8 checks |
+| SA-8 | Low | `GUEST_BASKET_MAX_IDLE_DAYS` below 1 accepted | **Fixed**: production refuses it; tests |
+| SA-9 | Info | v0.3.3 announcement wording ("or 0 when sold out") | **Fixed** in CONTRACTS.md |
+| SA-10 | Info | Legacy session notice shows slug as name | Accepted (one-time, notices pending at deploy) |
+| SA-11 | Info | Test comment not proven | **Fixed** (session expiry asserted) |
+| SA-12 | Info | Real-stack CI no longer runs the "no provider" 503 path or sign-up off | Accepted: covered by unit tests (`test_without_an_sms_provider_every_number_gets_503`, `test_with_account_creation_off_…`) |
+
+Local evidence after fixes: `uv run pytest -q` 918 passed; the full real-stack smoke under production settings behind `next start` passed (63 checks, including three sign-ins, merge, sign-out and the doubling round); the SMS file was 0600 in a 0700 folder and the Django log held no code or full number.

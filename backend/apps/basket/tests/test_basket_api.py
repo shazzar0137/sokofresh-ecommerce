@@ -917,7 +917,9 @@ def test_guest_write_gives_the_session_30_days(settings):
 
     client = Client()
     response = add(client, product())
-    assert response.cookies[settings.SESSION_COOKIE_NAME]["max-age"] == 30 * 86_400
+    assert (
+        30 * 86_400 - 60 < response.cookies[settings.SESSION_COOKIE_NAME]["max-age"] <= 30 * 86_400
+    )
     expiry = _session_row(client).expire_date
     assert abs(expiry - (timezone.now() + timedelta(days=30))) < timedelta(minutes=1)
 
@@ -960,7 +962,23 @@ def test_idle_guest_basket_is_gone_after_30_days(monkeypatch):
     monkeypatch.setattr(timezone, "now", lambda: start + timedelta(days=31))
     call_command("purge_guest_baskets")
     assert not Basket.objects.exists()
-    assert client.get(BASKET).json()["lines"] == []  # the session has expired too
+    assert client.get(BASKET).json()["lines"] == []
+    assert _session_row_expired(client, start + timedelta(days=31))
+
+
+def _session_row_expired(client, moment):
+    from django.contrib.sessions.models import Session
+
+    return not Session.objects.filter(
+        session_key=client.cookies[settings_module().SESSION_COOKIE_NAME].value,
+        expire_date__gt=moment,
+    ).exists()
+
+
+def settings_module():
+    from django.conf import settings
+
+    return settings
 
 
 def test_sign_in_returns_the_session_to_the_signed_in_lifetime(settings):
@@ -1018,3 +1036,12 @@ def test_kit_names_a_number_only_when_every_part_is_low():
     meal_kit = kit(parts=((1, 3), (1, 20)), low=5)  # one part plentiful
     response = add(client, meal_kit, 4)
     assert error(response) == "insufficient_stock" and "max_quantity" not in response.json()
+
+
+def test_a_failed_write_does_not_extend_the_guest_session():
+    """Re-review SA-1: only successful writes restart the 30 days."""
+    client = Client()
+    add(client, product())
+    before = _session_row(client).expire_date
+    assert add(client, product(stock=0)).status_code == 409
+    assert _session_row(client).expire_date == before

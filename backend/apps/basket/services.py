@@ -110,7 +110,10 @@ def _lock_or_create(request) -> Basket:
     if token:
         basket = Basket.objects.select_for_update().filter(guest_token=token).first()
         if basket is not None:
-            request.session[GUEST_TOKEN_SESSION_KEY] = str(basket.guest_token)
+            if request.session.get(GUEST_TOKEN_SESSION_KEY) != str(basket.guest_token):
+                # Only when it differs: an unchanged session is not saved again
+                # (re-review SA-1).
+                request.session[GUEST_TOKEN_SESSION_KEY] = str(basket.guest_token)
             return basket
     basket = Basket.objects.create(guest_token=uuid.uuid4())
     request.session[GUEST_TOKEN_SESSION_KEY] = str(basket.guest_token)
@@ -190,8 +193,10 @@ def _store_low_stock_threshold() -> int:
 def _may_show_exact(item: Product | MealKit, store_threshold: int) -> bool:
     """D-079 (Stage A BE-3): the basket names an exact quantity only where the
     catalogue would (D-056): every product involved is sold out or at/below its
-    low-stock number. Otherwise answers carry no number, so the basket cannot be
-    used to read exact stock levels."""
+    low-stock number. Otherwise warnings and errors carry no number. Residual
+    (accepted, KI-031): ``counted_quantity``/line totals count only what can be
+    bought, a merge caps at stock, and yes/no answers can be probed, so stock
+    below 99 can still be inferred with effort."""
     for product, _per_item in _parts(item):
         view = stock_view(getattr(product, "stock_level", None), store_threshold)
         if view.in_stock and not view.is_low:
