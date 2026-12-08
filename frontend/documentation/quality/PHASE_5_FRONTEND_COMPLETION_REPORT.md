@@ -18,7 +18,7 @@ _Branch `feature/phase-5-frontend` (includes `feature/phase-5-backend`). Written
 | F-8 Checkout | "Checkout opens soon…" (no checkout in Phase 5) |
 | F-9 / PERF-1 | Catalogue served from the last good cache entry while refreshing (D-073) |
 | F-10 Low items | A11Y-3, A11Y-4/API-9, INT-3, INT-5, INT-7 done; API-4 partly; INT-8/FSEC-3 not reproduced (title only) |
-| F-11 Account deletion | **Not built**: waits for the owner's approval of P5-DEL |
+| F-11 Account deletion | **Not built**: the owner moved P5-DEL to Phase 7, with orders (D-082) |
 
 Decisions recorded: D-070 (Turnstile CSP on `/sign-in` only), D-071 (confirmed-only writes), D-072 (budget measure and chunk split), D-073 (cache handler), D-074 (review outcome).
 
@@ -41,7 +41,7 @@ Decisions recorded: D-070 (Turnstile CSP on `/sign-in` only), D-071 (confirmed-o
 | Playwright, full suite against the production build and stub backend (final code) | **183 passed, 31 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
 | Basket browser spec, repeated 3× | 114/114 (commit `047a36c`) |
 | Real Django, **production settings** with the CI-only simulated SMS (local, as in Real-stack CI) | **10 passed**: catalogue, guest basket, sign-in journey (merge, sign-out, no doubling, combine), sign-in hold with a second tab |
-| GitHub | Frontend CI and Secret scan: see the PR's checks for the final commit |
+| GitHub (commit `4e676ab`) | All checks green. **Real-stack CI: real-backend 10 passed, 0 skipped**, including the sign-in journey (FE-1) and the sign-in hold (FE-2) against production-settings Django |
 
 No real SMS was sent; the mocks use a fixed simulated code, and no phone numbers, codes or session values appear in logs or reports.
 
@@ -60,7 +60,7 @@ Six independent reviews and two re-reviews (security, architecture, performance 
 
 ## 5. Branch, commits, PR
 
-Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed). PR: opened against `feature/phase-5-backend` (link in the handover). **Not merged.**
+Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed). **PR #9**, base `feature/phase-5-backend`; Stage A commits `7b22b4c` (merge of the backend branch), `2119001`, `4e676ab`. **Not merged.**
 
 ## 6. Environment variable for deployment
 
@@ -70,7 +70,7 @@ Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed
 
 - **Owner (decided 2026-12-07):** P5-DEL in Phase 7 (D-082), privacy notice built (D-080; policy page + ODPC before go-live), product detail page in Phase 6 (D-084). Still open: the JS budget before Phase 6 (O-13).
 - **Backend:** FB-6 and FB-8 done (BE-1, BE-4); FB-7 is BE-5, before deployment.
-- **Frontend Low:** PERF-4, QA-13 remainder, SEC-4, KI-028 write hold, KI-033 (second tab's header count).
+- **Frontend Low:** PERF-4, QA-13 remainder, SEC-4, KI-033 (second tab's header count). KI-028 (b, c) done in Stage A (FE-2).
 - **Budget:** 169.7 of 170 KB; Phase 6 needs more splitting or the owner's decision on a new budget (KI-018).
 - Carried: KI-007, KI-013, KI-014, KI-015, KI-016, KI-023, KI-027 (deployment).
 
