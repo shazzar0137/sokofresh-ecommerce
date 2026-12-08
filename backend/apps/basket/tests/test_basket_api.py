@@ -28,17 +28,22 @@ BASKET = "/api/v1/basket"
 LINES = f"{BASKET}/lines"
 
 
-def product(stock=10, **kwargs):
+def product(stock=10, low=None, **kwargs):
+    """A product with ``stock`` units; ``low``: its low-stock number (D-079)."""
     item = ProductFactory(**kwargs)
-    StockLevel.objects.update_or_create(product=item, defaults={"quantity_available": stock})
+    StockLevel.objects.update_or_create(
+        product=item, defaults={"quantity_available": stock, "low_stock_threshold": low}
+    )
     return item
 
 
-def kit(price=300, parts=((2, 10), (1, 10))):
+def kit(price=300, parts=((2, 10), (1, 10)), low=None):
     """A kit made of (units per kit, stock) parts."""
     meal_kit = MealKitFactory(price_kes=price)
     for per_kit, stock in parts:
-        MealKitItemFactory(meal_kit=meal_kit, product=product(stock=stock), quantity=per_kit)
+        MealKitItemFactory(
+            meal_kit=meal_kit, product=product(stock=stock, low=low), quantity=per_kit
+        )
     return meal_kit
 
 
@@ -202,7 +207,7 @@ def test_database_refuses_a_51st_line_even_without_the_api():
 
 def test_cannot_add_more_than_stock():
     client = Client()
-    item = product(stock=3)
+    item = product(stock=3, low=5)
     response = add(client, item, 4)
     assert response.status_code == 409
     assert error(response) == "insufficient_stock"
@@ -218,7 +223,7 @@ def test_sold_out_item_says_zero():
 def test_kit_and_product_share_the_same_stock():
     """A kit's parts count against the product's own stock (aggregate demand)."""
     client = Client()
-    meal_kit = kit(parts=((2, 5),))  # 2 units per kit, 5 in stock
+    meal_kit = kit(parts=((2, 5),), low=5)  # 2 units per kit, 5 in stock (low)
     part = meal_kit.items.first().product
     add(client, meal_kit, 2)  # uses 4
     response = add(client, part, 2)
@@ -741,7 +746,7 @@ def test_limited_stock_warning_uses_the_same_allocation_as_the_totals():
     """RR-4 / L-2: the line whose stock earlier lines use shows limited_stock 0
     (not "out of stock"), stays available, and still shows a price change."""
     client = Client()
-    meal_kit = kit(price=300, parts=((2, 6),))
+    meal_kit = kit(price=300, parts=((2, 6),), low=6)
     part = meal_kit.items.first().product
     add(client, part, 5)
     BasketLine.objects.create(
@@ -854,7 +859,14 @@ def test_merge_names_the_items_that_did_not_fit():
     add(client, left_out)
     client.force_login(user)
     (notice,) = [w for w in client.get(BASKET).json()["warnings"] if w["code"] == "basket_merged"]
-    assert notice["items_not_merged"] == [left_out.slug]
+    assert notice["items_not_merged"] == [
+        {
+            "kind": "product",
+            "slug": left_out.slug,
+            "name_en": left_out.name_en,
+            "name_sw": left_out.name_sw or None,
+        }
+    ]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -887,3 +899,122 @@ def test_database_trigger_holds_under_parallel_inserts():
     for thread in threads:
         thread.join()
     assert BasketLine.objects.filter(basket=basket).count() <= MAX_LINES
+
+
+# --- Stage A BE-2 (D-078): 30 days since the last basket change ---------------------------
+
+
+def _session_row(client):
+    from django.contrib.sessions.models import Session
+
+    return Session.objects.get(session_key=client.session.session_key)
+
+
+def test_guest_write_gives_the_session_30_days(settings):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    client = Client()
+    response = add(client, product())
+    assert response.cookies[settings.SESSION_COOKIE_NAME]["max-age"] == 30 * 86_400
+    expiry = _session_row(client).expire_date
+    assert abs(expiry - (timezone.now() + timedelta(days=30))) < timedelta(minutes=1)
+
+
+def test_an_active_guest_basket_outlives_14_and_30_days_from_creation(monkeypatch):
+    """Each change restarts the 30 days; a basket in use is never lost."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    start = timezone.now()
+    client = Client()
+    add(client, product())
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(days=20))
+    add(client, product())  # a change on day 20
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(days=45))
+    body = client.get(BASKET).json()  # day 45: 25 days after the last change
+    assert len(body["lines"]) == 2
+    expiry = _session_row(client).expire_date
+    assert abs(expiry - (start + timedelta(days=50))) < timedelta(minutes=1)
+
+
+def test_reads_do_not_extend_a_guest_session():
+    client = Client()
+    add(client, product())
+    before = _session_row(client).expire_date
+    client.get(BASKET)
+    assert _session_row(client).expire_date == before
+
+
+def test_idle_guest_basket_is_gone_after_30_days(monkeypatch):
+    from datetime import timedelta
+
+    from django.core.management import call_command
+    from django.utils import timezone
+
+    start = timezone.now()
+    client = Client()
+    add(client, product())
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(days=31))
+    call_command("purge_guest_baskets")
+    assert not Basket.objects.exists()
+    assert client.get(BASKET).json()["lines"] == []  # the session has expired too
+
+
+def test_sign_in_returns_the_session_to_the_signed_in_lifetime(settings):
+    client = Client()
+    add(client, product())
+    client.force_login(UserFactory())
+    assert "_session_expiry" not in client.session
+    assert client.session.get_expiry_age() == settings.SESSION_COOKIE_AGE
+
+
+# --- Stage A BE-3 (D-079): exact numbers only at or below the low-stock number -------------
+
+
+@pytest.mark.parametrize(("stock", "exact"), [(4, True), (5, True), (6, False)])
+def test_insufficient_stock_names_a_number_only_when_stock_is_low(stock, exact):
+    client = Client()
+    item = product(stock=stock, low=5)
+    response = add(client, item, stock + 1)
+    assert response.status_code == 409 and error(response) == "insufficient_stock"
+    body = response.json()
+    if exact:
+        assert body["max_quantity"] == stock
+    else:
+        assert "max_quantity" not in body
+        assert str(stock) not in body["detail"]
+
+
+def test_store_default_low_stock_number_applies_when_the_product_has_none():
+    from apps.store.models import StoreSettings
+
+    settings_row = StoreSettings.current()
+    settings_row.low_stock_threshold = 5
+    settings_row.save()
+    response = add(Client(), product(stock=5), 6)
+    assert response.json()["max_quantity"] == 5
+
+
+def test_sold_out_is_still_said_with_zero():
+    response = add(Client(), product(stock=0, low=5))
+    assert response.json()["max_quantity"] == 0
+
+
+@pytest.mark.parametrize(("stock", "shown"), [(5, 5), (6, None)])
+def test_limited_stock_warning_names_a_number_only_when_stock_is_low(stock, shown):
+    client = Client()
+    item = product(stock=10, low=5)
+    add(client, item, 10)
+    StockLevel.objects.filter(product=item).update(quantity_available=stock)
+    (warning,) = client.get(BASKET).json()["lines"][0]["warnings"]
+    assert warning == {**warning, "code": "limited_stock", "available_quantity": shown}
+
+
+def test_kit_names_a_number_only_when_every_part_is_low():
+    client = Client()
+    meal_kit = kit(parts=((1, 3), (1, 20)), low=5)  # one part plentiful
+    response = add(client, meal_kit, 4)
+    assert error(response) == "insufficient_stock" and "max_quantity" not in response.json()

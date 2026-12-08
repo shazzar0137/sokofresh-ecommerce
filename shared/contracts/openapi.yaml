@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SokoFresh API
-  version: 0.3.2
+  version: 0.3.3
   description: REST API for the SokoFresh storefront and rider screens. Generated
     from the Django code by drf-spectacular; do not edit the generated file by hand.
     Sign-in endpoints are provided by django-allauth headless under /_allauth/; they
@@ -1132,10 +1132,10 @@ components:
         items_not_merged:
           type: array
           items:
-            type: string
+            $ref: '#/components/schemas/NotMergedItem'
           nullable: true
-          description: '`basket_merged`: slugs of the guest items that did not fit
-            (50 lines).'
+          description: '`basket_merged`: the guest items that did not fit (50 lines),
+            with names.'
       required:
       - code
       - items_not_merged
@@ -1311,7 +1311,9 @@ components:
         available_quantity:
           type: integer
           nullable: true
-          description: '`limited_stock` only: how many can be bought now.'
+          description: '`limited_stock` only: how many can be bought now, given only
+            when every product involved is at or below its low-stock number (D-079);
+            otherwise null.'
         previous_price_kes:
           type: integer
           minimum: 1
@@ -1461,6 +1463,24 @@ components:
       - price_kes
       - slug
       - unit_label
+    NotMergedItem:
+      type: object
+      description: One guest item left out at sign-in (contract v0.3.3, Stage A BE-4).
+      properties:
+        kind:
+          $ref: '#/components/schemas/BasketLineKindEnum'
+        slug:
+          type: string
+        name_en:
+          type: string
+        name_sw:
+          type: string
+          nullable: true
+      required:
+      - kind
+      - name_en
+      - name_sw
+      - slug
     NullEnum:
       enum:
       - null
@@ -1960,8 +1980,10 @@ components:
         max_quantity:
           type: integer
           minimum: 0
-          description: 'Only on `insufficient_stock` and `quantity_limit` (basket):
-            the most this line can hold now. Absent on other errors.'
+          description: 'Only on `quantity_limit` (always) and `insufficient_stock`
+            (basket): the most this line can hold now. On `insufficient_stock` it
+            is given only when every product involved is sold out or at/below its
+            low-stock number (D-079); otherwise absent. Absent on other errors.'
           example: 3
       required:
       - type

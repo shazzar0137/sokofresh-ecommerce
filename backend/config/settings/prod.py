@@ -158,17 +158,44 @@ try:
     _sms_backend = import_string(SMS_BACKEND)
 except ImportError as exc:
     raise ImproperlyConfigured(f"SMS_BACKEND cannot be imported: {SMS_BACKEND!r}") from exc
-if getattr(_sms_backend, "dev_only", True):
+_TEST_KEY_PREFIXES = ("1x0", "2x0", "3x0")
+_ci_simulated_sms = getattr(_sms_backend, "ci_only", False)
+if _ci_simulated_sms:
+    # Stage A BE-1: the CI file backend runs under production settings only on
+    # a CI runner, with an explicit flag, Cloudflare's test keys and no Africa's
+    # Talking credentials, so it can never stand in for real SMS on a server.
+    if not env.bool("DJANGO_ALLOW_CI_SIMULATED_SMS", default=False):
+        raise ImproperlyConfigured(
+            "CiFileSmsBackend needs DJANGO_ALLOW_CI_SIMULATED_SMS=true (CI only)."
+        )
+    if env("CI", default="").lower() != "true":
+        raise ImproperlyConfigured("CiFileSmsBackend runs only on a CI runner (CI=true).")
+    if not TURNSTILE_SECRET_KEY.startswith(_TEST_KEY_PREFIXES) or not (
+        TURNSTILE_SITE_KEY.startswith(_TEST_KEY_PREFIXES)
+    ):
+        raise ImproperlyConfigured(
+            "CiFileSmsBackend cannot be used with real Turnstile keys (CI only)."
+        )
+    if AFRICASTALKING_API_KEY or AFRICASTALKING_USERNAME:
+        raise ImproperlyConfigured(
+            "CiFileSmsBackend cannot be used with Africa's Talking credentials (CI only)."
+        )
+elif getattr(_sms_backend, "dev_only", True):
     raise ImproperlyConfigured("Development SMS backends cannot be used in production.")
+elif env.bool("DJANGO_ALLOW_CI_SIMULATED_SMS", default=False):
+    # The CI flag on its own, next to a real provider or real keys, is a
+    # misconfiguration: refuse it rather than ignore it (BE-1).
+    raise ImproperlyConfigured(
+        "DJANGO_ALLOW_CI_SIMULATED_SMS is for CI only (with CiFileSmsBackend)."
+    )
 
 # Phase 5 (B-8 to B-10): no paid SMS without Turnstile and a daily budget.
 # DJANGO_ALLOW_TURNSTILE_TEST_KEYS exists only for the real-stack CI job (which
 # has no Cloudflare account); never set it on a real host.
-_TEST_KEY_PREFIXES = ("1x0", "2x0", "3x0")
 if env.bool("DJANGO_ALLOW_TURNSTILE_TEST_KEYS", default=False):
     # Never with a backend that can send real, paid SMS (SEC-P5-7, RR-5): only
     # a backend that never sends is allowed with this CI flag.
-    if not getattr(_sms_backend, "never_sends", False):
+    if not (getattr(_sms_backend, "never_sends", False) or _ci_simulated_sms):
         raise ImproperlyConfigured(
             "DJANGO_ALLOW_TURNSTILE_TEST_KEYS is for CI only; it cannot be used with "
             "Africa's Talking."

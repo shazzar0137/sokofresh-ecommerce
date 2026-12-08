@@ -66,19 +66,19 @@ check "GET auth/session (signed out)" 401 "$code"
 
 # 3. Sign-in code request with the token from the trusted storefront: passes CSRF
 #    and Turnstile (CI uses Cloudflare's always-pass test keys, answered without a
-#    network call). Production settings have no SMS provider switched on, so the
-#    honest answer is 503 "sms_unavailable" (Phase 5: every valid number gets a
-#    code, so this reveals nothing about accounts). A 403 here would mean CSRF
-#    failed; a 400 "turnstile_failed" that the header did not arrive.
+#    network call). Real-stack CI uses the CI-only simulated SMS backend (Stage A
+#    BE-1), so the answer is allauth's 401 "code pending". A 403 here would mean
+#    CSRF failed; a 400 "turnstile_failed" that the header did not arrive; a 503
+#    "sms_unavailable" that no SMS backend is set.
 TURNSTILE=(-H "X-Turnstile-Token: XXXX.DUMMY.TOKEN.XXXX")
-# A number no seeded account uses (a staff number would get no SMS and a 401).
+# A number no seeded account uses (a staff number would get no SMS).
 body='{"phone":"+254799000777"}'
 code=$(status -b "$JAR" -c "$JAR" "${EDGE[@]}" "${BROWSER[@]}" "${TURNSTILE[@]}" \
   -H "X-CSRFToken: $token" -H "Content-Type: application/json" --data "$body" \
   "$ALLAUTH/auth/code/request")
-check "POST auth/code/request from the storefront reaches the SMS step" 503 "$code"
-check "no SMS provider in CI: sms_unavailable" yes \
-  "$(grep -q '"sms_unavailable"' "$WORK/body" && echo yes || echo no)"
+check "POST auth/code/request from the storefront: code pending" 401 "$code"
+check "pending flow is login_by_code" yes \
+  "$(grep -q '"login_by_code"' "$WORK/body" && echo yes || echo no)"
 
 # 3b. Without a Turnstile token the request is refused before any SMS (B-8).
 code=$(status -b "$JAR" "${EDGE[@]}" "${BROWSER[@]}" -H "X-CSRFToken: $token" \
@@ -148,6 +148,48 @@ check "session cookie is HttpOnly, Secure, first-party" yes \
 code=$(status -b "$JAR" "${EDGE[@]}" "$STOREFRONT_URL/api/v1/basket")
 check "GET basket shows the line" yes \
   "$(python3 -c 'import json,sys; print("yes" if json.load(open(sys.argv[1]))["item_count"] == 2 else "no")' "$WORK/body")"
+
+# 7c. Sign in under production settings and check the guest basket is merged
+#     (Stage A BE-1, KI-032). The code is read from the CI-only simulated SMS
+#     file (SMS_CI_OUTBOX_FILE); it is never printed. Then sign out (the account
+#     keeps its basket; the browser gets an empty guest basket) and sign in again
+#     (nothing is counted twice).
+OUTBOX="${SMS_CI_OUTBOX_FILE:?set SMS_CI_OUTBOX_FILE (CI-only simulated SMS)}"
+sign_in() {  # sign_in <label>: request a code for $body, read it, confirm it
+  local before code_value
+  before=$(wc -l <"$OUTBOX" 2>/dev/null || echo 0)
+  code=$(status -b "$JAR" -c "$JAR" "${EDGE[@]}" "${BROWSER[@]}" "${TURNSTILE[@]}" \
+    -H "X-CSRFToken: $token" -H "Content-Type: application/json" --data "$body" \
+    "$ALLAUTH/auth/code/request")
+  check "$1: code requested" 401 "$code"
+  code_value=$(tail -n +"$((before + 1))" "$OUTBOX" | grep -o 'code is [0-9]\{6\}' | tail -1 | grep -o '[0-9]\{6\}' || true)
+  check "$1: one simulated SMS with a 6-digit code" yes "$([[ -n $code_value ]] && echo yes || echo no)"
+  code=$(status -b "$JAR" -c "$JAR" "${EDGE[@]}" "${BROWSER[@]}" -H "X-CSRFToken: $token" \
+    -H "Content-Type: application/json" --data "{\"code\":\"$code_value\"}" \
+    "$ALLAUTH/auth/code/confirm")
+  check "$1: code confirmed" 200 "$code"
+  check "$1: signed in" yes \
+    "$(python3 -c 'import json,sys; print("yes" if json.load(open(sys.argv[1]))["meta"]["is_authenticated"] else "no")' "$WORK/body")"
+  # Django rotates the CSRF token at sign-in: use the new one from the jar.
+  token=$(awk '$6 == "csrftoken" {print $7}' "$JAR")
+}
+basket_field() {  # basket_field <python expression on b>: GET basket and evaluate
+  status -b "$JAR" "${EDGE[@]}" "$STOREFRONT_URL/api/v1/basket" >/dev/null
+  python3 -c "import json,sys; b=json.load(open(sys.argv[1])); print($1)" "$WORK/body"
+}
+sign_in "first sign-in"
+code=$(status -b "$JAR" "${EDGE[@]}" "$ALLAUTH/auth/session")
+check "GET auth/session (signed in)" 200 "$code"
+check "guest basket merged into the account (2 items, basket_merged notice)" "2 yes" \
+  "$(basket_field '"%d %s" % (b["item_count"], "yes" if any(w["code"] == "basket_merged" for w in b["warnings"]) else "no")')"
+check "merge notice is shown once" no \
+  "$(basket_field '"yes" if any(w["code"] == "basket_merged" for w in b["warnings"]) else "no"')"
+code=$(status -b "$JAR" -c "$JAR" "${EDGE[@]}" "${BROWSER[@]}" -H "X-CSRFToken: $token" \
+  -X DELETE "$ALLAUTH/auth/session")
+check "DELETE auth/session (sign out)" 401 "$code"
+check "after sign-out the browser has an empty guest basket" 0 "$(basket_field 'b["item_count"]')"
+sign_in "second sign-in"
+check "account basket kept, nothing counted twice" 2 "$(basket_field 'b["item_count"]')"
 
 # 8. What a customer actually sees (Phase 4 integration review QA-1 / ARC-1):
 #    server-rendered pages call Django directly (D-061). A 200 alone proved

@@ -56,6 +56,18 @@ jobs:
       DJANGO_ALLOW_TURNSTILE_TEST_KEYS: "true"
       TURNSTILE_SITE_KEY: 1x00000000000000000000AA
       TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+      # Stage A BE-1: CI-only simulated SMS under production settings. Codes go to
+      # a file in this runner's temp folder (never printed, never uploaded), so
+      # the smoke script and the real-backend browser tests can sign in. Production
+      # refuses this backend unless DJANGO_ALLOW_CI_SIMULATED_SMS is set on a CI
+      # runner (CI=true, set by GitHub) with Cloudflare's test keys and no Africa's
+      # Talking credentials (config/settings/prod.py).
+      SMS_BACKEND: apps.notifications.sms.CiFileSmsBackend
+      DJANGO_ALLOW_CI_SIMULATED_SMS: "true"
+      SMS_CI_OUTBOX_FILE: /tmp/sokofresh-ci-sms/outbox.txt
+      E2E_SMS_LOG: /tmp/sokofresh-ci-sms/outbox.txt
+      # S-1 (D-077): on in CI so a new number can sign in; production default stays off.
+      DJANGO_ACCOUNT_SIGNUP_OPEN: "true"
       # Image links must be absolute https in production (KI-023); nothing is fetched from it here.
       DJANGO_MEDIA_URL: https://media.sokofresh.example/
     steps:

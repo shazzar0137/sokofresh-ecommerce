@@ -260,12 +260,14 @@ SPECTACULAR_SETTINGS = {
         "they are not in this file. Their paths, payloads and errors are documented "
         "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.3.2",
+    "VERSION": "0.3.3",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {
         "HealthStatusEnum": ["ok"],
+        # Basket line kind, also used by basket_merged.items_not_merged (v0.3.3).
+        "BasketLineKindEnum": ["product", "meal_kit"],
         "SourceKindEnum": "apps.catalogue.models.Source.Kind",
         "DeliveryModeEnum": "apps.delivery.models.DeliveryZone.Mode",
         "DeliveryCountyEnum": "apps.delivery.models.DeliveryZone.County",
@@ -296,6 +298,8 @@ AFRICASTALKING_TIMEOUT_SECONDS = env.float("AFRICASTALKING_TIMEOUT_SECONDS", def
 # Most SMS sent per calendar day (Africa/Nairobi), all messages together
 # (KI-012, B-9). Owner to confirm the production value.
 SMS_DAILY_BUDGET = env.int("SMS_DAILY_BUDGET", default=500)
+# Real-stack CI only: file for apps.notifications.sms.CiFileSmsBackend (BE-1).
+SMS_CI_OUTBOX_FILE = env("SMS_CI_OUTBOX_FILE", default="")
 
 # --- Sign-in code requests (B-8 to B-10) ------------------------------------------
 
@@ -320,8 +324,11 @@ LOGIN_CODE_RATE_LIMITS = {
 # Customer accounts created by a code request but never confirmed are deleted
 # after this many hours (purge_unverified_accounts).
 UNVERIFIED_ACCOUNT_MAX_AGE_HOURS = 24
-# Guest baskets not changed for this many days are deleted (purge_guest_baskets).
-GUEST_BASKET_MAX_IDLE_DAYS = 30
+# D-078: a guest basket lives this many days since its LAST change. The one
+# setting drives both the guest session's lifetime (refreshed on every basket
+# write, apps/basket/views.py) and purge_guest_baskets. Signed-in sessions keep
+# SESSION_COOKIE_AGE.
+GUEST_BASKET_MAX_IDLE_DAYS = env.int("DJANGO_GUEST_BASKET_MAX_IDLE_DAYS", default=30)
 
 # --- Outbound HTTP (SSRF protection: only these hosts may be called) -----------
 

@@ -367,8 +367,8 @@ export interface components {
             lines_combined: number | null;
             quantity_capped: number | null;
             lines_not_merged: number | null;
-            /** @description `basket_merged`: slugs of the guest items that did not fit (50 lines). */
-            items_not_merged: string[] | null;
+            /** @description `basket_merged`: the guest items that did not fit (50 lines), with names. */
+            items_not_merged: components["schemas"]["NotMergedItem"][] | null;
         };
         /**
          * @description * `basket_merged` - basket_merged
@@ -442,7 +442,7 @@ export interface components {
              *     * `out_of_stock` - out_of_stock
              */
             reason: (components["schemas"]["ReasonEnum"] | components["schemas"]["NullEnum"]) | null;
-            /** @description `limited_stock` only: how many can be bought now. */
+            /** @description `limited_stock` only: how many can be bought now, given only when every product involved is at or below its low-stock number (D-079); otherwise null. */
             available_quantity: number | null;
             /** @description `price_changed` only: the price last seen. */
             previous_price_kes: number | null;
@@ -489,6 +489,13 @@ export interface components {
             readonly name_sw: string | null;
             readonly unit_label: string;
             readonly price_kes: number;
+        };
+        /** @description One guest item left out at sign-in (contract v0.3.3, Stage A BE-4). */
+        NotMergedItem: {
+            kind: components["schemas"]["BasketLineKindEnum"];
+            slug: string;
+            name_en: string;
+            name_sw: string | null;
         };
         /** @enum {unknown} */
         NullEnum: null;
@@ -668,7 +675,7 @@ export interface components {
             code: "validation_error" | "malformed_request" | "not_authenticated" | "authentication_failed" | "permission_denied" | "not_found" | "method_not_allowed" | "not_acceptable" | "unsupported_media_type" | "rate_limited" | "csrf_failed" | "bad_request" | "service_unavailable" | "item_unavailable" | "insufficient_stock" | "quantity_limit" | "basket_full" | "error" | "server_error";
             errors: components["schemas"]["FieldError"][];
             /**
-             * @description Only on `insufficient_stock` and `quantity_limit` (basket): the most this line can hold now. Absent on other errors.
+             * @description Only on `quantity_limit` (always) and `insufficient_stock` (basket): the most this line can hold now. On `insufficient_stock` it is given only when every product involved is sold out or at/below its low-stock number (D-079); otherwise absent. Absent on other errors.
              * @example 3
              */
             max_quantity?: number;

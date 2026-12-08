@@ -6,6 +6,7 @@ CSRF header (also for guests), every response is private and never cached, and
 every response is the whole basket, so the frontend replaces its copy in one go.
 """
 
+from django.conf import settings
 from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema
 from rest_framework.authentication import CSRFCheck
 from rest_framework.exceptions import PermissionDenied
@@ -130,6 +131,18 @@ class BasketAPIView(APIView):
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)
         response["Cache-Control"] = "private, no-store"
+        session = getattr(request, "session", None)
+        if (
+            request.method in _UNSAFE
+            and response.status_code < 400
+            and session is not None
+            and services.GUEST_TOKEN_SESSION_KEY in session
+            and not request.user.is_authenticated
+        ):
+            # D-078 / Stage A BE-2: a guest basket lives 30 days since its last
+            # change. Every successful write restarts the session's lifetime
+            # (cookie and stored session), matching purge_guest_baskets.
+            session.set_expiry(settings.GUEST_BASKET_MAX_IDLE_DAYS * 86_400)
         return response
 
     def handle_exception(self, exc):

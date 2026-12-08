@@ -16,6 +16,11 @@ logger = logging.getLogger("apps.basket")
 def merge_on_login(sender, request, user, **kwargs) -> None:
     if request is None or not hasattr(request, "session"):
         return
+    if sender is not None:
+        # A real sign-in (not the retry in BasketAPIView): the session goes back
+        # to the normal signed-in lifetime (SESSION_COOKIE_AGE); the 30-day
+        # guest lifetime (D-078) applies to guests only.
+        request.session.set_expiry(None)
     try:
         notice = merge_guest_basket(request, user)
     except Exception:  # noqa: BLE001 - a basket problem must never block sign-in
