@@ -404,3 +404,80 @@ def test_production_refuses_a_renamed_sandbox_provider():
         },
     )
     assert "Production cannot use the Africa's Talking sandbox" in result.stderr
+
+
+# --- Stage A BE-1: CI-only simulated SMS under production settings ----------------------
+
+CI_SMS = {
+    "SMS_BACKEND": "apps.notifications.sms.CiFileSmsBackend",
+    "SMS_CI_OUTBOX_FILE": "/tmp/sokofresh-ci-sms/outbox.txt",  # noqa: S108 - CI temp file
+    "DJANGO_ALLOW_CI_SIMULATED_SMS": "true",
+    "DJANGO_ALLOW_TURNSTILE_TEST_KEYS": "true",
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA",
+    "TURNSTILE_SECRET_KEY": "1x0000000000000000000000000000000AA",
+    "CI": "true",
+}
+
+
+def test_ci_simulated_sms_starts_on_a_ci_runner_with_test_keys():
+    result = run_manage("check", env_overrides={**PROD_ENV, **CI_SMS})
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"DJANGO_ALLOW_CI_SIMULATED_SMS": "false"}, "needs DJANGO_ALLOW_CI_SIMULATED_SMS"),
+        ({"CI": "false"}, "runs only on a CI runner"),
+        ({"CI": ""}, "runs only on a CI runner"),
+        (
+            {
+                "TURNSTILE_SITE_KEY": "0x4AAAAAAAnot-a-real-site-key",
+                "TURNSTILE_SECRET_KEY": "0x4AAAAAAAnot-a-real-secret-key-for-tests",
+                "DJANGO_ALLOW_TURNSTILE_TEST_KEYS": "false",
+            },
+            "cannot be used with real Turnstile keys",
+        ),
+        (
+            {"AFRICASTALKING_USERNAME": "sokofresh", "AFRICASTALKING_API_KEY": "not-a-real-key"},
+            "cannot be used with Africa's Talking credentials",
+        ),
+        ({"SMS_CI_OUTBOX_FILE": ""}, "needs an absolute SMS_CI_OUTBOX_FILE"),
+        ({"SMS_CI_OUTBOX_FILE": "relative/outbox.txt"}, "needs an absolute SMS_CI_OUTBOX_FILE"),
+    ],
+)
+def test_ci_simulated_sms_is_refused_outside_its_ci_setup(change, message):
+    result = run_manage("check", env_overrides={**PROD_ENV, **CI_SMS, **change})
+    assert result.returncode != 0
+    assert message in result.stderr
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "apps.notifications.sms.AfricasTalkingSmsBackend",
+        "apps.notifications.sms.DisabledSmsBackend",
+    ],
+)
+def test_ci_simulated_sms_flag_alone_is_refused(backend):
+    """The CI flag next to another backend is a misconfiguration (BE-1)."""
+    env = {
+        **PROD_ENV,
+        "SMS_BACKEND": backend,
+        "AFRICASTALKING_USERNAME": "sokofresh",
+        "AFRICASTALKING_API_KEY": "not-a-real-key",
+        "AFRICASTALKING_SANDBOX": "false",
+        "DJANGO_ALLOW_CI_SIMULATED_SMS": "true",
+        "CI": "true",
+    }
+    result = run_manage("check", env_overrides=env)
+    assert "DJANGO_ALLOW_CI_SIMULATED_SMS is for CI only" in result.stderr
+
+
+@pytest.mark.parametrize("days", ["0", "-1"])
+def test_production_refuses_a_guest_basket_lifetime_below_one_day(days):
+    """Re-review SA-8."""
+    result = run_manage(
+        "check", env_overrides={**PROD_ENV, "DJANGO_GUEST_BASKET_MAX_IDLE_DAYS": days}
+    )
+    assert "DJANGO_GUEST_BASKET_MAX_IDLE_DAYS must be 1 or more" in result.stderr

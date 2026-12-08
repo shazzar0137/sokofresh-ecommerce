@@ -19,8 +19,11 @@ phone number.
 """
 
 import logging
+import os
+import stat
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 import httpx
 from django.conf import settings
@@ -90,6 +93,39 @@ class LocMemSmsBackend(BaseSmsBackend):
 
     def send(self, message: SmsMessage) -> None:
         outbox.append(message)
+
+
+class CiFileSmsBackend(BaseSmsBackend):
+    """**Real-stack CI only** (Stage A BE-1, FB-6): appends each message to the
+    file ``SMS_CI_OUTBOX_FILE`` so the CI job can read the sign-in code and sign
+    in under production settings. Nothing is delivered and nothing is printed:
+    the file lives in the job's temporary folder and is never uploaded.
+
+    Production refuses it (``dev_only``) unless ``DJANGO_ALLOW_CI_SIMULATED_SMS``
+    is set on a CI runner with Cloudflare's test keys and no Africa's Talking
+    credentials (config/settings/prod.py).
+    """
+
+    dev_only = True
+    ci_only = True
+
+    def send(self, message: SmsMessage) -> None:
+        path = Path(settings.SMS_CI_OUTBOX_FILE)
+        if not settings.SMS_CI_OUTBOX_FILE or not path.is_absolute():
+            raise SmsNotConfigured("SMS_CI_OUTBOX_FILE must be an absolute path.")
+        # Owner-only folder (0700) and file (0600); no symlinks followed, and a
+        # file or folder someone else made is refused (re-review SA-4).
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        folder = path.parent.lstat()
+        if folder.st_uid != os.getuid() or stat.S_IMODE(folder.st_mode) & 0o077:
+            raise SmsNotConfigured("SMS_CI_OUTBOX_FILE's folder must be private to this user.")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+            os.close(fd)
+            raise SmsNotConfigured("SMS_CI_OUTBOX_FILE must be a private (0600) file.")
+        with os.fdopen(fd, "a", encoding="utf-8") as handle:
+            handle.write(f"{mask_phone(message.to)} {message.body}\n")
 
 
 class DisabledSmsBackend(BaseSmsBackend):

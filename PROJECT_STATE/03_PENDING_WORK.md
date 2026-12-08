@@ -65,7 +65,11 @@ _Updated 2026-12-07. Phase 4 complete and merged (`main` = `583a62f`). Phase 5 b
 - [x] Owner merged PR #6 and PR #5 (2026-12-04); `main` = `583a62f`, CI green.
 - [ ] **Phase 5 (Accounts & basket):** follow `docs/PHASE_5_PLAN.md` — Backend B-1…B-12, Frontend F-1…F-10; Architect verification §9 at the end.
 - [x] **Backend Phase 5** (B-1…B-12) on `feature/phase-5-backend`: PR open, **not merged** (`backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`).
-- [ ] **Architect/owner:** decide S-0 and S-1 (D-067), guest basket lifetime 14 vs 30 days, production `SMS_DAILY_BUDGET`, KI-029/030/031.
+- [x] **Owner (2026-12-07):** S-0, S-1, guest lifetime, KI-029/030/031 decided (D-076…D-086). Still open: production `SMS_DAILY_BUDGET` (Phase 8), JS budget (before Phase 6).
+- [x] Stage A backend must-fix items BE-1, BE-2, BE-3, BE-4, BE-12 (PR #8, 2026-12-08).
+- [ ] **Backend follow-up PR (after PR #8, before Phase 6):** P5-MFA (D-081) + BE-10 (D-085 SMS reserve for verified accounts, D-086 fixed minimum response time). Required before live SMS.
+- [ ] Backend before deployment: BE-5 ("has basket" hint cookie, with KI-014), BE-6 (BSEC-4), BE-7 (Turnstile hostname/action), BE-8 (`client_ip()` /64, with KI-014).
+- [ ] **Frontend (after merging the backend branch):** FE-1…FE-4 (Stage A §4).
 - [ ] **Owner:** run the Africa's Talking sandbox check on your own computer (`backend/documentation/integrations/AFRICAS_TALKING.md`).
 - [x] **Frontend Phase 5** (F-1…F-10) on `feature/phase-5-frontend` (2026-12-06): PR open, **not merged** (`frontend/documentation/quality/PHASE_5_FRONTEND_COMPLETION_REPORT.md`). After PR #8 merges: bring the branch up to date with `main` and rerun the real-backend checks.
 - [ ] Backend: answer FB-6 (simulated SMS under production settings in CI, closes ARC-3), FB-7 (page-view throttle hit, ARC-8), FB-8 (names in `items_not_merged`).

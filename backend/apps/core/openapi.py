@@ -26,8 +26,10 @@ PROBLEM_DETAIL_SCHEMA: dict[str, Any] = {
             "type": "integer",
             "minimum": 0,
             "description": (
-                "Only on `insufficient_stock` and `quantity_limit` (basket): the most this "
-                "line can hold now. Absent on other errors."
+                "Only on `quantity_limit` (always) and `insufficient_stock` (basket): the "
+                "most this line can hold now. On `insufficient_stock` it is given only when "
+                "every product involved is sold out or at/below its low-stock number "
+                "(D-079); otherwise absent. Absent on other errors."
             ),
             "example": 3,
         },

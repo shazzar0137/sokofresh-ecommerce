@@ -72,7 +72,11 @@ class LineWarningSerializer(serializers.Serializer):
         help_text="`unavailable` only: `not_sold` (hidden by the shop) or `out_of_stock`.",
     )
     available_quantity = serializers.IntegerField(
-        allow_null=True, help_text="`limited_stock` only: how many can be bought now."
+        allow_null=True,
+        help_text=(
+            "`limited_stock` only: how many can be bought now, given only when every "
+            "product involved is at or below its low-stock number (D-079); otherwise null."
+        ),
     )
     previous_price_kes = serializers.IntegerField(
         allow_null=True, min_value=1, help_text="`price_changed` only: the price last seen."
@@ -143,6 +147,15 @@ class BasketZoneSerializer(serializers.Serializer):
     name = serializers.CharField()
 
 
+class NotMergedItemSerializer(serializers.Serializer):
+    """One guest item left out at sign-in (contract v0.3.3, Stage A BE-4)."""
+
+    kind = serializers.ChoiceField(choices=("product", "meal_kit"))
+    slug = serializers.CharField()
+    name_en = serializers.CharField()
+    name_sw = serializers.CharField(allow_null=True)
+
+
 class BasketWarningSerializer(serializers.Serializer):
     code = serializers.ChoiceField(choices=BASKET_WARNING_CODES)
     zone = serializers.CharField(
@@ -152,10 +165,10 @@ class BasketWarningSerializer(serializers.Serializer):
     lines_combined = serializers.IntegerField(allow_null=True)
     quantity_capped = serializers.IntegerField(allow_null=True)
     lines_not_merged = serializers.IntegerField(allow_null=True)
-    items_not_merged = serializers.ListField(
-        child=serializers.CharField(),
+    items_not_merged = NotMergedItemSerializer(
+        many=True,
         allow_null=True,
-        help_text="`basket_merged`: slugs of the guest items that did not fit (50 lines).",
+        help_text="`basket_merged`: the guest items that did not fit (50 lines), with names.",
     )
 
 

@@ -24,6 +24,7 @@ from django.db.models import Prefetch
 from apps.catalogue import services as catalogue
 from apps.catalogue.models import MealKit, MealKitItem, Product, ProductImage
 from apps.delivery.models import DeliveryZone
+from apps.inventory.services import stock_view
 from apps.store.models import StoreSettings
 
 from .models import MAX_LINES, MAX_QUANTITY, Basket, BasketLine
@@ -109,7 +110,10 @@ def _lock_or_create(request) -> Basket:
     if token:
         basket = Basket.objects.select_for_update().filter(guest_token=token).first()
         if basket is not None:
-            request.session[GUEST_TOKEN_SESSION_KEY] = str(basket.guest_token)
+            if request.session.get(GUEST_TOKEN_SESSION_KEY) != str(basket.guest_token):
+                # Only when it differs: an unchanged session is not saved again
+                # (re-review SA-1).
+                request.session[GUEST_TOKEN_SESSION_KEY] = str(basket.guest_token)
             return basket
     basket = Basket.objects.create(guest_token=uuid.uuid4())
     request.session[GUEST_TOKEN_SESSION_KEY] = str(basket.guest_token)
@@ -182,6 +186,24 @@ def _max_quantity(item: Product | MealKit, other_demand: dict[int, int]) -> int:
     return best
 
 
+def _store_low_stock_threshold() -> int:
+    return StoreSettings.current().low_stock_threshold
+
+
+def _may_show_exact(item: Product | MealKit, store_threshold: int) -> bool:
+    """D-079 (Stage A BE-3): the basket names an exact quantity only where the
+    catalogue would (D-056): every product involved is sold out or at/below its
+    low-stock number. Otherwise warnings and errors carry no number. Residual
+    (accepted, KI-031): ``counted_quantity``/line totals count only what can be
+    bought, a merge caps at stock, and yes/no answers can be probed, so stock
+    below 99 can still be inferred with effort."""
+    for product, _per_item in _parts(item):
+        view = stock_view(getattr(product, "stock_level", None), store_threshold)
+        if view.in_stock and not view.is_low:
+            return False
+    return True
+
+
 def _is_on_sale(item: Product | MealKit) -> bool:
     if isinstance(item, Product):
         return catalogue.is_public(item)
@@ -209,6 +231,9 @@ def _check_quantity(quantity: int) -> None:
 def _check_stock(item, quantity: int, lines, exclude: BasketLine | None) -> None:
     limit = _max_quantity(item, _demand(lines, exclude=exclude))
     if quantity > limit:
+        if not _may_show_exact(item, _store_low_stock_threshold()):
+            # No number (D-079): ``max_quantity`` is left out.
+            raise BasketError("insufficient_stock", "We don't have that many in stock right now.")
         if limit == 0:
             raise BasketError("insufficient_stock", "This item is sold out.", max_quantity=0)
         raise BasketError(
@@ -335,6 +360,7 @@ def acknowledge_prices(request) -> Basket | None:
             if line.price_seen_kes != price:
                 line.price_seen_kes = price
                 line.save(update_fields=["price_seen_kes", "updated_at"])
+        basket.save(update_fields=["updated_at"])  # a change (D-078 lifetime)
     return _reload(basket)
 
 
@@ -403,7 +429,15 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
             else:
                 notice["lines_not_merged"] += 1
                 # Named, so nothing is dropped silently (adversarial ADV-10).
-                notice["items_not_merged"].append(item.slug)
+                # With the shop's own names (Stage A BE-4, FB-8).
+                notice["items_not_merged"].append(
+                    {
+                        "kind": "product" if isinstance(item, Product) else "meal_kit",
+                        "slug": item.slug,
+                        "name_en": item.name_en,
+                        "name_sw": item.name_sw or None,
+                    }
+                )
 
         guest_is_newer = account_is_new or guest.updated_at >= account.updated_at
         newest, other = (guest, account) if guest_is_newer else (account, guest)
@@ -445,7 +479,7 @@ class BasketView:
     warnings: list[dict[str, Any]]
 
 
-def _line_view(line: BasketLine, allocated: dict[int, int]) -> LineView:
+def _line_view(line: BasketLine, allocated: dict[int, int], store_threshold: int) -> LineView:
     """One line's figures. ``allocated``: units of each product already counted
     by earlier lines (basket order); updated with this line's counted units, so
     two lines never count the same stock twice (Phase 5 review M4)."""
@@ -470,7 +504,13 @@ def _line_view(line: BasketLine, allocated: dict[int, int]) -> LineView:
     for product, per_item in _parts(item):
         allocated[product.pk] = allocated.get(product.pk, 0) + counted * per_item
     if line.quantity > available:
-        warnings.append({"code": "limited_stock", "available_quantity": available})
+        warnings.append(
+            {
+                "code": "limited_stock",
+                # Exact only where the catalogue shows it (D-079), else null.
+                "available_quantity": available if _may_show_exact(item, store_threshold) else None,
+            }
+        )
     if line.price_seen_kes != price:
         warnings.append(
             {"code": "price_changed", "previous_price_kes": line.price_seen_kes, "price_kes": price}
@@ -485,13 +525,21 @@ def build_view(basket: Basket | None, request=None) -> BasketView:
     """Everything the basket screen shows, computed from today's data."""
     lines = list(basket.lines.all()) if basket is not None else []
     allocated: dict[int, int] = {}
-    views = [_line_view(line, allocated) for line in lines]
+    store = StoreSettings.current()
+    views = [_line_view(line, allocated, store.low_stock_threshold) for line in lines]
     subtotal = sum(v.line_total_kes for v in views)
     savings = sum(v.kit_saving_kes for v in views)
     warnings: list[dict[str, Any]] = []
     if request is not None:
         notice = request.session.pop(MERGE_NOTICE_SESSION_KEY, None)
         if notice:
+            # A notice stored before contract v0.3.3 held bare slugs.
+            notice["items_not_merged"] = [
+                entry
+                if isinstance(entry, dict)
+                else {"kind": "product", "slug": entry, "name_en": entry, "name_sw": None}
+                for entry in notice.get("items_not_merged") or []
+            ]
             warnings.append({"code": "basket_merged", **notice})
     zone = basket.zone if basket is not None else None
     if zone is not None and not zone.is_active:
@@ -500,9 +548,7 @@ def build_view(basket: Basket | None, request=None) -> BasketView:
     delivery = None
     total = None
     if zone is not None:
-        threshold = zone.effective_free_delivery_threshold(
-            StoreSettings.current().free_delivery_threshold_kes
-        )
+        threshold = zone.effective_free_delivery_threshold(store.free_delivery_threshold_kes)
         free = threshold is not None and subtotal >= threshold
         fee = 0 if free else zone.fee_kes
         delivery = {
