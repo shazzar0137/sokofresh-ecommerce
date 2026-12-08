@@ -9,20 +9,28 @@ export const MAX_LINE_QUANTITY = 99;
  * stays next to the "+" button instead of only in a passing message (review A11Y-4).
  */
 const REMEMBER_MS = 60_000;
-const refusedAt = new Map<string, { max: number; at: number }>();
+const refusedAt = new Map<string, { max: number; exact: boolean; at: number }>();
 
 export function rememberLineLimit(lineId: string, max: number): void {
-  refusedAt.set(lineId, { max, at: Date.now() });
+  refusedAt.set(lineId, { max, exact: true, at: Date.now() });
 }
 
-function rememberedLimit(lineId: string): number | null {
+/**
+ * "One more" was refused at this quantity without a number (above the
+ * low-stock level, D-079): no more than this for now (Stage A re-review SAF-6).
+ */
+export function rememberLineRefusal(lineId: string, atQuantity: number): void {
+  refusedAt.set(lineId, { max: atQuantity, exact: false, at: Date.now() });
+}
+
+function rememberedLimit(lineId: string): { max: number; exact: boolean } | null {
   const entry = refusedAt.get(lineId);
   if (!entry) return null;
   if (Date.now() - entry.at > REMEMBER_MS) {
     refusedAt.delete(lineId);
     return null;
   }
-  return entry.max;
+  return entry;
 }
 
 /**
@@ -43,6 +51,9 @@ export function increaseBlockedReason(line: BasketLine): string | null {
   if (limited && limited.available_quantity === null) return "Not enough in stock for more";
   if (line.quantity >= MAX_LINE_QUANTITY) return `Up to ${MAX_LINE_QUANTITY} per item`;
   const refused = rememberedLimit(line.id);
-  if (refused !== null && line.quantity >= refused) return refused === 0 ? "None available right now" : `Only ${refused} available right now`;
+  if (refused !== null && line.quantity >= refused.max) {
+    if (!refused.exact) return "Not enough in stock for more";
+    return refused.max === 0 ? "None available right now" : `Only ${refused.max} available right now`;
+  }
   return null;
 }

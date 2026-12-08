@@ -2,6 +2,16 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 5 frontend, Stage A] - 2026-12-08 (branch `feature/phase-5-frontend`, PR #9 open, not merged)
+
+### Added
+- Privacy notice on the sign-in page (D-080), read with the Send button; `NEXT_PUBLIC_PRIVACY_POLICY_URL` for the policy link once it exists.
+- Basket changes in every open tab wait while a sign-in code is confirmed (FE-2).
+- Real-stack CI signs in through the storefront against production-settings Django (FE-1).
+
+### Changed
+- Contract v0.3.3: unmerged items shown by their real names; no exact stock number above the low-stock level ("Not all of these are available now", "Not enough in stock for more").
+
 ## [Phase 5 frontend] - 2026-12-06 (branch `feature/phase-5-frontend`, PR open, not merged)
 
 ### Added

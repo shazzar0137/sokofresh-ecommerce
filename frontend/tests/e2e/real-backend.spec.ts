@@ -13,7 +13,10 @@ import { expect, test } from "@playwright/test";
  * writes itself (route.fetch, same cookies) and hands the answer to the page.
  */
 const siteOrigin = process.env.E2E_SITE_ORIGIN;
-async function presentSiteOrigin(page: import("@playwright/test").Page, baseURL: string | undefined) {
+async function presentSiteOrigin(
+  page: import("@playwright/test").Page,
+  baseURL: string | undefined,
+) {
   if (!siteOrigin || !baseURL) return;
   const own = new URL(baseURL).origin;
   await page.route(
@@ -21,7 +24,11 @@ async function presentSiteOrigin(page: import("@playwright/test").Page, baseURL:
     async (route) => {
       const request = route.request();
       if (request.method() === "GET") return route.continue();
-      await route.fulfill({ response: await route.fetch({ headers: { ...request.headers(), origin: siteOrigin } }) });
+      await route.fulfill({
+        response: await route.fetch({
+          headers: { ...request.headers(), origin: siteOrigin },
+        }),
+      });
     },
   );
 }
@@ -34,26 +41,45 @@ test.beforeEach(async ({ page, baseURL }) => presentSiteOrigin(page, baseURL));
  * asserts behaviour, not exact product names or prices.
  */
 
-test("home page shows the real catalogue, kits, zones and the demo-data notice", async ({ page }) => {
+test("home page shows the real catalogue, kits, zones and the demo-data notice", async ({
+  page,
+}) => {
   await page.goto("/");
-  const products = page.getByRole("list", { name: "Featured products" }).getByRole("article");
+  const products = page
+    .getByRole("list", { name: "Featured products" })
+    .getByRole("article");
   await expect(products.first()).toBeVisible();
   expect(await products.count()).toBeGreaterThan(0);
-  await expect(page.getByRole("list", { name: "Meal kits" }).getByRole("article").first()).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Meal kits" }).getByRole("article").first(),
+  ).toBeVisible();
   // Seeded records are demo records (F-15).
   await expect(page.locator("[data-demo-banner]")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Store announcements" })).toContainText(/Free delivery from KES/);
+  await expect(
+    page.getByRole("list", { name: "Store announcements" }),
+  ).toContainText(/Free delivery from KES/);
   // Every price shown is a whole KES amount (and there are prices to check).
-  const prices = await page.getByRole("list", { name: "Featured products" }).locator("text=/^KES\\s\\d/").allTextContents();
+  const prices = await page
+    .getByRole("list", { name: "Featured products" })
+    .locator("text=/^KES\\s\\d/")
+    .allTextContents();
   expect(prices.length).toBe(await products.count());
-  for (const text of prices) expect(text.replace(/\u00a0/g, " ")).toMatch(/^KES \d{1,3}(,\d{3})*$/);
+  for (const text of prices)
+    expect(text.replace(/\u00a0/g, " ")).toMatch(/^KES \d{1,3}(,\d{3})*$/);
 });
 
-test("the shop shows each product at exactly the price and stock the API gives (integration review QA-3)", async ({ page, request }) => {
+test("the shop shows each product at exactly the price and stock the API gives (integration review QA-3)", async ({
+  page,
+  request,
+}) => {
   const api = await request.get("/api/v1/products?ordering=price&page_size=24");
   expect(api.ok()).toBe(true);
   const body = (await api.json()) as {
-    results: { name_en: string; price_kes: number; stock: { status: string; quantity_left: number | null } }[];
+    results: {
+      name_en: string;
+      price_kes: number;
+      stock: { status: string; quantity_left: number | null };
+    }[];
   };
   expect(body.results.length).toBeGreaterThan(0);
   await page.goto("/shop?ordering=price");
@@ -61,90 +87,168 @@ test("the shop shows each product at exactly the price and stock the API gives (
   await expect(list.getByRole("article").first()).toBeVisible();
   expect(await list.getByRole("article").count()).toBe(body.results.length);
   for (const product of body.results) {
-    const card = list.getByRole("article", { name: product.name_en, exact: true });
+    const card = list.getByRole("article", {
+      name: product.name_en,
+      exact: true,
+    });
     const text = (await card.innerText()).replace(/\u00a0/g, " ");
-    expect(text, product.name_en).toContain(`KES ${product.price_kes.toLocaleString("en-US")}`);
-    if (product.stock.status === "out_of_stock") expect(text, product.name_en).toContain("Sold out");
-    if (product.stock.status === "low" && product.stock.quantity_left) expect(text).toContain(`Only ${product.stock.quantity_left} left`);
+    expect(text, product.name_en).toContain(
+      `KES ${product.price_kes.toLocaleString("en-US")}`,
+    );
+    if (product.stock.status === "out_of_stock")
+      expect(text, product.name_en).toContain("Sold out");
+    if (product.stock.status === "low" && product.stock.quantity_left)
+      expect(text).toContain(`Only ${product.stock.quantity_left} left`);
   }
 });
 
-test("typo-tolerant Swahili/English search through the real API (F-17)", async ({ page }) => {
+test("typo-tolerant Swahili/English search through the real API (F-17)", async ({
+  page,
+}) => {
   await page.goto("/shop?q=sukma");
-  await expect(page.getByRole("list", { name: "Search results for sukma" })).toContainText(/Sukuma/i);
+  await expect(
+    page.getByRole("list", { name: "Search results for sukma" }),
+  ).toContainText(/Sukuma/i);
   await page.goto("/shop?q=nyanya");
-  await expect(page.getByRole("list", { name: "Search results for nyanya" })).toContainText(/Tomato/i);
+  await expect(
+    page.getByRole("list", { name: "Search results for nyanya" }),
+  ).toContainText(/Tomato/i);
 });
 
 test("category filter and sort through the real API", async ({ page }) => {
   await page.goto("/shop?category=matunda&ordering=price");
-  await expect(page.getByRole("list", { name: "Products" }).getByRole("article").first()).toBeVisible();
-  const prices = (await page.getByRole("list", { name: "Products" }).locator("text=/^KES\\s\\d/").allTextContents()).map((t) =>
-    Number(t.replace(/[^\d]/g, "")),
-  );
+  await expect(
+    page.getByRole("list", { name: "Products" }).getByRole("article").first(),
+  ).toBeVisible();
+  const prices = (
+    await page
+      .getByRole("list", { name: "Products" })
+      .locator("text=/^KES\\s\\d/")
+      .allTextContents()
+  ).map((t) => Number(t.replace(/[^\d]/g, "")));
   expect(prices.length).toBeGreaterThan(0);
   expect([...prices].sort((a, b) => a - b)).toEqual(prices);
-  await expect(page.getByRole("link", { name: /^Matunda/ })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: /^Matunda/ })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 });
 
-test("suggestions call the real API through the same-origin rewrite", async ({ page }) => {
+test("suggestions call the real API through the same-origin rewrite", async ({
+  page,
+}) => {
   await page.goto("/shop");
   const box = page.getByRole("combobox", { name: "Search products" });
   await box.click();
   await box.pressSequentially("sukuma");
-  await expect(page.getByRole("listbox", { name: "Search suggestions" }).getByRole("option").first()).toBeVisible();
+  await expect(
+    page
+      .getByRole("listbox", { name: "Search suggestions" })
+      .getByRole("option")
+      .first(),
+  ).toBeVisible();
 });
 
-test("delivery zones come from the real API, with fast and slot wording", async ({ page }) => {
+test("delivery zones come from the real API, with fast and slot wording", async ({
+  page,
+}) => {
   await page.goto("/");
-  await page.getByRole("group", { name: "Where should we deliver?" }).getByRole("button").first().click();
+  await page
+    .getByRole("group", { name: "Where should we deliver?" })
+    .getByRole("button")
+    .first()
+    .click();
   const dialog = page.getByRole("dialog", { name: "Where should we deliver?" });
-  await expect(dialog.getByRole("button").filter({ hasText: /Usually arrives \d+–\d+ minutes/ }).first()).toBeVisible();
-  await expect(dialog.getByRole("button").filter({ hasText: "Delivered in time slots" }).first()).toBeVisible();
+  await expect(
+    dialog
+      .getByRole("button")
+      .filter({ hasText: /Usually arrives \d+–\d+ minutes/ })
+      .first(),
+  ).toBeVisible();
+  await expect(
+    dialog
+      .getByRole("button")
+      .filter({ hasText: "Delivered in time slots" })
+      .first(),
+  ).toBeVisible();
 });
 
-test("a page past the end of the real catalogue is handled", async ({ page }) => {
+test("a page past the end of the real catalogue is handled", async ({
+  page,
+}) => {
   await page.goto("/shop?page=999");
-  await expect(page.getByRole("heading", { name: "That page doesn’t exist" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "That page doesn’t exist" }),
+  ).toBeVisible();
 });
 
 // ----- Phase 5: the server basket and sign-in against the real Django -----
 
 /** Waits until the live basket button (loaded after hydration) shows a count. */
-async function basketCount(page: import("@playwright/test").Page): Promise<number> {
-  const button = page.getByRole("banner").getByRole("button", { name: /^Basket, \d+ items?$/ });
+async function basketCount(
+  page: import("@playwright/test").Page,
+): Promise<number> {
+  const button = page
+    .getByRole("banner")
+    .getByRole("button", { name: /^Basket, \d+ items?$/ });
   await expect(button).toBeVisible();
-  return Number(/(\d+)/.exec((await button.getAttribute("aria-label")) ?? "")?.[1]);
+  return Number(
+    /(\d+)/.exec((await button.getAttribute("aria-label")) ?? "")?.[1],
+  );
 }
 
-test("guest basket on the real API: add, reload, fee from the chosen area, totals as the API sends them", async ({ page, request }) => {
+test("guest basket on the real API: add, reload, fee from the chosen area, totals as the API sends them", async ({
+  page,
+  request,
+}) => {
   await page.goto("/shop?ordering=price");
   expect(await basketCount(page)).toBe(0);
-  const add = page.getByRole("list", { name: "Products" }).getByRole("button", { name: /^Add .* to basket$/ }).first();
+  const add = page
+    .getByRole("list", { name: "Products" })
+    .getByRole("button", { name: /^Add .* to basket$/ })
+    .first();
   const label = (await add.getAttribute("aria-label"))!;
   const name = label.replace(/^Add /, "").replace(/ to basket$/, "");
   await add.click();
-  await expect(page.getByRole("group", { name: `${name} in your basket` })).toBeVisible();
+  await expect(
+    page.getByRole("group", { name: `${name} in your basket` }),
+  ).toBeVisible();
   expect(await basketCount(page)).toBe(1);
 
   await page.reload();
   expect(await basketCount(page)).toBe(1);
 
   // The page's own cookies show the basket API's view; the page must show exactly that.
-  const cookies = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  const cookies = (await page.context().cookies())
+    .map((c) => `${c.name}=${c.value}`)
+    .join("; ");
   await page.goto("/basket");
-  await page.getByRole("button", { name: /Choose your area|change delivery area/ }).first().click();
-  await page.getByRole("dialog", { name: "Where should we deliver?" }).getByRole("button").filter({ hasText: /KES|Free/ }).first().click();
+  await page
+    .getByRole("button", { name: /Choose your area|change delivery area/ })
+    .first()
+    .click();
+  await page
+    .getByRole("dialog", { name: "Where should we deliver?" })
+    .getByRole("button")
+    .filter({ hasText: /KES|Free/ })
+    .first()
+    .click();
   const summary = page.getByRole("region", { name: "Basket summary" });
   await expect(summary).toContainText("Delivery to");
-  const basket = (await (await request.get("/api/v1/basket", { headers: { Cookie: cookies } })).json()) as {
+  const basket = (await (
+    await request.get("/api/v1/basket", { headers: { Cookie: cookies } })
+  ).json()) as {
     subtotal_kes: number;
     total_kes: number | null;
     zone: { name: string } | null;
   };
   expect(basket.zone).not.toBeNull();
   const kes = (n: number) => `KES ${n.toLocaleString("en-US")}`;
-  await expect(summary).toContainText(`Subtotal${kes(basket.subtotal_kes)}`.replace(" ", " ").replace("SubtotalKES ", "SubtotalKES "));
+  await expect(summary).toContainText(
+    `Subtotal${kes(basket.subtotal_kes)}`
+      .replace(" ", " ")
+      .replace("SubtotalKES ", "SubtotalKES "),
+  );
   const text = (await summary.innerText()).replace(/ /g, " ");
   expect(text).toContain(kes(basket.subtotal_kes));
   expect(text).toContain(kes(basket.total_kes!));
@@ -173,160 +277,257 @@ function readSms(path: string): string {
   }
 }
 
-async function signInWithRealCode(page: import("@playwright/test").Page, phone: string, smsLog: string) {
-  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+/**
+ * Waits for this number's code among the lines written after `before`. Only the
+ * masked number at the start of a line is compared (re-review SAF-1), never the
+ * message, so another test's code can't be picked up.
+ */
+async function codeFor(
+  smsLog: string,
+  before: number,
+  phone: string,
+): Promise<string> {
+  const lastDigits = phone.replace(/\D/g, "").slice(-3);
+  let code: string | null = null;
+  await expect
+    .poll(() => {
+      for (const line of readSms(smsLog).slice(before).split("\n")) {
+        const [number = "", ...message] = line.split(" ");
+        const found = /code is (\d{6})/.exec(message.join(" "));
+        if (number.endsWith(lastDigits) && found) code = found[1]!;
+      }
+      return code;
+    })
+    .not.toBeNull();
+  return code!;
+}
+
+async function signInWithRealCode(
+  page: import("@playwright/test").Page,
+  phone: string,
+  smsLog: string,
+) {
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: "Account" })
+    .click();
   await page.getByRole("link", { name: "Sign in" }).click();
   await expect(page.getByLabel(/Mobile number/)).toBeVisible();
   const before = readSms(smsLog).length;
   await page.getByLabel(/Mobile number/).fill(phone);
-  await expect(page.getByText("Security check passed (test)")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText("Security check passed (test)")).toBeVisible({
+    timeout: 10_000,
+  });
   await page.getByRole("button", { name: "Send code" }).click();
   await expect(page.getByLabel("6-digit code")).toBeVisible();
-  const lastDigits = phone.replace(/\D/g, "").slice(-3);
-  let code: string | null = null;
-  await expect
-    .poll(() => {
-      const line = readSms(smsLog)
-        .slice(before)
-        .split("\n")
-        .find((l) => l.includes(lastDigits) && /code is \d{6}/.test(l));
-      code = line ? /code is (\d{6})/.exec(line)![1]! : null;
-      return code;
-    })
-    .not.toBeNull();
-  await page.getByLabel("6-digit code").fill(code!);
+  await page
+    .getByLabel("6-digit code")
+    .fill(await codeFor(smsLog, before, phone));
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
 async function signOut(page: import("@playwright/test").Page) {
-  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: "Account" })
+    .click();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("banner").getByRole("button", { name: "Account" })).toHaveAttribute("aria-expanded", "false", { timeout: 10_000 }).catch(() => undefined);
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible({
+    timeout: 10_000,
+  }); // the menu now offers Sign in
 }
 
-test("sign-in with the real API: guest basket combined; sign-out keeps it; signing in again does not double it (FE-1)", async ({ page }) => {
-  const smsLog = process.env.E2E_SMS_LOG;
-  test.skip(!smsLog, "needs E2E_SMS_LOG (Real-stack CI's simulated SMS file, or a development Django's SMS log)");
-  test.slow(); // three sign-ins
-  const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
-  const phone = `0712 ${digits.slice(0, 3)} ${digits.slice(3)}`;
-  await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>
-    route.fulfill({
-      contentType: "text/javascript",
-      // Cloudflare's public test keys accept any token (CI only).
-      body: TURNSTILE_STAND_IN,
-    }),
-  );
+test.describe.serial("sign-in against the real API (one at a time)", () => {
+  test("sign-in with the real API: guest basket combined; sign-out keeps it; signing in again does not double it (FE-1)", async ({
+    page,
+  }) => {
+    const smsLog = process.env.E2E_SMS_LOG;
+    test.skip(
+      !smsLog,
+      "needs E2E_SMS_LOG (Real-stack CI's simulated SMS file, or a development Django's SMS log)",
+    );
+    test.slow(); // three sign-ins
+    const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(
+      6,
+      "0",
+    );
+    const phone = `0712 ${digits.slice(0, 3)} ${digits.slice(3)}`;
+    await page.route(
+      "https://challenges.cloudflare.com/turnstile/v0/api.js*",
+      (route) =>
+        route.fulfill({
+          contentType: "text/javascript",
+          // Cloudflare's public test keys accept any token (CI only).
+          body: TURNSTILE_STAND_IN,
+        }),
+    );
 
-  // 1. A guest adds an item, then signs in: the item is combined into the account's basket.
-  await page.goto("/shop?ordering=price");
-  await basketCount(page);
-  const firstAdd = page.getByRole("list", { name: "Products" }).getByRole("button", { name: /^Add .* to basket$/ }).first();
-  const itemName = (await firstAdd.getAttribute("aria-label"))!.replace(/^Add (.*) to basket$/, "$1");
-  await firstAdd.click();
-  await expect.poll(() => basketCount(page)).toBe(1);
-  await signInWithRealCode(page, phone, smsLog!);
-  await expect(page).toHaveURL(/\/shop\?ordering=price$/);
-  await expect.poll(() => basketCount(page)).toBe(1);
-  // The one-time "combined" result is said after sign-in.
-  await expect(page.locator("[data-basket-notice]")).toContainText(/You are signed in\. We added 1 item from before you signed in/);
-  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
-  await expect(page.getByText(/Signed in as \+2547\*+\d{3}/)).toBeVisible();
-  await page.keyboard.press("Escape");
+    // 1. A guest adds an item, then signs in: the item is combined into the account's basket.
+    await page.goto("/shop?ordering=price");
+    await basketCount(page);
+    const firstAdd = page
+      .getByRole("list", { name: "Products" })
+      .getByRole("button", { name: /^Add .* to basket$/ })
+      .first();
+    const itemName = (await firstAdd.getAttribute("aria-label"))!.replace(
+      /^Add (.*) to basket$/,
+      "$1",
+    );
+    await firstAdd.click();
+    await expect.poll(() => basketCount(page)).toBe(1);
+    await signInWithRealCode(page, phone, smsLog!);
+    await expect(page).toHaveURL(/\/shop\?ordering=price$/);
+    await expect.poll(() => basketCount(page)).toBe(1);
+    // The one-time "combined" result is said after sign-in.
+    await expect(page.locator("[data-basket-notice]")).toContainText(
+      /You are signed in\. We added 1 item from before you signed in/,
+    );
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Account" })
+      .click();
+    await expect(page.getByText(/Signed in as \+2547\*+\d{3}/)).toBeVisible();
+    await page.keyboard.press("Escape");
 
-  // 2. Sign-out: the browser gets a new, empty guest basket; the account keeps its own.
-  await signOut(page);
-  await expect.poll(() => basketCount(page)).toBe(0);
+    // 2. Sign-out: the browser gets a new, empty guest basket; the account keeps its own.
+    await signOut(page);
+    await expect.poll(() => basketCount(page)).toBe(0);
 
-  // 3. Signing in again with nothing new: still exactly one item (no doubling).
-  await signInWithRealCode(page, phone, smsLog!);
-  await expect(page).toHaveURL(/\/shop\?ordering=price$/);
-  await expect.poll(() => basketCount(page)).toBe(1);
-  await signOut(page);
-  await expect.poll(() => basketCount(page)).toBe(0);
+    // 3. Signing in again with nothing new: still exactly one item (no doubling).
+    await signInWithRealCode(page, phone, smsLog!);
+    await expect(page).toHaveURL(/\/shop\?ordering=price$/);
+    await expect.poll(() => basketCount(page)).toBe(1);
+    await signOut(page);
+    await expect.poll(() => basketCount(page)).toBe(0);
 
-  // 4. The same item added as a guest is combined into the same line (quantity 2, one line).
-  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: `Add ${itemName} to basket` }).click();
-  await expect.poll(() => basketCount(page)).toBe(1);
-  await signInWithRealCode(page, phone, smsLog!);
-  await expect(page).toHaveURL(/\/shop\?ordering=price$/);
-  await expect.poll(() => basketCount(page)).toBe(2);
-  await page.goto("/basket");
-  await expect(page.getByRole("group", { name: `${itemName} in your basket` })).toContainText("2");
-  await expect(page.getByRole("group", { name: /in your basket$/ })).toHaveCount(1);
-});
-
-test("a basket change in another tab waits while a sign-in is confirmed: the item is kept and the customer stays signed in (FE-2)", async ({ page, context, baseURL }) => {
-  const smsLog = process.env.E2E_SMS_LOG;
-  test.skip(!smsLog, "needs E2E_SMS_LOG (Real-stack CI's simulated SMS file, or a development Django's SMS log)");
-  test.slow();
-  const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
-  const phone = `0712 ${digits.slice(0, 3)} ${digits.slice(3)}`;
-  await context.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", (route) =>
-    route.fulfill({
-      contentType: "text/javascript",
-      body: TURNSTILE_STAND_IN,
-    }),
-  );
-  const events: string[] = [];
-  // Tab A: the code confirmation takes 2.5 s, as on a slow connection.
-  await page.route("**/_allauth/browser/v1/auth/code/confirm", async (route) => {
-    events.push("confirm sent");
-    await new Promise((resolve) => setTimeout(resolve, 2500));
-    const request = route.request();
-    const response = await route.fetch({ headers: { ...request.headers(), ...(siteOrigin ? { origin: siteOrigin } : {}) } });
-    events.push("confirm answered");
-    await route.fulfill({ response });
+    // 4. The same item added as a guest is combined into the same line (quantity 2, one line).
+    await page
+      .getByRole("list", { name: "Products" })
+      .getByRole("button", { name: `Add ${itemName} to basket` })
+      .click();
+    await expect.poll(() => basketCount(page)).toBe(1);
+    await signInWithRealCode(page, phone, smsLog!);
+    await expect(page).toHaveURL(/\/shop\?ordering=price$/);
+    await expect.poll(() => basketCount(page)).toBe(2);
+    await page.goto("/basket");
+    await expect(
+      page.getByRole("group", { name: `${itemName} in your basket` }),
+    ).toContainText("2");
+    await expect(
+      page.getByRole("group", { name: /in your basket$/ }),
+    ).toHaveCount(1);
   });
-  // Tab B: a second tab of the same browser on the shop.
-  const other = await context.newPage();
-  await presentSiteOrigin(other, baseURL);
-  other.on("request", (request) => {
-    if (request.method() === "POST" && request.url().includes("/api/v1/basket/lines")) events.push("tab B add sent");
+
+  test("a basket change in another tab waits while a sign-in is confirmed: the item is kept and the customer stays signed in (FE-2)", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const smsLog = process.env.E2E_SMS_LOG;
+    test.skip(
+      !smsLog,
+      "needs E2E_SMS_LOG (Real-stack CI's simulated SMS file, or a development Django's SMS log)",
+    );
+    test.slow();
+    const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(
+      6,
+      "0",
+    );
+    const phone = `0712 ${digits.slice(0, 3)} ${digits.slice(3)}`;
+    await context.route(
+      "https://challenges.cloudflare.com/turnstile/v0/api.js*",
+      (route) =>
+        route.fulfill({
+          contentType: "text/javascript",
+          body: TURNSTILE_STAND_IN,
+        }),
+    );
+    const events: string[] = [];
+    // Tab A: the code confirmation takes 2.5 s, as on a slow connection.
+    await page.route(
+      "**/_allauth/browser/v1/auth/code/confirm",
+      async (route) => {
+        events.push("confirm sent");
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        const request = route.request();
+        const response = await route.fetch({
+          headers: {
+            ...request.headers(),
+            ...(siteOrigin ? { origin: siteOrigin } : {}),
+          },
+        });
+        events.push("confirm answered");
+        await route.fulfill({ response });
+      },
+    );
+    // Tab B: a second tab of the same browser on the shop.
+    const other = await context.newPage();
+    await presentSiteOrigin(other, baseURL);
+    other.on("request", (request) => {
+      if (
+        request.method() === "POST" &&
+        request.url().includes("/api/v1/basket/lines")
+      )
+        events.push("tab B add sent");
+    });
+    await other.goto("/shop?ordering=price");
+    await basketCount(other);
+
+    await page.bringToFront();
+    await page.goto("/shop?ordering=price");
+    await basketCount(page);
+    // Start signing in on tab A, up to the code.
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Account" })
+      .click();
+    await page.getByRole("link", { name: "Sign in" }).click();
+    const before = readSms(smsLog!).length;
+    await page.getByLabel(/Mobile number/).fill(phone);
+    await expect(page.getByText("Security check passed (test)")).toBeVisible({
+      timeout: 10_000,
+    });
+    await page.getByRole("button", { name: "Send code" }).click();
+    await expect(page.getByLabel("6-digit code")).toBeVisible();
+    await page
+      .getByLabel("6-digit code")
+      .fill(await codeFor(smsLog!, before, phone));
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect.poll(() => events.includes("confirm sent")).toBe(true);
+
+    // Meanwhile, tab B adds an item.
+    await other.bringToFront();
+    const add = other
+      .getByRole("list", { name: "Products" })
+      .getByRole("button", { name: /^Add .* to basket$/ })
+      .first();
+    const itemName = (await add.getAttribute("aria-label"))!.replace(
+      /^Add (.*) to basket$/,
+      "$1",
+    );
+    await add.click();
+
+    // Tab A finishes signing in; tab B's add was sent only after the confirmation answered.
+    await page.bringToFront();
+    await expect(page).toHaveURL(/\/shop\?ordering=price$/, {
+      timeout: 20_000,
+    });
+    await expect
+      .poll(() => events.includes("tab B add sent"), { timeout: 25_000 })
+      .toBe(true);
+    expect(events.indexOf("tab B add sent")).toBeGreaterThan(
+      events.indexOf("confirm answered"),
+    );
+
+    // The customer is still signed in, and the item is in the account's basket.
+    await page.goto("/basket");
+    await expect(
+      page.getByRole("group", { name: `${itemName} in your basket` }),
+    ).toBeVisible();
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Account" })
+      .click();
+    await expect(page.getByText(/Signed in as \+2547\*+\d{3}/)).toBeVisible();
   });
-  await other.goto("/shop?ordering=price");
-  await basketCount(other);
-
-  await page.bringToFront();
-  await page.goto("/shop?ordering=price");
-  await basketCount(page);
-  // Start signing in on tab A, up to the code.
-  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
-  await page.getByRole("link", { name: "Sign in" }).click();
-  const before = readSms(smsLog!).length;
-  await page.getByLabel(/Mobile number/).fill(phone);
-  await expect(page.getByText("Security check passed (test)")).toBeVisible({ timeout: 10_000 });
-  await page.getByRole("button", { name: "Send code" }).click();
-  await expect(page.getByLabel("6-digit code")).toBeVisible();
-  const lastDigits = phone.replace(/\D/g, "").slice(-3);
-  let code: string | null = null;
-  await expect
-    .poll(() => {
-      const line = readSms(smsLog!).slice(before).split("\n").find((l) => l.includes(lastDigits) && /code is \d{6}/.test(l));
-      code = line ? /code is (\d{6})/.exec(line)![1]! : null;
-      return code;
-    })
-    .not.toBeNull();
-  await page.getByLabel("6-digit code").fill(code!);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await expect.poll(() => events.includes("confirm sent")).toBe(true);
-
-  // Meanwhile, tab B adds an item.
-  await other.bringToFront();
-  const add = other.getByRole("list", { name: "Products" }).getByRole("button", { name: /^Add .* to basket$/ }).first();
-  const itemName = (await add.getAttribute("aria-label"))!.replace(/^Add (.*) to basket$/, "$1");
-  await add.click();
-
-  // Tab A finishes signing in; tab B's add was sent only after the confirmation answered.
-  await page.bringToFront();
-  await expect(page).toHaveURL(/\/shop\?ordering=price$/, { timeout: 20_000 });
-  await expect.poll(() => events.includes("tab B add sent"), { timeout: 25_000 }).toBe(true);
-  expect(events.indexOf("tab B add sent")).toBeGreaterThan(events.indexOf("confirm answered"));
-
-  // The customer is still signed in, and the item is in the account's basket.
-  await page.goto("/basket");
-  await expect(page.getByRole("group", { name: `${itemName} in your basket` })).toBeVisible();
-  await page.getByRole("banner").getByRole("button", { name: "Account" }).click();
-  await expect(page.getByText(/Signed in as \+2547\*+\d{3}/)).toBeVisible();
 });
-

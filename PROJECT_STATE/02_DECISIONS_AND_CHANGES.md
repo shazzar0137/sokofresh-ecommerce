@@ -4,6 +4,7 @@ Approved decisions and significant changes, newest first. Formal technology deci
 
 | ID | Date | Decision / change | Status | Reason |
 |---|---|---|---|---|
+| D-087 | 2026-12-08 | Frontend Stage A: the sign-in hold (FE-2) lives in `localStorage` (expiry time + random tab id, nothing about the customer), renewed between the code confirmation and the basket read, ignored if further ahead than one hold, ended only by the tab that set it; waiting changes read the basket again first; a held Remove whose line was combined into the account's line removes nothing and says so. Privacy notice (FE-4) on the phone step, read with the Send button; policy link from `NEXT_PUBLIC_PRIVACY_POLICY_URL` (site path or https), plain words until the policy exists | Done on `feature/phase-5-frontend` (not merged) | Stage A FE-2, FE-4; re-review SAF-1…SAF-7 |
 | D-086 | 2026-12-07 | **Owner (Stage A O-5, KI-029):** fixed minimum response time for sign-in code requests (timing oracle) | Approved; built in the follow-up backend PR with P5-MFA (Stage A BE-10), before Phase 6; required before live SMS | `docs/reviews/PHASE_5_STAGE_A_COORDINATION.md` §3 |
 | D-085 | 2026-12-07 | **Owner (O-6, KI-030):** reserve part of the daily SMS budget for numbers with a verified account | Approved; follow-up PR (BE-10), before Phase 6; required before live SMS | Stage A §3 |
 | D-084 | 2026-12-07 | **Owner (O-12, UX-11):** product detail page in Phase 6 | Approved (Phase 6) | Stage A §3 |

@@ -189,6 +189,7 @@ export function SignInForm() {
     startSignInHold();
     try {
       const user = await confirmCode(code);
+      startSignInHold(); // renewed for the basket read below (re-review SAF-2)
       setFinishing(true);
       // A result kept from an earlier sign-in in this tab is not this one's (re-review RR-2).
       dismissMerge();

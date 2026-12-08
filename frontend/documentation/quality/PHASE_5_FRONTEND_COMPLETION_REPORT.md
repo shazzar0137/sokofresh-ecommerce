@@ -35,12 +35,12 @@ Decisions recorded: D-070 (Turnstile CSP on `/sign-in` only), D-071 (confirmed-o
 
 | Check | Result |
 |---|---|
-| Vitest (unit, component, integration, contract, jsdom axe) | **760 passed**, 44 files (final commit) |
+| Vitest (unit, component, integration, contract, jsdom axe) | **779 passed** (Stage A) |
 | ESLint, TypeScript | clean |
 | Production build + `check:production` | passed; first load **169.7 KB** gzip of 170 KB (0.3 KB left) |
 | Playwright, full suite against the production build and stub backend (final code) | **183 passed, 31 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
 | Basket browser spec, repeated 3× | 114/114 (commit `047a36c`) |
-| Real Django (development settings, local) | guest basket and sign-in with merge passed earlier in the phase (opt-in) |
+| Real Django, **production settings** with the CI-only simulated SMS (local, as in Real-stack CI) | **10 passed**: catalogue, guest basket, sign-in journey (merge, sign-out, no doubling, combine), sign-in hold with a second tab |
 | GitHub | Frontend CI and Secret scan: see the PR's checks for the final commit |
 
 No real SMS was sent; the mocks use a fixed simulated code, and no phone numbers, codes or session values appear in logs or reports.
@@ -50,11 +50,13 @@ No real SMS was sent; the mocks use a fixed simulated code, and no phone numbers
 Six independent reviews and two re-reviews (security, architecture, performance by dedicated agent types; accessibility, test quality, UX/contract by general-purpose agents, because no dedicated types exist for those). Results in `PHASE_5_FRONTEND_REVIEW.md`:
 
 - **High fixed:** SEC-1 (open redirect after sign-in).
-- **High open:** ARC-3 / KI-032 (sign-in not tested against production-settings Django in CI) — needs backend FB-6.
+- **High, closed in Stage A:** ARC-3 / KI-032 (sign-in now tested against production-settings Django in Real-stack CI; FE-1 with backend BE-1).
 - All accessibility findings fixed; Medium/Low findings fixed or recorded. Two new tests found and fixed real bugs (QA-6 refused area stayed selected; QA-7 Account menu showed a stale session).
 - **Re-reviews:** two fresh agents (§5 of the review report). First: no Critical/High; 2 Medium (RR-1 merge result could be lost by leaving early; RR-2 an old merge result could reappear) and Low items, all fixed. Second (ran the tests itself): confirmed those fixes; 2 Low (RR2-1 a newer area not sent after a refused one; RR2-2 an in-flight read could overwrite a write) fixed with tests.
 
 - **Specialist review round (Phase 5 agent tasking, 2026-12-07):** Archaeologist (no duplicated infrastructure), Frontend Reviewer (1 High FR-1: a failed chunk download could take every page to the error screen; fixed with four chunk-blocking tests), Adversarial Reviewer running the app (1 Medium ADV-F-1: another tab kept the account's basket after sign-out; fixed with cross-tab sync), then two more re-reviews (RR3, RR4) whose findings are fixed. Every new regression test was checked to fail without its fix. New release-gate test at all six agreed widths. Known issue KI-033 (second tab's header count) recorded, Low, pre-existing, cause open.
+
+- **Stage A round (2026-12-08):** backend branch merged in; FE-1 (sign-in tested against production-settings Django in Real-stack CI, closing the ARC-3 / KI-032 gap), FE-2 (sign-in hold in all tabs), FE-3 (contract v0.3.3), FE-4 (privacy notice, D-080); independent re-review with no Critical/High/Medium, SAF-1…SAF-7 fixed. See review report §7.
 
 ## 5. Branch, commits, PR
 
@@ -66,14 +68,13 @@ Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed
 
 ## 7. Outstanding
 
-- **Owner:** approve or not P5-DEL (then F-11); privacy notice wording on sign-in (UX-6); product detail page in or out (UX-11); optionally raise the 170 KB budget before Phase 6 (KI-018).
-- **Backend:** FB-6 (closes ARC-3/KI-032), FB-7 (ARC-8), FB-8 (names of unmerged items).
+- **Owner (decided 2026-12-07):** P5-DEL in Phase 7 (D-082), privacy notice built (D-080; policy page + ODPC before go-live), product detail page in Phase 6 (D-084). Still open: the JS budget before Phase 6 (O-13).
+- **Backend:** FB-6 and FB-8 done (BE-1, BE-4); FB-7 is BE-5, before deployment.
 - **Frontend Low:** PERF-4, QA-13 remainder, SEC-4, KI-028 write hold, KI-033 (second tab's header count).
 - **Budget:** 169.7 of 170 KB; Phase 6 needs more splitting or the owner's decision on a new budget (KI-018).
 - Carried: KI-007, KI-013, KI-014, KI-015, KI-016, KI-023, KI-027 (deployment).
 
 ## 8. Exact next action
 
-1. Architect: verify both Phase 5 PRs per plan §9.
-2. Owner: merge the Backend PR (#8) first.
-3. Then this branch is updated from `main` (merge, no force-push) and the real-backend browser checks are rerun; then the owner merges this PR.
+1. Architect Stage B on both heads.
+2. Owner: merge PR #8 first; then this branch merges `main` (no force-push), the real-backend checks rerun, PR #9's base is changed to `main`, and the owner merges it (Stage A §5).

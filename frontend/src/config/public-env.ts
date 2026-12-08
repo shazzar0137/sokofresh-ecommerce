@@ -52,6 +52,7 @@ export const isPlaceholderContentEnabled: boolean = process.env.NODE_ENV !== "pr
 export const privacyPolicyUrl: string | null = (() => {
   const value = process.env.NEXT_PUBLIC_PRIVACY_POLICY_URL?.trim();
   if (!value) return null;
-  if (value.startsWith("/") && !value.startsWith("//")) return value;
+  // "/\\host" is read by browsers like "//host" (re-review SAF-7).
+  if (value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/\\")) return value;
   return value.startsWith("https://") ? value : null;
 })();

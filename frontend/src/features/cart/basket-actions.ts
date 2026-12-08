@@ -8,7 +8,7 @@ import { announceBasket } from "./basket-notice";
 import { ApiError, userMessageFor } from "@/api/errors";
 
 import { BASKET_QUERY_KEY, type Basket, type BasketItemKind, type BasketLine } from "./basket-query";
-import { rememberLineLimit } from "./line-limits";
+import { rememberLineLimit, rememberLineRefusal } from "./line-limits";
 
 /**
  * Basket changes (F-3, F-4). Loaded on the first press, not with the page
@@ -40,7 +40,11 @@ function run(
     // A sign-in is being confirmed (here or in another tab): wait, then read the
     // basket again, which is now the account's (Stage A FE-2).
     if (await waitForSignIn()) {
-      await queryClient.fetchQuery({ queryKey: BASKET_QUERY_KEY, queryFn: getBasket, staleTime: 0 }).catch(() => undefined);
+      // Only a refresh before the change: no retries and no waiting for "online",
+      // so a bad connection can't hold the queue (re-review SAF-4).
+      await queryClient
+        .fetchQuery({ queryKey: BASKET_QUERY_KEY, queryFn: getBasket, staleTime: 0, retry: false, networkMode: "always" })
+        .catch(() => undefined);
     }
     return runNow(queryClient, call, success, onRefused, failureMessage);
   });
@@ -98,22 +102,29 @@ function currentLine(queryClient: QueryClient, line: BasketLine): BasketLine | u
 export function changeQuantityBy(queryClient: QueryClient, line: BasketLine, delta: 1 | -1): Promise<boolean> {
   const name = lineName(line);
   let target = line.quantity + delta;
+  let lineId = line.id;
+  let before = line.quantity;
   return run(
     queryClient,
     name,
     () => {
       const latest = currentLine(queryClient, line);
-      target = Math.max(1, (latest?.quantity ?? line.quantity) + delta);
-      return setLineQuantity(latest?.id ?? line.id, target);
+      lineId = latest?.id ?? line.id; // the account's line after a merge (SAF-5)
+      before = latest?.quantity ?? line.quantity;
+      target = Math.max(1, before + delta);
+      return setLineQuantity(lineId, target);
     },
     (basket) => {
-      const updated = basket.lines.find((l) => l.id === line.id);
+      const updated = basket.lines.find((l) => l.id === lineId);
       const now = updated?.quantity ?? target;
       return `${capitalise(name)}: ${now} in your basket. Basket total ${itemCount(basket.item_count)}.${priceChangeNote(updated)}`;
     },
     (error) => {
-      if (error instanceof ApiError && error.maxQuantity !== undefined && (error.code === "insufficient_stock" || error.code === "quantity_limit")) {
-        rememberLineLimit(line.id, error.maxQuantity);
+      if (!(error instanceof ApiError)) return;
+      if (error.maxQuantity !== undefined && (error.code === "insufficient_stock" || error.code === "quantity_limit")) {
+        rememberLineLimit(lineId, error.maxQuantity);
+      } else if (error.code === "insufficient_stock" && delta > 0) {
+        rememberLineRefusal(lineId, before); // no number above the low-stock level (SAF-6)
       }
     },
   );
@@ -139,9 +150,31 @@ export function changeQuantity(queryClient: QueryClient, line: BasketLine, quant
   );
 }
 
+/**
+ * Removes a line. If it was combined into the account's line for the same item
+ * while this waited for a sign-in (FE-2), nothing is removed: that line also
+ * holds the account's own quantity, so the customer decides (re-review SAF-5).
+ */
 export function removeFromBasket(queryClient: QueryClient, line: BasketLine): Promise<boolean> {
   const name = lineName(line);
-  return run(queryClient, name, () => removeLine(line.id), (basket) => `Removed ${name}. Your basket has ${itemCount(basket.item_count)}.`);
+  let combinedInto: BasketLine | undefined;
+  return run(
+    queryClient,
+    name,
+    () => {
+      const latest = currentLine(queryClient, line);
+      const cached = queryClient.getQueryData<Basket>(BASKET_QUERY_KEY);
+      if (latest && latest.id !== line.id && cached) {
+        combinedInto = latest;
+        return Promise.resolve(cached);
+      }
+      return removeLine(line.id);
+    },
+    (basket) =>
+      combinedInto
+        ? `${capitalise(name)} is now in your account's basket (${combinedInto.quantity}). Nothing was removed; remove it there if you don't want it.`
+        : `Removed ${name}. Your basket has ${itemCount(basket.item_count)}.`,
+  );
 }
 
 /** Sends the chosen delivery area to the basket (F-6, F-31). Quiet on success: the fee updates in place. */

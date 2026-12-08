@@ -192,3 +192,21 @@ Run against `5f1a64b` with the roles from the Phase 5 agent tasking. The shared 
 **KI-033 investigation:** in the stuck state the tab is visible, no streamed sections are waiting to be revealed, and bringing the tab to the front does not help, while the live header component reports that it is mounted with the basket. The re-reviewer's animation-frame explanation is therefore ruled out; the cause is still open.
 
 **Final verification:** Vitest 760 passed; typecheck and lint clean; build + `check:production` 169.7 KB of 170 KB; Playwright 183 passed, 31 skipped (opt-in).
+
+## 7. Stage A round (2026-12-08, Architect brief)
+
+The backend branch (Stage A BE-1…BE-4, contract v0.3.3) was merged into the frontend branch (merge commit `7b22b4c`; PROJECT_STATE conflicts resolved by keeping both sides). Then FE-1…FE-4 (commit `2119001`).
+
+**Independent re-review** (general-purpose agent with a shell, commit `2119001`): typecheck, lint, `api:check` clean; Vitest 773 passed; basket browser spec 32 passed; build + budget 169.7 KB; **real-backend spec against production-settings Django with the CI-only simulated SMS: 10 passed, 0 skipped**. No Critical, High or Medium. Findings, all fixed with tests (each new test checked to fail without its fix where it covers new behaviour):
+
+| ID | Severity | Finding | Fix |
+|---|---|---|---|
+| SAF-1 | Low | The code reader matched the last digits anywhere in a line (the "+2547" prefix or the code itself), so two parallel sign-in tests could read each other's code | Only the masked number at the start of a line is compared; one shared helper; the two sign-in tests run one after the other |
+| SAF-2 | Low | A 20 s hold did not cover a slow confirmation plus the basket read after it | The hold is renewed when the confirmation answers |
+| SAF-3 | Low | A hold left by a crashed tab could last until a clock set back caught up; one sign-in tab could end another's hold | Values further ahead than one hold are ignored and removed; each tab ends only its own hold |
+| SAF-4 | Low | The basket read after a hold retried and waited for "online", holding the queue up to ~48 s | No retries, `networkMode: "always"` |
+| SAF-5 | Low | After baskets were combined, a held Remove used the old line id; "+" messages and limits used the old id | A held Remove whose line was combined removes nothing and says so (the line also holds the account's quantity); "+" uses the account line's id throughout |
+| SAF-6 | Low | Above the low-stock level a refusal has no number, so "+" stayed enabled with no reason | A refusal is remembered without a number: "Not enough in stock for more" |
+| SAF-7 | Info | `/\\host` passed the privacy-policy path check | Refused |
+
+**Final verification (Stage A):** Vitest 779 passed; typecheck, lint, `api:check` clean; build + `check:production` 169.7 KB of 170 KB; Playwright 183 passed, 31 skipped; real-backend against production-settings Django (local, CI-like): 10 passed, no retries. Real-stack CI result on the PR.

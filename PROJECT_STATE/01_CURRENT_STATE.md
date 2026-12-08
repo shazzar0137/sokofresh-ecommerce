@@ -26,7 +26,8 @@ _Last verified: 2026-12-07 (Phase 5 frontend on `feature/phase-5-frontend`, PR o
 | Basket | Server basket only (TanStack Query `["basket"]`, confirmed writes, D-071): Add/stepper on cards, header count + drawer, `/basket`, warnings (price change + Review, limited stock, unavailable, merge, zone no longer served), free-delivery progress, "Checkout opens soon"; delivery area sent to the basket |
 | Performance | First load 169.7 KB gzip (budget 170, D-072; 0.3 KB left); stale-while-revalidate catalogue cache (D-073) |
 | Security | CSP widened for Turnstile on `/sign-in` only (D-070); SEC-1 open redirect fixed |
-| Tests | 760 Vitest; Playwright 183 passed / 31 skipped (opt-in), incl. a release-gate test at 360–1440 px; Frontend CI and Secret scan green |
+| Stage A (2026-12-08) | Backend branch merged in; sign-in tested against production-settings Django in Real-stack CI (FE-1); sign-in hold in all tabs (FE-2); contract v0.3.3 (FE-3); privacy notice on sign-in (FE-4) |
+| Tests | 779 Vitest (Stage A); before Stage A: 760 Vitest; Playwright 183 passed / 31 skipped (opt-in), incl. a release-gate test at 360–1440 px; Frontend CI and Secret scan green |
 | Not built | Account deletion (F-11, waits for P5-DEL), product detail page, checkout |
 
 ## Phase 5 backend (branch `feature/phase-5-backend`, PR open, not merged; report `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`)

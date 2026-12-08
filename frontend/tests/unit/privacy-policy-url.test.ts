@@ -18,7 +18,7 @@ describe("privacyPolicyUrl", () => {
     expect(await urlFor("/privacy")).toBe("/privacy");
     expect(await urlFor("https://www.sokofresh.example/privacy")).toBe("https://www.sokofresh.example/privacy");
   });
-  it.each(["//evil.example/x", "http://example.com", "javascript:alert(1)", "privacy"])("refuses %s", async (value) => {
+  it.each(["/\\evil.example/x", "//evil.example/x", "http://example.com", "javascript:alert(1)", "privacy"])("refuses %s", async (value) => {
     expect(await urlFor(value)).toBeNull();
   });
 });

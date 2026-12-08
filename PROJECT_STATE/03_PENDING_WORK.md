@@ -69,11 +69,12 @@ _Updated 2026-12-07. Phase 4 complete and merged (`main` = `583a62f`). Phase 5 b
 - [x] Stage A backend must-fix items BE-1, BE-2, BE-3, BE-4, BE-12 (PR #8, 2026-12-08).
 - [ ] **Backend follow-up PR (after PR #8, before Phase 6):** P5-MFA (D-081) + BE-10 (D-085 SMS reserve for verified accounts, D-086 fixed minimum response time). Required before live SMS.
 - [ ] Backend before deployment: BE-5 ("has basket" hint cookie, with KI-014), BE-6 (BSEC-4), BE-7 (Turnstile hostname/action), BE-8 (`client_ip()` /64, with KI-014).
-- [ ] **Frontend (after merging the backend branch):** FE-1…FE-4 (Stage A §4).
+- [x] **Frontend Stage A** (2026-12-08): backend branch merged into `feature/phase-5-frontend` (merge, no rebase); FE-1 (sign-in test in Real-stack CI), FE-2 (sign-in hold in all tabs), FE-3 (v0.3.3), FE-4 (privacy notice) done and independently re-reviewed (SAF-1…SAF-7 fixed). Pushed; Architect Stage B next.
+- [ ] Before go-live: privacy policy page (set `NEXT_PUBLIC_PRIVACY_POLICY_URL`) and ODPC registration (D-080).
 - [ ] **Owner:** run the Africa's Talking sandbox check on your own computer (`backend/documentation/integrations/AFRICAS_TALKING.md`).
 - [x] **Frontend Phase 5** (F-1…F-10) on `feature/phase-5-frontend` (2026-12-06): PR open, **not merged** (`frontend/documentation/quality/PHASE_5_FRONTEND_COMPLETION_REPORT.md`). After PR #8 merges: bring the branch up to date with `main` and rerun the real-backend checks.
-- [ ] Backend: answer FB-6 (simulated SMS under production settings in CI, closes ARC-3), FB-7 (page-view throttle hit, ARC-8), FB-8 (names in `items_not_merged`).
-- [ ] Owner: privacy notice wording on the sign-in page (UX-6); product detail page in or out of Phase 5 (UX-11); P5-DEL before F-11 (account deletion UI).
+- [x] Backend: FB-6 (BE-1) and FB-8 (BE-4) answered on PR #8; FB-7 is BE-5 (before deployment, with KI-014).
+- [x] Owner (2026-12-07): privacy notice D-080 (built, FE-4); product detail page Phase 6 (D-084); P5-DEL Phase 7 (D-082).
 - [ ] Frontend Low items from the Phase 5 review: PERF-4 (repeated code in later chunks), QA-13 remainder (50-line limit not filled for real), SEC-4 (case variants of `/sign-in`), KI-028 (no write hold in other tabs during sign-in), KI-033 (second tab's header count; cause open).
 - [ ] Frontend release gate after PR #8 merges: update this branch from `main`, run the real-backend browser checks (incl. opt-in sign-in), confirm all six widths, then hand to the owner to merge.
 - [x] (done, see above) **Frontend:** build F-1…F-10 against contract v0.3.1; send `X-Turnstile-Token`; review the provisional basket error wording in `src/api/errors.ts`; use `store-settings.has_demo_data` (FB-2).

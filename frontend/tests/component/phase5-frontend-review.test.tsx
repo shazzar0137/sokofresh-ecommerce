@@ -340,3 +340,88 @@ describe("Stage A FE-2: basket changes wait while a sign-in is confirmed", () =>
     delete window.turnstile;
   });
 });
+
+describe("Stage A FE-2 / re-review SAF-5: changes waiting for sign-in after the baskets are combined", () => {
+  afterEach(async () => (await import("@/features/cart/sign-in-hold")).endSignInHold());
+
+  async function combinedSetup() {
+    await write("/api/v1/basket/lines", { product: "sukuma-wiki" });
+    const guest = await readBasket();
+    const guestLine = guest.lines[0]!;
+    const client = new QueryClient();
+    client.setQueryData(BASKET_QUERY_KEY, guest);
+    // After sign-in the same item sits in the account's line, with the account's own quantity added.
+    const account = { ...guest, lines: [{ ...guestLine, id: "account-line-1", quantity: 3 }], item_count: 3 };
+    const sent: string[] = [];
+    server.use(
+      http.get("*/api/v1/basket", () => HttpResponse.json(account)),
+      http.delete("*/api/v1/basket/lines/:id", ({ params }) => {
+        sent.push(`DELETE ${String(params.id)}`);
+        return HttpResponse.json({ ...account, lines: [], item_count: 0 });
+      }),
+      http.patch("*/api/v1/basket/lines/:id", async ({ params, request }) => {
+        const { quantity } = (await request.json()) as { quantity: number };
+        sent.push(`PATCH ${String(params.id)} ${quantity}`);
+        return HttpResponse.json({ ...account, lines: [{ ...account.lines[0]!, quantity }], item_count: quantity });
+      }),
+    );
+    return { client, guestLine, sent };
+  }
+
+  it("Remove does not delete the account's combined line; it says what happened", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    const { removeFromBasket } = await import("@/features/cart/basket-actions");
+    const { client, guestLine, sent } = await combinedSetup();
+    hold.startSignInHold();
+    const done = removeFromBasket(client, guestLine);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    hold.endSignInHold();
+    expect(await done).toBe(true);
+    expect(sent).toEqual([]);
+    await waitFor(() => expect(currentNotice()?.text).toBe("Sukuma wiki bunch is now in your account's basket (3). Nothing was removed; remove it there if you don't want it."));
+  });
+
+  it("+ after the hold changes the account's line by one from its own quantity", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    const { changeQuantityBy } = await import("@/features/cart/basket-actions");
+    const { client, guestLine, sent } = await combinedSetup();
+    hold.startSignInHold();
+    const done = changeQuantityBy(client, guestLine, 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    hold.endSignInHold();
+    expect(await done).toBe(true);
+    expect(sent).toEqual(["PATCH account-line-1 4"]);
+    await waitFor(() => expect(currentNotice()?.text).toMatch(/^Sukuma wiki bunch: 4 in your basket\./));
+  });
+});
+
+describe("Re-review SAF-3: the hold can't be stuck by a clock change or another tab", () => {
+  it("a value further ahead than one hold is ignored and removed", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    window.localStorage.setItem("sokofresh:sign-in-hold", `${Date.now() + 3_600_000}:other-tab`);
+    expect(hold.isSignInHeld()).toBe(false);
+    expect(window.localStorage.getItem("sokofresh:sign-in-hold")).toBeNull();
+  });
+
+  it("a tab ends only its own hold", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    window.localStorage.setItem("sokofresh:sign-in-hold", `${Date.now() + 10_000}:other-tab`);
+    hold.endSignInHold();
+    expect(hold.isSignInHeld()).toBe(true); // the other tab's sign-in is still going
+    window.localStorage.removeItem("sokofresh:sign-in-hold");
+  });
+});
+
+describe("Re-review SAF-6: a refusal without a number still blocks + with a reason", () => {
+  it("after 'not enough in stock' above the low-stock level, + says so", async () => {
+    mockStore().setStock("sukuma-wiki", 15); // above the mock's low-stock level
+    await write("/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 15 });
+    const user = userEvent.setup();
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    const plus = await screen.findByRole("button", { name: "One more Sukuma wiki bunch" });
+    expect(plus).not.toHaveAttribute("aria-disabled", "true");
+    await user.click(plus);
+    await waitFor(() => expect(plus).toHaveAttribute("aria-disabled", "true"));
+    expect(plus).toHaveAccessibleDescription("Not enough in stock for more");
+  });
+});
