@@ -180,3 +180,13 @@ Reviewer: `code-modernization:security-auditor` (read-only; own copy and databas
 | SA-12 | Info | Real-stack CI no longer runs the "no provider" 503 path or sign-up off | Accepted: covered by unit tests (`test_without_an_sms_provider_every_number_gets_503`, `test_with_account_creation_off_…`) |
 
 Local evidence after fixes: `uv run pytest -q` 918 passed; the full real-stack smoke under production settings behind `next start` passed (63 checks, including three sign-ins, merge, sign-out and the doubling round); the SMS file was 0600 in a 0700 folder and the Django log held no code or full number.
+
+## Stage B round 1 (2026-12-09): re-review of `b1dbf39`
+
+Reviewer: `general-purpose` agent (read-only; own copy and database). Suite in its run: 935 passed. R-2, R-3, R-4 PASS (every mutant killed except one equivalent); R-5 PASS with a residue; **R-1 FAIL (incomplete)**.
+
+| ID | Sev. | Finding | Status |
+|---|---|---|---|
+| SB-1 | Medium | Merge still exceeded stock when the item was in stock but the customer's other lines used it all ("limit 0" was treated as sold out): kit overlap gave demand 45 at stock 40; a combined line could be raised; an older merged line could take counted units from the customer's own line | **Fixed**: "sold out" = no stock at all; otherwise a combined line keeps the customer's quantity and a guest-only line is not moved (listed in `items_not_merged`). Five tests (S1, S2, S6, S10, S12), all failing on `b1dbf39`. CONTRACTS.md F-30 and log updated; **Architect to confirm the definition** |
+| SB-2 | Low | PROJECT_STATE headers, Git row, handover step 1 and two settings comments still had old `main` commits and "S-1 proposed" | **Fixed** |
+| — | Note | R-1 tests (b) and (d) are regression guards (passed on the old code too) | Recorded |

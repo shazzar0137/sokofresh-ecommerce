@@ -373,9 +373,13 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
     - Every combined or moved line is capped at what stock allows **after the
       account basket's other lines** (kits count their items), and at 99.
     - Same item in both: quantities added, then capped.
-    - Only when nothing can be bought (limit 0, sold out) is the larger of the
-      two quantities kept, so the line stays visible, flagged and not counted;
-      nothing is dropped (Stage B R-1).
+    - Only when the shop really has none (sold out: no stock at all, whatever
+      the basket holds) is the larger of the two quantities kept, so the line
+      stays visible, flagged and not counted; nothing is dropped (Stage B R-1).
+    - In stock, but the customer's other lines already use all of it (limit 0
+      after them, re-review SB-1): a combined line keeps the customer's own
+      quantity (never raised); a guest-only line is not moved and is listed
+      in ``items_not_merged``, so the basket never asks for more than stock.
     - ``quantity_capped`` counts exactly the lines whose quantity was lowered.
     - New items move across while the account basket has room (50 lines);
       items that do not fit are reported (``lines_not_merged``, with names).
@@ -412,9 +416,13 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
             if target is not None:
                 total = target.quantity + gl.quantity
                 limit = _max_quantity(item, _demand(account_lines, exclude=target))
-                if limit == 0:
+                if _max_quantity(item, {}) == 0:
                     # Sold out: keep the larger quantity (visible, not counted).
                     quantity = max(target.quantity, gl.quantity)
+                elif limit == 0:
+                    # In stock, but the other lines use all of it: keep the
+                    # customer's own quantity, never raise it (SB-1).
+                    quantity = target.quantity
                 else:
                     quantity = min(total, MAX_QUANTITY, limit)
                 if quantity < total:  # lowered by stock or by the 99 limit
@@ -422,7 +430,12 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
                 target.quantity = quantity
                 target.save(update_fields=["quantity", "updated_at"])
                 notice["lines_combined"] += 1
-            elif len(account_lines) < MAX_LINES:
+            elif len(account_lines) < MAX_LINES and not (
+                _max_quantity(item, _demand(account_lines)) == 0 and _max_quantity(item, {}) > 0
+            ):
+                # (A sold-out item moves at its own quantity, shown unavailable;
+                # an in-stock item whose stock the other lines use does not move,
+                # see the else branch.)
                 limit = _max_quantity(item, _demand(account_lines))
                 if 1 <= limit < gl.quantity:
                     gl.quantity = limit
@@ -432,6 +445,8 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
                 account_lines.append(gl)
                 notice["lines_added"] += 1
             else:
+                # Basket full (50 lines), or no stock left for it after the
+                # customer's other lines (SB-1).
                 notice["lines_not_merged"] += 1
                 # Named, so nothing is dropped silently (adversarial ADV-10).
                 # With the shop's own names (Stage A BE-4, FB-8).

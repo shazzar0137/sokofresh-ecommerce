@@ -5,7 +5,7 @@ All notable changes to this project are recorded here. Newest entries first.
 ## [Phase 5 backend] - 2026-12-05 to 2026-12-09 (branch `feature/phase-5-backend`, PR #8 open, not merged)
 
 ### Stage B round 1 (2026-12-09)
-- Merge at sign-in caps every combined or moved line at the stock left after the customer's other lines (kits included); the larger quantity is kept only when sold out; `quantity_capped` counts exactly the lowered lines (R-1).
+- Merge at sign-in caps every combined or moved line at the stock left after the customer's other lines (kits included); the larger quantity is kept only when sold out; `quantity_capped` counts exactly the lowered lines (R-1). When the item is in stock but the customer's other lines use all of it, a combined line is never raised and a guest-only line is not moved (listed in `items_not_merged`; re-review SB-1).
 - Production settings refuse sign-up (S-1) without a delivering SMS backend; the default is pinned off by a test (D-077, R-4).
 - Tests: guest basket lifetime for every kind of change, and later session saves don't move the expiry (R-2, R-3).
 - Docs: `DJANGO_LOGIN_CODE_LIMIT_IP_DAY`, sign-up comment (D-077), PATCH error examples, ordered contract change log (R-5). SEC-4 recorded as KI-034.

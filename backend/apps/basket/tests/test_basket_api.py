@@ -1206,3 +1206,73 @@ def test_r3_a_later_session_save_does_not_move_the_guest_expiry(monkeypatch):
     )
     assert response.status_code == 401  # a code is pending: the session was saved
     assert _session_row(client).expire_date == before
+
+
+# --- Stage B re-review SB-1: in stock, but the customer's other lines use it all ----------
+
+
+def _demand_of(body, part_slug):
+    total = 0
+    for ln in body["lines"]:
+        if ln["kind"] == "product" and ln["product"]["slug"] == part_slug:
+            total += ln["quantity"]
+        elif ln["kind"] == "meal_kit":
+            total += ln["quantity"] * sum(
+                it["quantity"]
+                for it in ln["meal_kit"]["items"]
+                if it["product"]["slug"] == part_slug
+            )
+    return total
+
+
+@pytest.mark.parametrize("per_kit", [1, 2])
+def test_sb1_guest_kit_is_not_moved_when_the_account_uses_all_stock(per_kit):
+    """S10/S1: account P 40 at stock 40 + guest kit using P: the kit is listed as
+    not merged, the basket never asks for more than 40."""
+    user = UserFactory()
+    meal_kit = kit(parts=((per_kit, 40),))
+    part = meal_kit.items.first().product
+    _account_with(user, [(part, 40)])
+    body, notice = _merged(_guest_with([(meal_kit, 5)]), user)
+    assert _demand_of(body, part.slug) == 40
+    assert notice["lines_not_merged"] == 1
+    assert notice["items_not_merged"][0]["slug"] == meal_kit.slug
+    (line,) = body["lines"]
+    assert line["counted_quantity"] == 40 and line["warnings"] == []
+
+
+def test_sb1_combined_line_is_never_raised_when_other_lines_use_the_stock():
+    """S2: account kit uses all 6 + account P 1 + guest P 20 -> P stays 1, capped."""
+    user = UserFactory()
+    meal_kit = kit(parts=((2, 6),))
+    part = meal_kit.items.first().product
+    _account_with(user, [(meal_kit, 3), (part, 1)])
+    body, notice = _merged(_guest_with([(part, 20)]), user)
+    product_line = next(ln for ln in body["lines"] if ln["kind"] == "product")
+    assert product_line["quantity"] == 1
+    assert notice["quantity_capped"] == 1
+
+
+def test_sb1_competing_guest_kits_stay_within_stock():
+    """S6: two guest kits competing for one product never exceed its stock."""
+    user = UserFactory()
+    first = kit(parts=((2, 6),))
+    part = first.items.first().product
+    second = MealKitFactory(price_kes=250)
+    MealKitItemFactory(meal_kit=second, product=part, quantity=2)
+    body, notice = _merged(_guest_with([(first, 3), (second, 3)]), user)
+    assert _demand_of(body, part.slug) <= 6
+    assert notice["lines_not_merged"] == 1
+
+
+def test_sb1_older_guest_line_never_takes_stock_from_the_customer():
+    """S12: the customer's own line keeps all it can count after the merge."""
+    user = UserFactory()
+    meal_kit = kit(parts=((1, 40),))
+    part = meal_kit.items.first().product
+    client = _guest_with([(meal_kit, 5)])  # created before the account line
+    _account_with(user, [(part, 40)])
+    body, notice = _merged(client, user)
+    (line,) = body["lines"]
+    assert line["kind"] == "product" and line["counted_quantity"] == 40
+    assert notice["lines_not_merged"] == 1

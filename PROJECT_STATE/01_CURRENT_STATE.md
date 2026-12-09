@@ -1,6 +1,6 @@
 # 01 Current State
 
-_Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 backend, PR #6 integration corrections merged into PR #5, PR #5 storefront merged 2026-12-04); all 8 CI checks green on `main`. Phase 5 backend on `feature/phase-5-backend`, PR #8 open and not merged; frontend Phase 5 not verified from this session)_
+_Last verified: 2026-12-09 (`origin/main` = `12c8883`: Phase 4 merged and the Phase 5 plan, PR #7. Open: PR #8 Phase 5 backend, PR #9 Phase 5 frontend; neither merged)_
 
 ## Verified on disk
 
@@ -16,7 +16,7 @@ _Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 b
 | Backend design | `backend/documentation/architecture/BACKEND_ANALYSIS_2026-11.md` (accepted, amendments B-1 to B-16) |
 | Testing | `docs/testing/TESTING_STRATEGY.md` (approved) |
 | Roadmap | `docs/IMPLEMENTATION_ROADMAP.md` (approved) |
-| Git | `origin/main` = `e9c9183`: PR #1 and PR #2 (Phase 3, merged 2026-11-27) and PR #4 (Phase 4 backend, merged 2026-11-30). Open: PR #5 (Phase 4 frontend) and PR #6 (Phase 4 integration corrections, base `feature/phase-4-catalogue-slice`). Ruleset "Protect main" active: no deletion, no force push, PR required (0 approvals), required check *Secret scan (gitleaks)* only (KI-020: seven more to add). The owner's local folder was updated to `0e6c91d` with `git pull` on 2026-11-27 (KI-021 resolved; some empty old folders remain, harmless) |
+| Git | `origin/main` = `12c8883` (PR #1–#7 merged: Phase 3, Phase 4, Phase 5 plan). Open: **PR #8** (`feature/phase-5-backend`) and **PR #9** (`feature/phase-5-frontend`), not merged. Merge order: Stage B §14 |
 
 ## Phase 5 backend (branch `feature/phase-5-backend`, PR open, not merged; report `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`)
 
@@ -26,7 +26,7 @@ _Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 b
 | Sign-in | Code-request wrapper: 300/min IP cap → Turnstile → 30/min IP → 3/10 min and 10/day per number → SMS provider + daily budget → pending account (S-1, approved D-077; off in production until live SMS, enforced by `prod.py`) → allauth. allauth sign-up/verify/resend 404. `purge_unverified_accounts` |
 | SMS | `AfricasTalkingSmsBackend` (httpx, sandbox/live by env, no double send), daily budget (Nairobi day), `send_test_sms`. Not live: production default is still `DisabledSmsBackend` |
 | Contract | **v0.3.3** (basket; FB-1 minimums; FB-2 `has_demo_data`; D-079 stock numbers; `items_not_merged` with names); sign-in flow in CONTRACTS.md |
-| Tests | Backend **935 passed** (2026-12-09, Stage B round 1); Real-stack CI signs in, merges and signs out under production settings (CI-only simulated SMS) |
+| Tests | Backend **940 passed** (2026-12-09, Stage B round 1); Real-stack CI signs in, merges and signs out under production settings (CI-only simulated SMS) |
 | Base | `main` is still `12c8883` (PR #7); PR #8 (backend) and PR #9 (frontend) open, not merged |
 | Defaults | Account creation on first code (S-1, D-077) **off in production until live SMS**; `prod.py` refuses it without Africa's Talking (live) or the CI simulated backend; on in dev/tests. SMS backend still `DisabledSmsBackend` |
 

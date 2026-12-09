@@ -1118,8 +1118,8 @@ components:
           items:
             $ref: '#/components/schemas/NotMergedItem'
           nullable: true
-          description: '`basket_merged`: the guest items that did not fit (50 lines),
-            with names.'
+          description: '`basket_merged`: the guest items not moved (basket full, or
+            no stock left after the customer''s other lines), with names.'
       required:
       - code
       - items_not_merged

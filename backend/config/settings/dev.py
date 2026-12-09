@@ -16,8 +16,8 @@ from .base import *  # noqa: E402, F403
 from .base import REST_FRAMEWORK, SECURE_CSP, env  # noqa: E402
 
 DEBUG = True
-# Phase 5 S-1 (proposed): first code creates the account, in development only
-# until the owner approves (base.py keeps it off).
+# S-1 (approved, D-077): first code creates the account. On in development;
+# production keeps it off until live SMS is approved (base.py, prod.py).
 ACCOUNT_SIGNUP_OPEN = env.bool("DJANGO_ACCOUNT_SIGNUP_OPEN", default=True)
 
 # No persistent connections in development: runserver starts a thread per

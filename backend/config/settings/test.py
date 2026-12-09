@@ -12,7 +12,7 @@ os.environ.setdefault(
 from .base import *  # noqa: E402, F403
 
 DEBUG = False
-ACCOUNT_SIGNUP_OPEN = True  # Phase 5 S-1 (proposed); production default is off
+ACCOUNT_SIGNUP_OPEN = True  # S-1 (D-077); production default is off until live SMS
 ALLOWED_HOSTS = ["testserver", "localhost"]
 
 # Fast, insecure hashing is acceptable only for tests.

@@ -367,7 +367,7 @@ export interface components {
             lines_combined: number | null;
             quantity_capped: number | null;
             lines_not_merged: number | null;
-            /** @description `basket_merged`: the guest items that did not fit (50 lines), with names. */
+            /** @description `basket_merged`: the guest items not moved (basket full, or no stock left after the customer's other lines), with names. */
             items_not_merged: components["schemas"]["NotMergedItem"][] | null;
         };
         /**

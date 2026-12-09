@@ -168,7 +168,10 @@ class BasketWarningSerializer(serializers.Serializer):
     items_not_merged = NotMergedItemSerializer(
         many=True,
         allow_null=True,
-        help_text="`basket_merged`: the guest items that did not fit (50 lines), with names.",
+        help_text=(
+            "`basket_merged`: the guest items not moved (basket full, or no stock left "
+            "after the customer's other lines), with names."
+        ),
     )
 
 
