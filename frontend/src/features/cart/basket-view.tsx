@@ -84,7 +84,7 @@ export function BasketView({
     return (
       <div ref={containerRef} tabIndex={-1} role="region" aria-label="Your basket" className="flex flex-col gap-4 outline-none">
         {staleNote}
-        <BasketWarnings basket={basket} />
+        <BasketWarnings basket={basket} onHidden={keepFocus} />
         <EmptyState
           headingLevel={headingLevel}
           icon={<ShoppingBasket aria-hidden="true" className="size-10 text-ink/50" />}
@@ -115,7 +115,7 @@ export function BasketView({
     >
       <div className="flex min-w-0 flex-col gap-4">
         {staleNote}
-        <BasketWarnings basket={basket} />
+        <BasketWarnings basket={basket} onHidden={keepFocus} />
         <PriceChangeReview basket={basket} onDone={keepFocus} />
         <ul aria-label={`Basket items, ${itemCount(basket.item_count)}`} className="flex flex-col divide-y divide-line border-y border-line">
           {basket.lines.map((line) => (
@@ -130,7 +130,7 @@ export function BasketView({
   );
 }
 
-function BasketWarnings({ basket }: { basket: Basket }) {
+function BasketWarnings({ basket, onHidden }: { basket: Basket; onHidden: () => void }) {
   // The merge result is kept for this tab until dismissed (merge-notice.ts).
   const merged = useRememberedMerge();
   const summary = merged ? mergeSummary(merged) : null;
@@ -141,7 +141,15 @@ function BasketWarnings({ basket }: { basket: Basket }) {
       {summary ? (
         <Note tone={(merged?.quantity_capped ?? 0) > 0 || (merged?.lines_not_merged ?? 0) > 0 ? "warning" : "info"}>
           <span>{summary}</span>
-          <Button size="sm" variant="outline" className="mt-2 self-start" onClick={dismissMerge}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2 self-start"
+            onClick={() => {
+              dismissMerge();
+              onHidden(); // the button disappears: keep focus in the basket (integration review UI-4)
+            }}
+          >
             OK<span className="sr-only">, hide this message</span>
           </Button>
         </Note>

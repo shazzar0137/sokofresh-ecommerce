@@ -77,6 +77,18 @@ export function useBasketZoneSync(basket: Basket | undefined): void {
     }
     const basketZone = basket.zone?.slug ?? null;
     const hasBasket = basket.updated_at !== null;
+
+    // The shop no longer serves the area this browser remembers (the basket says
+    // so with zone_unavailable): forget it quietly and never send it again. The
+    // basket explains it in its own note (integration review R-7).
+    const closedZone = basket.warnings.find((w) => w.code === "zone_unavailable")?.zone ?? null;
+    if (closedZone !== null && slug === closedZone) {
+      refused.current.add(closedZone);
+      knownServerZone.current = basketZone;
+      markAreaChoiceSynced();
+      adoptDeliveryArea(basketZone);
+      return;
+    }
     const serverZoneChanged = knownServerZone.current !== basketZone;
     knownServerZone.current = basketZone;
 

@@ -88,6 +88,7 @@ export function MealKitCard({
             kind="meal-kit"
             itemName={`the ${kit.name} kit`}
             label="Add whole kit"
+            accessibleName={`Add whole kit to basket: ${kit.name}`}
             variant="light"
             soldOut={!kit.isAvailable}
             className="md:h-11"

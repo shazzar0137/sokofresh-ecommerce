@@ -255,7 +255,12 @@ test("guest basket on the real API: add, reload, fee from the chosen area, total
   expect(text).toContain(`Delivery to ${basket.zone!.name}`);
 
   await page.getByRole("button", { name: "Checkout" }).click();
-  await expect(page.getByText(/Checkout opens soon/)).toBeVisible();
+  // Scoped to the basket: the same words are also in the screen-reader-only message area (R-10).
+  await expect(
+    page
+      .getByRole("region", { name: "Your basket" })
+      .getByText(/Checkout opens soon/),
+  ).toBeVisible();
 });
 
 /**
@@ -275,6 +280,25 @@ function readSms(path: string): string {
   } catch {
     return ""; // nothing sent yet
   }
+}
+
+/**
+ * The simulated SMS file. In CI the real-backend run must sign in: a missing
+ * E2E_SMS_LOG there is a broken setup, so the test fails instead of skipping
+ * silently (integration review R-9). A plain local run skips.
+ */
+function smsLogOrSkip(): string {
+  const smsLog = process.env.E2E_SMS_LOG;
+  if (!smsLog && process.env.CI) {
+    throw new Error(
+      "E2E_SMS_LOG is not set: Real-stack CI must sign in through the real API (R-9). Check the backend start step in real-stack-ci.yml.",
+    );
+  }
+  test.skip(
+    !smsLog,
+    "needs E2E_SMS_LOG (Real-stack CI's simulated SMS file, or a development Django's SMS log)",
+  );
+  return smsLog!;
 }
 
 /**
@@ -332,20 +356,28 @@ async function signOut(page: import("@playwright/test").Page) {
     .getByRole("button", { name: "Account" })
     .click();
   await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible({
-    timeout: 10_000,
-  }); // the menu now offers Sign in
+  // The panel closes once the new guest basket is read, so wait for the lasting
+  // result, then reopen the menu: it now offers Sign in. (Asserting the link
+  // while the panel was still open raced with it closing.)
+  await expect(page.locator("[data-basket-notice]")).toContainText(
+    /You are signed out\./,
+    { timeout: 10_000 },
+  );
+  const account = page
+    .getByRole("banner")
+    .getByRole("button", { name: "Account" });
+  await expect(account).toHaveAttribute("aria-expanded", "false");
+  await account.click();
+  await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(account).toHaveAttribute("aria-expanded", "false");
 }
 
 test.describe.serial("sign-in against the real API (one at a time)", () => {
   test("sign-in with the real API: guest basket combined; sign-out keeps it; signing in again does not double it (FE-1)", async ({
     page,
   }) => {
-    const smsLog = process.env.E2E_SMS_LOG;
-    test.skip(
-      !smsLog,
-      "needs E2E_SMS_LOG (Real-stack CI's simulated SMS file, or a development Django's SMS log)",
-    );
+    const smsLog = smsLogOrSkip();
     test.slow(); // three sign-ins
     const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(
       6,
@@ -380,7 +412,7 @@ test.describe.serial("sign-in against the real API (one at a time)", () => {
     await expect.poll(() => basketCount(page)).toBe(1);
     // The one-time "combined" result is said after sign-in.
     await expect(page.locator("[data-basket-notice]")).toContainText(
-      /You are signed in\. We added 1 item from before you signed in/,
+      /You are signed in\. We added 1 different item from before you signed in/,
     );
     await page
       .getByRole("banner")
@@ -423,11 +455,7 @@ test.describe.serial("sign-in against the real API (one at a time)", () => {
     context,
     baseURL,
   }) => {
-    const smsLog = process.env.E2E_SMS_LOG;
-    test.skip(
-      !smsLog,
-      "needs E2E_SMS_LOG (Real-stack CI's simulated SMS file, or a development Django's SMS log)",
-    );
+    const smsLog = smsLogOrSkip();
     test.slow();
     const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(
       6,

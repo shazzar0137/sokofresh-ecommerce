@@ -36,6 +36,9 @@ export default function NoticeRegion() {
     const onFocus = () => keepFocusClear(box);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // One Escape does one thing: with a dialog open (basket drawer, area
+        // sheet) it closes that, and a second Escape hides the message (UI-5).
+        if (document.querySelector('[role="dialog"][data-state="open"]')) return;
         dismissNotice();
         setHiddenId(notice.id);
       }

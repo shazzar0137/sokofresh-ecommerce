@@ -108,7 +108,7 @@ describe("delivery-area store (F-6)", () => {
 describe("mergeSummary (API-2)", () => {
   const w = (over: object) => ({ code: "basket_merged" as const, zone: null, lines_added: 0, lines_combined: 0, quantity_capped: 0, lines_not_merged: 0, items_not_merged: [], ...over });
   it("says nothing when nothing happened", () => expect(mergeSummary(w({}))).toBeNull());
-  it("counts moved items", () => expect(mergeSummary(w({ lines_added: 2, lines_combined: 1 }))).toBe("We added 3 items from before you signed in to your account's basket."));
+  it("counts moved items", () => expect(mergeSummary(w({ lines_added: 2, lines_combined: 1 }))).toBe("We added 3 different items from before you signed in to your account's basket."));
   it("mentions lowered quantities, with the 99 limit", () => expect(mergeSummary(w({ lines_combined: 1, quantity_capped: 1 }))).toContain("Some quantities were lowered to what is available (and at most 99 of each item)."));
   it("names the items that did not fit", () =>
     expect(
@@ -121,5 +121,5 @@ describe("mergeSummary (API-2)", () => {
           ],
         }),
       ),
-    ).toBe("2 items could not be added because a basket holds at most 50 different items: Sukuma wiki bunch, Githeri kit."));
+    ).toBe("2 different items from before you signed in could not be added (not in stock, or the basket's limit of 50 different items): Sukuma wiki bunch, Githeri kit."));
 });

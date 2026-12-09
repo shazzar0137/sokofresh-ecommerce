@@ -116,7 +116,7 @@ describe("MealKitCard (FE-10, FE-11)", () => {
     expect(items.map((i) => i.textContent)).toEqual(["Maize flour 2kg", "3 × Sukuma wiki bunch"]);
     expect(card).toHaveTextContent(/KES.360, was KES.400/);
     expect(card).toHaveTextContent(/Save KES.40 on buying the items separately \(KES.400\)/);
-    expect(within(card).getByRole("button", { name: "Add whole kit the Ugali na sukuma kit to basket" })).toBeEnabled();
+    expect(within(card).getByRole("button", { name: "Add whole kit to basket: Ugali na sukuma" })).toBeEnabled();
   });
 
   it("shows no comparison without a saving, names the sold-out item and disables the button", () => {

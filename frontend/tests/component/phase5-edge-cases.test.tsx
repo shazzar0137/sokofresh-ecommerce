@@ -209,7 +209,7 @@ describe("Zone edge cases (QA-6)", () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
     expect(puts).toBe(1); // no loop
     expect(screen.getByText("area: kilimani")).toBeInTheDocument();
-    await waitFor(() => expect(status()).toHaveTextContent(/Your delivery area wasn.t changed/));
+    await waitFor(() => expect(status()).toHaveTextContent("We don't deliver to that area. Choose another area; your basket keeps its delivery area."));
   });
 
   it("a zone the shop no longer serves is explained in the basket", async () => {

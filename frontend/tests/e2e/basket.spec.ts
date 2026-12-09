@@ -91,7 +91,7 @@ test.describe("guest basket", () => {
     await page.goto("/meal-kits");
 
     await ready(page);
-    await page.getByRole("button", { name: /Add whole kit the .* kit to basket/ }).first().click();
+    await page.getByRole("button", { name: /Add whole kit to basket: / }).first().click();
     await basketButton(page, 2);
 
     await page.reload();
@@ -241,7 +241,7 @@ test.describe("sign-in and merging baskets (D-064)", () => {
     await ready(page);
     await signIn(page, phone);
     await expect(page).toHaveURL(/\/basket$/);
-    await expect(page.getByRole("region", { name: "Your basket" }).getByText(/We added \d+ items? from before you signed in/)).toBeVisible();
+    await expect(page.getByRole("region", { name: "Your basket" }).getByText(/We added \d+ different items? from before you signed in/)).toBeVisible();
     await expect(quantityOf(page, "Tomatoes 1kg")).toHaveText(/^3\s*in basket$/);
     await expect(quantityOf(page, "Sukuma wiki bunch")).toHaveText(/^1\s*in basket$/);
 
@@ -374,6 +374,45 @@ test.describe("responsive: basket and sign-in", () => {
   }
 });
 
+test("an area the shop stops serving: /basket sends no zone request, explains it, and the picker asks again (integration review R-7)", async ({ page }) => {
+  await page.goto("/shop");
+  await ready(page);
+  await page.getByRole("button", { name: "Add Sukuma wiki bunch to basket" }).click();
+  await basketButton(page, 1);
+  await page.getByRole("banner").getByRole("button", { name: /Delivery area|Choose your delivery area/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /Ruaka/ }).click();
+  await expect(page.getByRole("banner").getByRole("button", { name: "Delivery area: Ruaka" })).toBeVisible();
+  await expect.poll(async () => (await page.request.get("/api/v1/basket").then((r) => r.json())).zone?.slug).toBe("ruaka");
+
+  // The shop closes Ruaka: the basket answers with no zone and zone_unavailable.
+  await page.route("**/api/v1/basket", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...body,
+        zone: null,
+        delivery: null,
+        total_kes: null,
+        warnings: [...body.warnings, { code: "zone_unavailable", zone: "ruaka", lines_added: null, lines_combined: null, quantity_capped: null, lines_not_merged: null, items_not_merged: null }],
+      },
+    });
+  });
+  const zoneWrites: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/v1/basket/zone")) zoneWrites.push(request.method());
+  });
+  await page.goto("/basket");
+  await ready(page);
+  await expect(page.getByText("We no longer deliver to your chosen area. Choose another area to see the delivery fee.")).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("button", { name: "Delivery area: Choose your area" })).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(zoneWrites).toEqual([]);
+  await expect(page.locator('[data-basket-notice] [role="status"]')).not.toContainText("wasn't changed");
+});
+
 test.describe("other open tabs and small targets (adversarial review)", () => {
   test("a change in one tab shows in the other; signing out clears the other tab's basket at once (ADV-F-1, ADV-F-2)", async ({ page, context }) => {
     test.slow();
@@ -414,7 +453,7 @@ test.describe("other open tabs and small targets (adversarial review)", () => {
     await page.setViewportSize({ width: 360, height: 780 });
     await page.goto("/meal-kits");
     await ready(page);
-    await page.getByRole("button", { name: /Add whole kit the .* kit to basket/ }).first().click();
+    await page.getByRole("button", { name: /Add whole kit to basket: / }).first().click();
     await basketButton(page, 1);
     await page.goto("/basket");
     const toggle = page.locator("summary", { hasText: "What’s in this kit" }).first();

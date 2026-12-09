@@ -106,14 +106,18 @@ export function takeJustSignedIn(): boolean {
 export function mergeSummary(warning: Warning): string | null {
   const moved = (warning.lines_added ?? 0) + (warning.lines_combined ?? 0);
   const parts: string[] = [];
-  if (moved > 0) parts.push(`We added ${moved} ${moved === 1 ? "item" : "items"} from before you signed in to your account's basket.`);
+  // Counted in different items (basket lines), not in units like the header's
+  // "Basket, N items" (integration review UI-7).
+  if (moved > 0) parts.push(`We added ${moved} different ${moved === 1 ? "item" : "items"} from before you signed in to your account's basket.`);
   if ((warning.quantity_capped ?? 0) > 0) parts.push("Some quantities were lowered to what is available (and at most 99 of each item).");
   const notMerged = warning.lines_not_merged ?? 0;
   if (notMerged > 0) {
     // Real names from the API (contract v0.3.3, Stage A FE-3).
     const names = (warning.items_not_merged ?? []).map((item) => item.name_en);
+    // No single reason: an item is left out when it is out of stock or when the
+    // basket would pass 50 different items (backend re-review SB-3).
     parts.push(
-      `${notMerged} ${notMerged === 1 ? "item" : "items"} could not be added because a basket holds at most 50 different items${names.length ? `: ${names.join(", ")}` : ""}.`,
+      `${notMerged} different ${notMerged === 1 ? "item" : "items"} from before you signed in could not be added (not in stock, or the basket's limit of 50 different items)${names.length ? `: ${names.join(", ")}` : ""}.`,
     );
   }
   return parts.length ? parts.join(" ") : null;

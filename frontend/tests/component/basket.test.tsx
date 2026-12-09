@@ -498,13 +498,15 @@ describe("After signing in: the one-time merge result (reviews ARC-4, API-1/2, U
         <BasketNoticeRegion />
       </>,
     );
-    await waitFor(() => expect(status()).toHaveTextContent("You are signed in. We added 1 item from before you signed in to your account's basket."));
+    await waitFor(() => expect(status()).toHaveTextContent("You are signed in. We added 1 different item from before you signed in to your account's basket."));
     // The backend sends it once; later reads no longer carry it, but the basket still shows it.
     renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
-    expect(await screen.findByText("We added 1 item from before you signed in to your account's basket.")).toBeInTheDocument();
+    expect(await screen.findByText("We added 1 different item from before you signed in to your account's basket.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "OK, hide this message" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "OK, hide this message" })).not.toBeInTheDocument());
     expect(window.sessionStorage.getItem("sokofresh:basket-merged")).toBeNull();
+    // Focus stays in the basket, not lost to the page (integration review UI-4).
+    await waitFor(() => expect(screen.getByRole("region", { name: "Your basket" })).toHaveFocus());
   });
 });
 

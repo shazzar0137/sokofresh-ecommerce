@@ -15,6 +15,8 @@ export interface AddButtonProps {
   itemName: string;
   soldOut?: boolean;
   label?: string;
+  /** Spoken name when "label + item + to basket" reads badly (meal kits, integration review UI-6). */
+  accessibleName?: string;
   variant?: "primary" | "light";
   className?: string;
 }
@@ -26,7 +28,7 @@ export interface AddButtonProps {
  * change code loads on first intent. The stepper appears when the basket
  * reader (basket-control.tsx) sees the item.
  */
-export function PlainAddButton({ slug, kind, itemName, soldOut = false, label = "Add", variant = "primary", className }: AddButtonProps) {
+export function PlainAddButton({ slug, kind, itemName, soldOut = false, label = "Add", accessibleName, variant = "primary", className }: AddButtonProps) {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
@@ -48,7 +50,7 @@ export function PlainAddButton({ slug, kind, itemName, soldOut = false, label = 
       ref={ref}
       size="sm"
       variant={variant}
-      aria-label={`${label} ${itemName} to basket`}
+      aria-label={accessibleName ?? `${label} ${itemName} to basket`}
       aria-disabled={busy || undefined}
       aria-busy={busy || undefined}
       data-item-kind={kind}

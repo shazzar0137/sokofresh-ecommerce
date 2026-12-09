@@ -425,3 +425,68 @@ describe("Re-review SAF-6: a refusal without a number still blocks + with a reas
     expect(plus).toHaveAccessibleDescription("Not enough in stock for more");
   });
 });
+
+describe("Integration review R-7: an area the shop no longer serves", () => {
+  it("is forgotten quietly: no zone request, the basket's note explains it", async () => {
+    await write("/api/v1/basket/lines", { product: "sukuma-wiki" });
+    await write("/api/v1/basket/zone", { zone: "ruaka" }, "PUT");
+    const real = await readBasket();
+    let puts = 0;
+    server.use(
+      http.get("*/api/v1/basket", () =>
+        HttpResponse.json({
+          ...real,
+          zone: null,
+          delivery: null,
+          total_kes: null,
+          warnings: [{ code: "zone_unavailable", zone: "ruaka", lines_added: null, lines_combined: null, quantity_capped: null, lines_not_merged: null, items_not_merged: null }],
+        }),
+      ),
+      http.put("*/api/v1/basket/zone", () => {
+        puts += 1;
+        return undefined;
+      }),
+    );
+    function Shown() {
+      const [slug] = useDeliveryArea();
+      return <p>area: {slug ?? "none"}</p>;
+    }
+    // The browser still remembers Ruaka.
+    const { adoptDeliveryArea } = await import("@/features/delivery/delivery-area-store");
+    adoptDeliveryArea("ruaka");
+    renderWithQuery(
+      <>
+        <LiveBasketButton zones={zones} mediaOrigins={[]} />
+        <BasketView zones={zones} mediaOrigins={[]} />
+        <Shown />
+      </>,
+    );
+    expect(await screen.findByText("We no longer deliver to your chosen area. Choose another area to see the delivery fee.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("area: none")).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(puts).toBe(0);
+    expect(currentNotice()?.tone, String(currentNotice()?.text)).not.toBe("error");
+  });
+});
+
+describe("Integration review UI-5: one Escape does one thing", () => {
+  it("with a dialog open, Escape leaves the error message; with none open, it hides it", async () => {
+    const { BasketNoticeRegion } = await import("@/features/cart/basket-notice");
+    renderWithQuery(
+      <>
+        <div role="dialog" data-state="open" aria-label="Basket drawer">
+          drawer
+        </div>
+        <BasketNoticeRegion />
+      </>,
+    );
+    announceBasket("Sold out right now: Tomatoes. Nothing was added.", "error");
+    const message = await screen.findByText("Sold out right now: Tomatoes. Nothing was added.");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(message).toBeVisible(); // the drawer's Escape closed the drawer only
+    screen.getByRole("dialog").setAttribute("data-state", "closed");
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByText("Sold out right now: Tomatoes. Nothing was added.")).toBeNull());
+  });
+});

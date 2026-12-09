@@ -429,3 +429,48 @@ describe("Stage A FE-4: privacy notice (D-080)", () => {
     expect(screen.queryByRole("link", { name: "privacy policy" })).toBeNull();
   });
 });
+
+describe("Integration review R-11: the sign-in hold is renewed after a slow confirmation", () => {
+  it("still holds 25 s after the code was sent when the confirmation took 18 s (one hold is 20 s)", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    const start = new Date("2026-12-09T10:00:00Z").getTime();
+    vi.useFakeTimers({ toFake: ["Date"] }); // only the clock: requests and rendering run normally
+    vi.setSystemTime(start);
+    try {
+      let answerConfirm!: () => void;
+      let answerBasket!: () => void;
+      const confirmReceived = { value: false };
+      const basketRead = { value: false };
+      server.use(
+        http.post("*/_allauth/browser/v1/auth/code/confirm", async () => {
+          confirmReceived.value = true;
+          await new Promise<void>((resolve) => (answerConfirm = resolve));
+          return undefined; // then the normal handler signs in
+        }),
+        http.get("*/api/v1/basket", async () => {
+          basketRead.value = true;
+          await new Promise<void>((resolve) => (answerBasket = resolve));
+          return undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithQuery(<SignInForm />);
+      await enterPhone(user);
+      await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      await waitFor(() => expect(confirmReceived.value).toBe(true));
+      expect(hold.isSignInHeld()).toBe(true);
+
+      vi.setSystemTime(start + 18_000); // the confirmation answers after 18 s
+      answerConfirm();
+      await waitFor(() => expect(basketRead.value).toBe(true));
+      vi.setSystemTime(start + 25_000); // the basket read is slow too
+      expect(hold.isSignInHeld()).toBe(true); // renewed when the confirmation answered
+      answerBasket();
+      await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalled());
+      expect(hold.isSignInHeld()).toBe(false); // and released when done
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

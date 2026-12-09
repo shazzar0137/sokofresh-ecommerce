@@ -72,4 +72,38 @@ describe("stale-while-revalidate cache handler", () => {
     await handler.set("dyn", Promise.resolve(entry(0, 0, 0)));
     expect(await handler.get("dyn", [])).toBeUndefined();
   });
+
+  function failure(timestamp: number) {
+    const failed = entry(timestamp, 1, 1);
+    failed.value = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode("error"));
+        controller.close();
+      },
+    });
+    return failed;
+  }
+
+  it("a failed refresh keeps the last good entry while it is within its expire (integration review R-12, PERF-3)", async () => {
+    let clock = realNow();
+    const handler = createStaleWhileRevalidateHandler(undefined, () => clock);
+    await handler.set("k", Promise.resolve(entry(realNow() - 35_000, 30, 300))); // good, due for a refresh
+    expect((await handler.get("k", []))?.revalidate).toBe(-1);
+    await handler.set("k", Promise.resolve(failure(realNow()))); // the background refresh failed
+    const kept = await handler.get("k", []);
+    expect(await text(kept!.value)).toBe("cached");
+    expect(kept?.revalidate).toBe(30); // not due again straight away…
+    clock += 1_100;
+    expect((await handler.get("k", []))?.revalidate).toBe(-1); // …but a second later
+    await handler.set("k", Promise.resolve(entry(realNow(), 30, 300))); // the next refresh works
+    const fresh = await handler.get("k", []);
+    expect(fresh?.revalidate).toBe(30);
+    expect(await text(fresh!.value)).toBe("cached");
+  });
+
+  it("a failure is stored when there is no good entry to keep (so it stays short-lived)", async () => {
+    const handler = createStaleWhileRevalidateHandler();
+    await handler.set("k", Promise.resolve(failure(realNow())));
+    expect(await text((await handler.get("k", []))!.value)).toBe("error");
+  });
 });

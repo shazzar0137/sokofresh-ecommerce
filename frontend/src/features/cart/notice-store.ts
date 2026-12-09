@@ -26,6 +26,8 @@ function emit(value: Notice | null) {
 
 /** An error the customer has not dismissed yet (review FR-9). */
 let openError: string | null = null;
+/** The message waiting for the next frame: a newer one (or a reset) replaces it. */
+let pending: ReturnType<typeof setTimeout> | null = null;
 
 /** Shows (and announces) one message. */
 export function announceBasket(text: string, tone: NoticeTone = "info", { visible = true }: { visible?: boolean } = {}): void {
@@ -44,7 +46,11 @@ export function announceBasket(text: string, tone: NoticeTone = "info", { visibl
   // Clear first, then fill on the next frame, so a repeated message is announced again.
   emit(null);
   const id = nextId++;
-  setTimeout(() => emit({ id, text, tone, visible }), 50);
+  if (pending) clearTimeout(pending);
+  pending = setTimeout(() => {
+    pending = null;
+    emit({ id, text, tone, visible });
+  }, 50);
 }
 
 /** The customer dismissed the message shown. */
@@ -61,6 +67,8 @@ export function subscribe(listener: () => void) {
 /** For tests only. */
 export function __resetBasketNoticeForTests(): void {
   openError = null;
+  if (pending) clearTimeout(pending);
+  pending = null;
   emit(null);
   nextId = 1;
 }
