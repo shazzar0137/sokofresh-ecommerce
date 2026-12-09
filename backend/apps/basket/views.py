@@ -102,6 +102,18 @@ _CONFLICTS = (
 )
 
 
+# PATCH a line (Stage B R-5, ADV-4): above 99 is refused by validation (422),
+# and a line already exists, so only stock and "no longer on sale" conflicts.
+_PATCH_CONFLICTS = (
+    409,
+    "Today's stock does not allow raising the quantity, or the item is no longer on sale.",
+    [
+        ("insufficient_stock", "Only 3 can be added now.", {"max_quantity": 3}),
+        ("item_unavailable", "This item is not on sale.", {}),
+    ],
+)
+
+
 class BasketAPIView(APIView):
     """Session-aware, CSRF on every write, never cached."""
 
@@ -241,7 +253,7 @@ class BasketLineView(BasketAPIView):
         request=UpdateLineSerializer,
         responses={200: BasketSerializer},
         examples=[OpenApiExample("Quantity", value={"quantity": 3}, request_only=True)],
-        extensions=_errors(_CONFLICTS, _NOT_FOUND_LINE, _VALIDATION, _CSRF, _RATE),
+        extensions=_errors(_PATCH_CONFLICTS, _NOT_FOUND_LINE, _VALIDATION, _CSRF, _RATE),
         tags=["basket"],
     )
     def patch(self, request: Request, line_id) -> Response:

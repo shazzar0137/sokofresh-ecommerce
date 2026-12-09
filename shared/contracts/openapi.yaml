@@ -206,7 +206,8 @@ paths:
                 $ref: '#/components/schemas/Basket'
           description: ''
         '409':
-          description: The basket or today's stock does not allow the change.
+          description: Today's stock does not allow raising the quantity, or the item
+            is no longer on sale.
           content:
             application/problem+json:
               schema:
@@ -228,23 +229,6 @@ paths:
                     status: 409
                     detail: This item is not on sale.
                     code: item_unavailable
-                    errors: []
-                quantity_limit:
-                  value:
-                    type: about:blank
-                    title: Quantity limit
-                    status: 409
-                    detail: At most 99 of one item per basket.
-                    code: quantity_limit
-                    errors: []
-                    max_quantity: 99
-                basket_full:
-                  value:
-                    type: about:blank
-                    title: Basket full
-                    status: 409
-                    detail: A basket can hold at most 50 different items.
-                    code: basket_full
                     errors: []
         '404':
           description: The line is not in this visitor's basket.

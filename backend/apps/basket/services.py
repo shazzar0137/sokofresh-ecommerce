@@ -370,11 +370,15 @@ def acknowledge_prices(request) -> Basket | None:
 def merge_guest_basket(request, user) -> dict[str, int] | None:
     """Combine the session's guest basket into ``user``'s basket, then delete it.
 
-    - Same item in both: quantities added, capped at what stock allows (and 99).
-      If the item is sold out, the larger of the two quantities is kept (the
-      line shows as unavailable; nothing is dropped).
+    - Every combined or moved line is capped at what stock allows **after the
+      account basket's other lines** (kits count their items), and at 99.
+    - Same item in both: quantities added, then capped.
+    - Only when nothing can be bought (limit 0, sold out) is the larger of the
+      two quantities kept, so the line stays visible, flagged and not counted;
+      nothing is dropped (Stage B R-1).
+    - ``quantity_capped`` counts exactly the lines whose quantity was lowered.
     - New items move across while the account basket has room (50 lines);
-      items that do not fit are reported (``lines_not_merged``).
+      items that do not fit are reported (``lines_not_merged``, with names).
     - Zone: the zone of the basket changed most recently (``updated_at``; the
       guest basket wins a tie) if it has one, else the other basket's zone.
     - Idempotent: the guest basket is deleted and the session key removed, so a
@@ -407,12 +411,13 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
             item = gl.product or gl.meal_kit
             if target is not None:
                 total = target.quantity + gl.quantity
-                wanted = min(total, MAX_QUANTITY)
-                others = _demand(account_lines, exclude=target)
-                limit = _max_quantity(item, others)
-                quantity = wanted if limit >= wanted else max(limit, target.quantity, gl.quantity)
-                quantity = min(max(quantity, 1), MAX_QUANTITY)
-                if quantity < total:  # capped by stock or by the 99 limit
+                limit = _max_quantity(item, _demand(account_lines, exclude=target))
+                if limit == 0:
+                    # Sold out: keep the larger quantity (visible, not counted).
+                    quantity = max(target.quantity, gl.quantity)
+                else:
+                    quantity = min(total, MAX_QUANTITY, limit)
+                if quantity < total:  # lowered by stock or by the 99 limit
                     notice["quantity_capped"] += 1
                 target.quantity = quantity
                 target.save(update_fields=["quantity", "updated_at"])

@@ -923,7 +923,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description The basket or today's stock does not allow the change. */
+            /** @description Today's stock does not allow raising the quantity, or the item is no longer on sale. */
             409: {
                 headers: {
                     [name: string]: unknown;

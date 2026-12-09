@@ -1,6 +1,8 @@
 # 00 Handover
 
-_Last updated: 2026-12-05 (Phase 5 backend done on `feature/phase-5-backend`, PR open, not merged; frontend Phase 5 not verified here)_
+_Last updated: 2026-12-09 (Stage B round 1 backend fixes R-1…R-5 on `feature/phase-5-backend`, PR #8 not merged; `main` still `12c8883`)_
+
+> **2026-12-09, Stage B round 1 (backend, PR #8):** R-1 merge caps every combined or moved line at the stock left after the customer's other lines (kits included), keeping the larger quantity only when sold out; R-2/R-3 lifetime tests (every change type; later session saves don't move the expiry); R-4 `prod.py` refuses sign-up without a delivering SMS backend, and a test pins the production default off (D-077); R-5 docs (`.env.example`, CHANGELOG, contract PATCH example, ordered change log). SEC-4 recorded as **KI-034** (follow-up PR, before live SMS). Backend tests: **935 passed**. Not started: P5-MFA, BE-10, KI-034 (follow-up PR).
 
 > **2026-12-08, Stage A backend round (PR #8):** owner decisions D-076…D-086 recorded. Must-fix items done: **BE-1** (CI-only simulated SMS under production settings, guarded in `prod.py`; Real-stack smoke now signs in, checks the merge, signs out, signs in again), **BE-2** (guest basket 30 days since last change, D-078), **BE-3 + BE-4** (contract **v0.3.3**: exact stock numbers only at/below low stock, D-079; `items_not_merged` with names), **BE-12** (inactive zone "ignored with a warning"). Not in this PR: P5-MFA + BE-10 (D-081/D-085/D-086) → follow-up PR before Phase 6; BE-5…BE-8 before deployment. **Frontend next:** merge `feature/phase-5-backend` (no rebase), then FE-1 (real-backend sign-in test: `E2E_SMS_LOG` is already set in Real-stack CI), FE-2, FE-3 (v0.3.3 types: `items_not_merged` is now objects; `max_quantity` may be absent), FE-4.
 

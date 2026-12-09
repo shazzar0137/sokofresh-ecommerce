@@ -23,11 +23,12 @@ _Last verified: 2026-12-05 (`origin/main` = `583a62f`: Phase 4 complete (PR #4 b
 | Area | State (verified by tests on the branch) |
 |---|---|
 | Basket | `apps/basket`: guest and customer baskets, 5 endpoints (`/api/v1/basket…`), prices from the catalogue, aggregate stock (kits count items, shared stock allocated in basket order), 99/line and 50 lines (API + DB trigger), warnings, delivery fee/free threshold, merge on sign-in (D-064), CSRF for guests, read-only admin, `purge_guest_baskets` |
-| Sign-in | Code-request wrapper: 300/min IP cap → Turnstile → 30/min IP → 3/10 min and 10/day per number → SMS provider + daily budget → pending account (S-1, proposed) → allauth. allauth sign-up/verify/resend 404. `purge_unverified_accounts` |
+| Sign-in | Code-request wrapper: 300/min IP cap → Turnstile → 30/min IP → 3/10 min and 10/day per number → SMS provider + daily budget → pending account (S-1, approved D-077; off in production until live SMS, enforced by `prod.py`) → allauth. allauth sign-up/verify/resend 404. `purge_unverified_accounts` |
 | SMS | `AfricasTalkingSmsBackend` (httpx, sandbox/live by env, no double send), daily budget (Nairobi day), `send_test_sms`. Not live: production default is still `DisabledSmsBackend` |
-| Contract | v0.3.1 (basket; FB-1 minimums; FB-2 `has_demo_data`); sign-in flow in CONTRACTS.md |
-| Tests | Backend: see the completion report for the final count on the PR head; frontend 584 Vitest passing after contract regeneration; Real-stack CI green on PR #8 |
-| Defaults | Account creation on first code (S-1) **off in production** until approved, on in dev/tests; SMS backend still `DisabledSmsBackend` |
+| Contract | **v0.3.3** (basket; FB-1 minimums; FB-2 `has_demo_data`; D-079 stock numbers; `items_not_merged` with names); sign-in flow in CONTRACTS.md |
+| Tests | Backend **935 passed** (2026-12-09, Stage B round 1); Real-stack CI signs in, merges and signs out under production settings (CI-only simulated SMS) |
+| Base | `main` is still `12c8883` (PR #7); PR #8 (backend) and PR #9 (frontend) open, not merged |
+| Defaults | Account creation on first code (S-1, D-077) **off in production until live SMS**; `prod.py` refuses it without Africa's Talking (live) or the CI simulated backend; on in dev/tests. SMS backend still `DisabledSmsBackend` |
 
 ## Phase 3 as merged to `main` (PR #1; integration review: `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`)
 
