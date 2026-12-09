@@ -1045,3 +1045,234 @@ def test_a_failed_write_does_not_extend_the_guest_session():
     before = _session_row(client).expire_date
     assert add(client, product(stock=0)).status_code == 409
     assert _session_row(client).expire_date == before
+
+
+# --- Stage B R-1: merge never goes above the stock left (kits included) -------------------
+
+
+def _guest_with(lines):
+    """A guest client whose basket holds ``lines`` [(item, qty)], set directly so
+    quantities above stock (stock fell after adding) are possible."""
+    client = Client()
+    add(client, product(stock=99))  # creates the guest basket and session
+    basket = Basket.objects.get(user__isnull=True)
+    basket.lines.all().delete()
+    for item, quantity in lines:
+        key = "product" if hasattr(item, "category_id") else "meal_kit"
+        BasketLine.objects.create(
+            basket=basket, quantity=quantity, price_seen_kes=item.price_kes, **{key: item}
+        )
+    return client
+
+
+def _account_with(user, lines):
+    basket, _ = Basket.objects.get_or_create(user=user)
+    for item, quantity in lines:
+        key = "product" if hasattr(item, "category_id") else "meal_kit"
+        BasketLine.objects.create(
+            basket=basket, quantity=quantity, price_seen_kes=item.price_kes, **{key: item}
+        )
+
+
+def _merged(client, user):
+    client.force_login(user)
+    body = client.get(BASKET).json()
+    notice = next((w for w in body["warnings"] if w["code"] == "basket_merged"), None)
+    return body, notice
+
+
+def test_r1_combined_line_is_capped_at_stock():
+    """(a) account 10 + guest 5 at stock 3 -> 3, reported as capped."""
+    user = UserFactory()
+    item = product(stock=3)
+    _account_with(user, [(item, 10)])
+    body, notice = _merged(_guest_with([(item, 5)]), user)
+    (line,) = body["lines"]
+    assert line["quantity"] == 3 and line["warnings"] == []
+    assert notice["lines_combined"] == 1 and notice["quantity_capped"] == 1
+
+
+def test_r1_guest_only_line_above_stock_is_capped():
+    """(b) a guest line above stock moves across at the stock level."""
+    user = UserFactory()
+    item = product(stock=5)
+    body, notice = _merged(_guest_with([(item, 8)]), user)
+    (line,) = body["lines"]
+    assert line["quantity"] == 5
+    assert notice["lines_added"] == 1 and notice["quantity_capped"] == 1
+
+
+def test_r1_kit_and_product_overlap_never_above_stock():
+    """(c) the account's kit uses the product's stock; merged lines never exceed it."""
+    user = UserFactory()
+    meal_kit = kit(parts=((2, 6),))  # 2 units of one product per kit, 6 in stock
+    part = meal_kit.items.first().product
+    _account_with(user, [(meal_kit, 2), (part, 1)])  # demand 5 of 6
+    body, notice = _merged(_guest_with([(part, 3)]), user)
+    quantities = {ln["kind"]: ln["quantity"] for ln in body["lines"]}
+    assert quantities == {"meal_kit": 2, "product": 2}  # 1 + 3 capped to 6 - 4
+    demand = 2 * quantities["meal_kit"] + quantities["product"]
+    assert demand <= 6
+    assert notice["quantity_capped"] == 1
+
+
+def test_r1_moved_line_counts_the_account_kits():
+    user = UserFactory()
+    meal_kit = kit(parts=((2, 6),))
+    part = meal_kit.items.first().product
+    _account_with(user, [(meal_kit, 2)])  # demand 4 of 6
+    body, _ = _merged(_guest_with([(part, 5)]), user)
+    product_line = next(ln for ln in body["lines"] if ln["kind"] == "product")
+    assert product_line["quantity"] == 2
+
+
+def test_r1_sold_out_line_is_kept_flagged_and_not_counted():
+    """(d) sold out: the line stays (larger quantity), is unavailable and counts 0."""
+    user = UserFactory()
+    gone = product(stock=0)
+    both = product(stock=0)
+    _account_with(user, [(both, 2)])
+    body, notice = _merged(_guest_with([(gone, 3), (both, 4)]), user)
+    by_slug = {ln["product"]["slug"]: ln for ln in body["lines"]}
+    assert by_slug[gone.slug]["quantity"] == 3
+    assert by_slug[both.slug]["quantity"] == 4
+    for line in by_slug.values():
+        assert line["is_available"] is False and line["counted_quantity"] == 0
+    assert body["subtotal_kes"] == 0
+
+
+def test_r1_capped_is_not_reported_when_nothing_was_lowered():
+    user = UserFactory()
+    item = product(stock=20)
+    _account_with(user, [(item, 2)])
+    _, notice = _merged(_guest_with([(item, 3)]), user)
+    assert notice["quantity_capped"] == 0 and notice["lines_combined"] == 1
+
+
+# --- Stage B R-2 / R-3: every kind of change restarts the 30 days -------------------------
+
+
+@pytest.mark.parametrize("change", ["add", "patch", "remove", "zone", "review"])
+def test_r2_basket_changed_on_day_20_survives_a_purge_on_day_45(monkeypatch, change):
+    from datetime import timedelta
+
+    from django.core.management import call_command
+    from django.utils import timezone
+
+    start = timezone.now()
+    client = Client()
+    keep, other = product(stock=50), product(stock=50)
+    add(client, keep, 2)
+    add(client, other, 1)
+    zone = DeliveryZoneFactory()
+    line_id = next(
+        ln["id"] for ln in client.get(BASKET).json()["lines"] if ln["product"]["slug"] == other.slug
+    )
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(days=20))
+    response = {
+        "add": lambda: add(client, keep, 1),
+        "patch": lambda: patch(client, line_id, 3),
+        "remove": lambda: client.delete(f"{LINES}/{line_id}"),
+        "zone": lambda: client.put(
+            f"{BASKET}/zone", {"zone": zone.slug}, content_type="application/json"
+        ),
+        "review": lambda: client.post(f"{BASKET}/review"),
+    }[change]()
+    assert response.status_code == 200
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(days=45))
+    call_command("purge_guest_baskets")
+    body = client.get(BASKET).json()  # session still valid on day 45
+    assert any(ln["product"]["slug"] == keep.slug for ln in body["lines"])
+    assert Basket.objects.filter(user__isnull=True).count() == 1
+
+
+def test_r3_a_later_session_save_does_not_move_the_guest_expiry(monkeypatch):
+    """R-3: e.g. a sign-in code request on day 10 saves the session but is not a
+    basket change: the absolute expiry set on day 0 stays."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    start = timezone.now()
+    client = Client()
+    add(client, product())
+    before = _session_row(client).expire_date
+    monkeypatch.setattr(timezone, "now", lambda: start + timedelta(days=10))
+    response = client.post(
+        "/_allauth/browser/v1/auth/code/request",
+        {"phone": "+254799000123"},
+        content_type="application/json",
+        headers={"X-Turnstile-Token": "t"},
+    )
+    assert response.status_code == 401  # a code is pending: the session was saved
+    assert _session_row(client).expire_date == before
+
+
+# --- Stage B re-review SB-1: in stock, but the customer's other lines use it all ----------
+
+
+def _demand_of(body, part_slug):
+    total = 0
+    for ln in body["lines"]:
+        if ln["kind"] == "product" and ln["product"]["slug"] == part_slug:
+            total += ln["quantity"]
+        elif ln["kind"] == "meal_kit":
+            total += ln["quantity"] * sum(
+                it["quantity"]
+                for it in ln["meal_kit"]["items"]
+                if it["product"]["slug"] == part_slug
+            )
+    return total
+
+
+@pytest.mark.parametrize("per_kit", [1, 2])
+def test_sb1_guest_kit_is_not_moved_when_the_account_uses_all_stock(per_kit):
+    """S10/S1: account P 40 at stock 40 + guest kit using P: the kit is listed as
+    not merged, the basket never asks for more than 40."""
+    user = UserFactory()
+    meal_kit = kit(parts=((per_kit, 40),))
+    part = meal_kit.items.first().product
+    _account_with(user, [(part, 40)])
+    body, notice = _merged(_guest_with([(meal_kit, 5)]), user)
+    assert _demand_of(body, part.slug) == 40
+    assert notice["lines_not_merged"] == 1
+    assert notice["items_not_merged"][0]["slug"] == meal_kit.slug
+    (line,) = body["lines"]
+    assert line["counted_quantity"] == 40 and line["warnings"] == []
+
+
+def test_sb1_combined_line_is_never_raised_when_other_lines_use_the_stock():
+    """S2: account kit uses all 6 + account P 1 + guest P 20 -> P stays 1, capped."""
+    user = UserFactory()
+    meal_kit = kit(parts=((2, 6),))
+    part = meal_kit.items.first().product
+    _account_with(user, [(meal_kit, 3), (part, 1)])
+    body, notice = _merged(_guest_with([(part, 20)]), user)
+    product_line = next(ln for ln in body["lines"] if ln["kind"] == "product")
+    assert product_line["quantity"] == 1
+    assert notice["quantity_capped"] == 1
+
+
+def test_sb1_competing_guest_kits_stay_within_stock():
+    """S6: two guest kits competing for one product never exceed its stock."""
+    user = UserFactory()
+    first = kit(parts=((2, 6),))
+    part = first.items.first().product
+    second = MealKitFactory(price_kes=250)
+    MealKitItemFactory(meal_kit=second, product=part, quantity=2)
+    body, notice = _merged(_guest_with([(first, 3), (second, 3)]), user)
+    assert _demand_of(body, part.slug) <= 6
+    assert notice["lines_not_merged"] == 1
+
+
+def test_sb1_older_guest_line_never_takes_stock_from_the_customer():
+    """S12: the customer's own line keeps all it can count after the merge."""
+    user = UserFactory()
+    meal_kit = kit(parts=((1, 40),))
+    part = meal_kit.items.first().product
+    client = _guest_with([(meal_kit, 5)])  # created before the account line
+    _account_with(user, [(part, 40)])
+    body, notice = _merged(client, user)
+    (line,) = body["lines"]
+    assert line["kind"] == "product" and line["counted_quantity"] == 40
+    assert notice["lines_not_merged"] == 1

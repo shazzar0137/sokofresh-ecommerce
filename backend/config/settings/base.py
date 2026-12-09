@@ -184,11 +184,12 @@ ACCOUNT_LOGIN_BY_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}
 ACCOUNT_PHONE_VERIFICATION_ENABLED = True
 ACCOUNT_PHONE_VERIFICATION_CODE_FORMAT = {"numeric": True, "length": 6, "dashed": False}
 ACCOUNT_PHONE_VERIFICATION_TIMEOUT = 5 * 60  # same as login codes (the SMS text says so)
-# Phase 5 proposal S-1 (D-067, awaiting Architect/owner): the first successful
-# sign-in code creates the customer account, through the code-request view
-# (apps/accounts/views.py) after Turnstile and the limits; allauth's own sign-up
-# endpoint stays disabled (config/urls.py). **Off by default** (production
-# unchanged) until the owner approves; development and tests switch it on.
+# S-1, approved (D-077): the first successful sign-in code creates the customer
+# account, through the code-request view (apps/accounts/views.py) after
+# Turnstile and the limits; allauth's own sign-up endpoint stays disabled
+# (config/urls.py). **Off by default in production until live SMS is approved**
+# (D-077); prod.py refuses it without a delivering SMS backend. Development and
+# tests switch it on.
 ACCOUNT_SIGNUP_OPEN = env.bool("DJANGO_ACCOUNT_SIGNUP_OPEN", default=False)
 ACCOUNT_PREVENT_ENUMERATION = True
 # Tighter than allauth's defaults for SMS codes (each code costs money and is a

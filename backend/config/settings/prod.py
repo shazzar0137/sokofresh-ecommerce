@@ -13,6 +13,7 @@ from django.utils.module_loading import import_string
 
 from .base import *  # noqa: F403
 from .base import (
+    ACCOUNT_SIGNUP_OPEN,
     ADMIN_URL,
     AFRICASTALKING_API_KEY,
     AFRICASTALKING_SANDBOX,
@@ -209,11 +210,24 @@ else:
         raise ImproperlyConfigured("TURNSTILE_SITE_KEY must be the site's real Turnstile key.")
     if not TURNSTILE_SECRET_KEY or TURNSTILE_SECRET_KEY.startswith(_TEST_KEY_PREFIXES):
         raise ImproperlyConfigured("TURNSTILE_SECRET_KEY must be the site's real Turnstile secret.")
+from apps.notifications.sms import AfricasTalkingSmsBackend  # noqa: E402
+
+# D-077 (Stage B R-4): account creation on the first code stays off in
+# production until live SMS is approved. It may only be switched on together
+# with a backend that really delivers codes: Africa's Talking (live, checked
+# below) or the CI-only simulated backend. With any other backend new customers
+# would be told a code was sent when none can be.
+if ACCOUNT_SIGNUP_OPEN and not (
+    issubclass(_sms_backend, AfricasTalkingSmsBackend) or _ci_simulated_sms
+):
+    raise ImproperlyConfigured(
+        "DJANGO_ACCOUNT_SIGNUP_OPEN needs SMS_BACKEND=Africa's Talking (or the CI "
+        "simulated backend); it stays off until live SMS is approved (D-077)."
+    )
 if GUEST_BASKET_MAX_IDLE_DAYS < 1:
     raise ImproperlyConfigured("DJANGO_GUEST_BASKET_MAX_IDLE_DAYS must be 1 or more.")
 if SMS_DAILY_BUDGET < 1:
     raise ImproperlyConfigured("SMS_DAILY_BUDGET must be 1 or more.")
-from apps.notifications.sms import AfricasTalkingSmsBackend  # noqa: E402
 
 if issubclass(_sms_backend, AfricasTalkingSmsBackend):
     if not AFRICASTALKING_USERNAME or not AFRICASTALKING_API_KEY:

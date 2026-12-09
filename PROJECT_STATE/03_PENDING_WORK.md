@@ -1,6 +1,6 @@
 # 03 Pending Work
 
-_Updated 2026-12-07. Phase 4 complete and merged (`main` = `583a62f`). Phase 5 backend (PR #8) and frontend (`feature/phase-5-frontend`) built, PRs open, not merged; Architect verification next._
+_Updated 2026-12-09. `main` = `12c8883`. Phase 5 code on PR #8 (backend) and PR #9 (frontend), Stage B remediation in progress; neither merged._
 
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).

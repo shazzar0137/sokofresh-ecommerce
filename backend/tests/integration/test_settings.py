@@ -481,3 +481,48 @@ def test_production_refuses_a_guest_basket_lifetime_below_one_day(days):
         "check", env_overrides={**PROD_ENV, "DJANGO_GUEST_BASKET_MAX_IDLE_DAYS": days}
     )
     assert "DJANGO_GUEST_BASKET_MAX_IDLE_DAYS must be 1 or more" in result.stderr
+
+
+# --- Stage B R-4 (D-077): sign-up stays off in production unless SMS really works -----------
+
+
+def _prod_setting(name: str, env: dict[str, str]) -> str:
+    result = run_manage(
+        "shell",
+        "-c",
+        f"from django.conf import settings; print(settings.{name})",
+        env_overrides=env,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.strip().splitlines()[-1]
+
+
+def test_production_sign_up_is_off_when_unset():
+    assert _prod_setting("ACCOUNT_SIGNUP_OPEN", PROD_ENV) == "False"
+
+
+@pytest.mark.parametrize("backend", ["apps.notifications.sms.DisabledSmsBackend", ""])
+def test_production_refuses_sign_up_without_a_delivering_sms_backend(backend):
+    env = {**PROD_ENV, "DJANGO_ACCOUNT_SIGNUP_OPEN": "true"}
+    if backend:
+        env["SMS_BACKEND"] = backend
+    result = run_manage("check", env_overrides=env)
+    assert result.returncode != 0
+    assert "DJANGO_ACCOUNT_SIGNUP_OPEN needs SMS_BACKEND" in result.stderr
+
+
+def test_production_allows_sign_up_with_live_africas_talking():
+    env = {
+        **PROD_ENV,
+        "DJANGO_ACCOUNT_SIGNUP_OPEN": "true",
+        "SMS_BACKEND": "apps.notifications.sms.AfricasTalkingSmsBackend",
+        "AFRICASTALKING_USERNAME": "sokofresh",
+        "AFRICASTALKING_API_KEY": "not-a-real-key",
+        "AFRICASTALKING_SANDBOX": "false",
+    }
+    assert _prod_setting("ACCOUNT_SIGNUP_OPEN", env) == "True"
+
+
+def test_ci_simulated_sms_allows_sign_up_in_ci():
+    env = {**PROD_ENV, **CI_SMS, "DJANGO_ACCOUNT_SIGNUP_OPEN": "true"}
+    assert _prod_setting("ACCOUNT_SIGNUP_OPEN", env) == "True"
