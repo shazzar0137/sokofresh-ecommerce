@@ -1,6 +1,6 @@
 # Phase 5 Integration and Release Gate Review (Accounts and Basket)
 
-_Date: 2026-12-09. Reviewer: Project Architect (Claude). Stage B of the Phase 5 Architect brief, round 1, on the heads below. Stage A (audit, owner decisions D-076…D-086, remediation register) is in `docs/reviews/PHASE_5_STAGE_A_COORDINATION.md`._
+_Date: 2026-12-09 (round 1) and 2026-12-10 (round 2). Reviewer: Project Architect (Claude). Stage B of the Phase 5 Architect brief. **Round 2 decision: §15.** Round 1 text below is kept as it was. Stage A (audit, owner decisions D-076…D-086, remediation register) is in `docs/reviews/PHASE_5_STAGE_A_COORDINATION.md`._
 
 ## 1. Executive summary and decision
 
@@ -257,3 +257,64 @@ Not verifiable here:
 7. Owner merges PR #9.
 
 Owner decisions: O-13 before Phase 6; O-4 in Phase 8.
+
+## 15. Round 2 (2026-12-10): re-check of the remediation, and final decision
+
+### 15.1 State checked
+
+| Item | Value |
+|---|---|
+| `main` | `12c8883` |
+| PR #8 | `feature/phase-5-backend` @ **`e34650f`** (3 new commits: `b1dbf39` R-1…R-5, `5d8a054` SB-1/SB-2, `e34650f` docs). Clean |
+| PR #9 | `feature/phase-5-frontend` @ **`a0c6ccf`**. It merged the backend with merge commit `4b9c99d` (no rebase, no force-push), then added `09a50ee` (R-6…R-13), `c7007d9`, `411cd9c` and `a0c6ccf`. Clean |
+| CI on `e34650f` | All green. pytest **940 passed**; Playwright 116 passed / 34 skipped; Real-stack 7 passed; budget 167.8 KB |
+| CI on `a0c6ccf` | All green. pytest 940; Playwright **184 passed** / 44 skipped; Real-stack **10 passed** (sign-in, merge, sign-out, hold); budget **169.8 KB** |
+
+### 15.2 Architect re-verification (production settings, through Next.js)
+
+| Check | Result |
+|---|---|
+| Smoke `real-stack-smoke.sh` | **63 PASS / 0 FAIL** |
+| R-1 merge (`/tmp/me5/r1.py`, fresh numbers) | **8/8 PASS**: account 10 + guest 5 at stock 3 → 3, `quantity_capped` 1; a guest-only line above stock moves capped at stock; kit/product overlap both ways stays within stock; sold out → line kept, counted 0 |
+| R-10 real-backend Playwright, 3 consecutive runs | **10/10, 10/10, 10/10** |
+| Logs | 35 codes sent; 0 codes and 0 full phone numbers in the Django and Next.js logs |
+| R-5 docs | CHANGELOG `[Phase 5 backend]` heading restored; KI-034 recorded; `.env.example` complete (sign-up sample `=false`) |
+
+### 15.3 Independent counter-checks (fresh reviewers who wrote none of this code and did none of the earlier reviews)
+
+| Reviewer | Agent | Result |
+|---|---|---|
+| rb (backend R-1…R-5, SB-1) | general-purpose | **All fixed.** 940 passed; ruff clean; no migrations; contract byte-identical. With the old merge code, 7 of the 11 new tests fail. R-2/R-3 mutants killed. R-4 checked with real `prod.py` imports (sign-up refused unless the backend is Africa's Talking live or CI simulated). |
+| rf (frontend R-6…R-13, R-5 CHANGELOG) | general-purpose, real Chrome | **All fixed.** R-6: no header control covered at 768/1024/1280 at 200% text; Account works by mouse. R-7: a closed zone sends no PUT and shows no wrong error; a real 422 gets its own message. R-8: the last area can be reached at 360 px and 200% text. R-9: fails under CI without `E2E_SMS_LOG`. R-10: 10/10 ×4. R-11…R-13: each fix reverted → its test failed. Vitest **785 passed**; axe **0 violations in 18 scans**; no sideways scroll. |
+
+New findings (none Critical, High or Medium):
+
+| ID | Sev. | Finding | Class |
+|---|---|---|---|
+| RB-1 | Low (borderline Medium) | A kit with one sold-out part moves across at its full quantity. Moved lines keep their older `created_at`, so after that part is restocked the guest kit can take stock the customer's own line was using. Reproduced: the customer's line drops to counted 0, with warnings shown. No money is charged in Phase 5 | **Fix before Phase 6 checkout** (backend): apply the SB-1 check per kit part, or give moved lines `created_at = now`; add a test |
+| RB-2 | Low | No test for a moved guest line exactly stock + 1 | With RB-1 |
+| RB-3 | Info | A combined line already above stock before the merge stays above it when other lines use the stock; the guest's units are never added | Accepted (the excess existed before the merge; flagged and not counted) |
+| RB-4 | Info | CHANGELOG sub-heading levels; older handover lines mention v0.3.1/v0.3.2 | Optional tidy-up |
+| RF-1 | Low | At 768 px and 200% text the open Account panel extends 71 px below the window until one scroll | Optional: `max-h` + `overflow-auto` or scroll into view; add a y check |
+| RF-2 | Low | The one-Escape guard is protected only by the e2e test (jsdom cannot reproduce it) | Accepted (e2e runs in CI) |
+| RF-3 | Info | An equivalent mutant in the SWR handler | None |
+| RF-4 | Info | Budget at 169.8 of 170 KB | Owner decision **O-13** |
+
+### 15.4 Final decision
+
+**CONDITIONAL PASS: PR #8 and PR #9 may be merged by the owner.**
+
+- Every Stage B acceptance criterion now passes (criterion 6 fixed and verified on the real stack and by an independent reviewer). The 200%-text gate is met.
+- CI is green on both exact heads. No secrets were found. No Critical, High or Medium findings are open.
+- Conditions, owner-visible and recorded, none blocking the merge:
+  1. RB-1 (with RB-2) fixed **before Phase 6 checkout** charges counted quantities.
+  2. **Not deployable:** KI-007 (staff MFA, D-081), KI-014/PERF-2/ADV-2 (client IP and shared limits), KI-013, KI-023, KI-027.
+  3. **No live SMS** until D-085, D-086, KI-034 (SEC-4), SEC-2 and ADV-3 are done (follow-up PR).
+  4. Owner decisions: **O-13** (JS budget) before Phase 6; O-4 (SMS budget) in Phase 8.
+
+### 15.5 Merge order (owner)
+
+1. On PR #8, choose **"Create a merge commit"**. Do **not** squash: the frontend branch already contains these exact backend commits, and squashing would make GitHub show them twice. Merge into `main`.
+2. Open PR #9. If GitHub has not switched its base to `main` automatically (it does when the backend branch is deleted), click **Edit** next to the title and set **base: main**. The PR then shows only frontend changes. Wait for CI on it: Real-stack CI reruns the real-backend checks against the merged backend.
+3. When every check is green, merge PR #9 with **"Create a merge commit"**.
+4. Phase 6 does not start until: the follow-up backend PR (staff MFA D-081, plus D-085, D-086, KI-034, SEC-2, ADV-3) is planned per D-081; O-13 is decided; and RB-1 is scheduled as Phase 6's first backend task.
