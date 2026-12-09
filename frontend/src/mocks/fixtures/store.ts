@@ -457,18 +457,29 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
       let capped = 0;
       let notMerged = 0;
       const notMergedItems: S["NotMergedItem"][] = [];
+      // The same rule as the backend's merge_guest_basket (Stage B R-1, SB-1;
+      // integration review §16 X-2), line for line:
+      //   sold out in the shop → shared line keeps the larger quantity; a
+      //     guest-only line moves at its own quantity (shown unavailable);
+      //   in stock but the account's other lines use all of it → shared line
+      //     keeps the account's quantity; a guest-only line is not moved and is
+      //     listed in items_not_merged;
+      //   otherwise min(total, 99, what is left); guest-only capped at what is left.
+      const noLines: BasketState = { ...saved, lines: [] };
       for (const line of guest.lines) {
         const same = saved.lines.find((l) => l.kind === line.kind && l.slug === line.slug);
+        const shopHasNone = maxFor(noLines, line.kind, line.slug) === 0;
         if (same) {
           const total = same.quantity + line.quantity;
-          const wanted = Math.min(total, MAX_QUANTITY);
           const limit = maxFor(saved, line.kind, line.slug, same.id);
-          // Sold out or short: never below the larger of the two quantities (nothing dropped).
-          const quantity = Math.min(Math.max(limit >= wanted ? wanted : Math.max(limit, same.quantity, line.quantity), 1), MAX_QUANTITY);
+          let quantity: number;
+          if (shopHasNone) quantity = Math.max(same.quantity, line.quantity);
+          else if (limit === 0) quantity = same.quantity;
+          else quantity = Math.min(total, MAX_QUANTITY, limit);
           if (quantity < total) capped += 1;
           same.quantity = quantity;
           combined += 1;
-        } else if (saved.lines.length < MAX_LINES) {
+        } else if (saved.lines.length < MAX_LINES && !(maxFor(saved, line.kind, line.slug) === 0 && !shopHasNone)) {
           const limit = maxFor(saved, line.kind, line.slug);
           let quantity = line.quantity;
           if (limit >= 1 && limit < quantity) {
@@ -478,6 +489,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
           saved.lines.push({ ...line, id: newLineId(), quantity }); // a sold-out item moves across too
           added += 1;
         } else {
+          // Basket full (50 lines), or no stock left for it after the account's other lines.
           notMerged += 1;
           const named = line.kind === "product" ? productBody(line.slug) : kitRecord(line.slug);
           notMergedItems.push({ kind: line.kind, slug: line.slug, name_en: named?.name_en ?? line.slug, name_sw: named?.name_sw ?? null });
