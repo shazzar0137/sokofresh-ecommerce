@@ -2,6 +2,18 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 5 frontend, Stage B round 1] - 2026-12-09 (branch `feature/phase-5-frontend`, PR #9 open, not merged)
+
+### Fixed
+- Header at 200% text: items wrap and Account and Basket stay on screen; the Account panel stays inside the window at every width (R-6).
+- An area the basket reports as closed is cleared quietly and not sent again; a refused area has its own message (R-7).
+- The delivery-area sheet scrolls as one area, so the last area can be reached on small phones with large text (R-8).
+- A failed catalogue refresh no longer replaces the last good answer before it expires (R-12).
+- Focus after hiding the merge note, one Escape per action, whole-kit button names, merge-notice counts with a neutral reason (R-13, SB-3).
+
+### Tests
+- Real-stack CI fails, instead of skipping, if it cannot sign in (R-9); the real-backend spec is stable when run 3 times locally (R-10); fake-clock test for the renewed sign-in hold (R-11).
+
 ## [Phase 5 frontend, Stage A] - 2026-12-08 (branch `feature/phase-5-frontend`, PR #9 open, not merged)
 
 ### Added

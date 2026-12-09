@@ -35,12 +35,12 @@ Decisions recorded: D-070 (Turnstile CSP on `/sign-in` only), D-071 (confirmed-o
 
 | Check | Result |
 |---|---|
-| Vitest (unit, component, integration, contract, jsdom axe) | **779 passed** (Stage A) |
+| Vitest (unit, component, integration, contract, jsdom axe) | **785 passed** (Stage B round 1) |
 | ESLint, TypeScript | clean |
-| Production build + `check:production` | passed; first load **169.7 KB** gzip of 170 KB (0.3 KB left) |
-| Playwright, full suite against the production build and stub backend (final code) | **183 passed, 31 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
+| Production build + `check:production` | passed; first load **169.8 KB** gzip of 170 KB (0.2 KB left) |
+| Playwright, full suite against the production build and stub backend (final code) | **193 passed, 35 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
 | Basket browser spec, repeated 3× | 114/114 (commit `047a36c`) |
-| Real Django, **production settings** with the CI-only simulated SMS (local, as in Real-stack CI) | **10 passed**: catalogue, guest basket, sign-in journey (merge, sign-out, no doubling, combine), sign-in hold with a second tab |
+| Real Django, **production settings** with the CI-only simulated SMS (local, as in Real-stack CI) | **20 passed** (desktop and mobile), 3 runs in a row outside CI and once with CI=1 (Stage B R-10): catalogue, guest basket, sign-in journey (merge, sign-out, no doubling, combine), sign-in hold with a second tab |
 | GitHub (commit `4e676ab`) | All checks green. **Real-stack CI: real-backend 10 passed, 0 skipped**, including the sign-in journey (FE-1) and the sign-in hold (FE-2) against production-settings Django |
 
 No real SMS was sent; the mocks use a fixed simulated code, and no phone numbers, codes or session values appear in logs or reports.
@@ -58,9 +58,11 @@ Six independent reviews and two re-reviews (security, architecture, performance 
 
 - **Stage A round (2026-12-08):** backend branch merged in; FE-1 (sign-in tested against production-settings Django in Real-stack CI, closing the ARC-3 / KI-032 gap), FE-2 (sign-in hold in all tabs), FE-3 (contract v0.3.3), FE-4 (privacy notice, D-080); independent re-review with no Critical/High/Medium, SAF-1…SAF-7 fixed. See review report §7.
 
+- **Stage B round 1 (2026-12-09):** backend Stage B merged in (`4b9c99d`); R-6…R-13 and SB-3 fixed with tests (`09a50ee`); independent re-review found 1 Medium (SBR-1: one Escape still did two things in a real browser), fixed with real-browser tests (`c7007d9`); Lows fixed or recorded as KI-035. See review report §8.
+
 ## 5. Branch, commits, PR
 
-Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed). **PR #9**, base `feature/phase-5-backend`; Stage A commits `7b22b4c` (merge of the backend branch), `2119001`, `4e676ab`. **Not merged.**
+Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed). **PR #9**, base `feature/phase-5-backend`; Stage A commits `7b22b4c` (merge of the backend branch), `2119001`, `4e676ab`; Stage B round 1 `4b9c99d` (merge), `09a50ee`, `c7007d9`. **Not merged.**
 
 ## 6. Environment variable for deployment
 
@@ -71,10 +73,11 @@ Branch `feature/phase-5-frontend`, frontend commits `c517445` … (latest pushed
 - **Owner (decided 2026-12-07):** P5-DEL in Phase 7 (D-082), privacy notice built (D-080; policy page + ODPC before go-live), product detail page in Phase 6 (D-084). Still open: the JS budget before Phase 6 (O-13).
 - **Backend:** FB-6 and FB-8 done (BE-1, BE-4); FB-7 is BE-5, before deployment.
 - **Frontend Low:** PERF-4, QA-13 remainder, SEC-4, KI-033 (second tab's header count). KI-028 (b, c) done in Stage A (FE-2).
-- **Budget:** 169.7 of 170 KB; Phase 6 needs more splitting or the owner's decision on a new budget (KI-018).
+- **Frontend Low (Stage B):** KI-035 (SWR handler refinements, Account panel alignment).
+- **Budget:** 169.8 of 170 KB; Phase 6 needs more splitting or the owner's decision on a new budget (KI-018).
 - Carried: KI-007, KI-013, KI-014, KI-015, KI-016, KI-023, KI-027 (deployment).
 
 ## 8. Exact next action
 
-1. Architect Stage B on both heads.
-2. Owner: merge PR #8 first; then this branch merges `main` (no force-push), the real-backend checks rerun, PR #9's base is changed to `main`, and the owner merges it (Stage A §5).
+1. Architect Stage B round 2 on both heads.
+2. Owner merges PR #8; then this branch merges `main` (no force-push) and the real-backend checks are rerun; the Architect confirms PR #9 and the owner merges it (Stage B §14).

@@ -210,3 +210,36 @@ The backend branch (Stage A BE-1…BE-4, contract v0.3.3) was merged into the fr
 | SAF-7 | Info | `/\\host` passed the privacy-policy path check | Refused |
 
 **Final verification (Stage A):** Vitest 779 passed; typecheck, lint, `api:check` clean; build + `check:production` 169.7 KB of 170 KB; Playwright 183 passed, 31 skipped; real-backend against production-settings Django (local, CI-like): 10 passed, no retries. Real-stack CI result on the PR.
+
+## 8. Stage B round 1 (2026-12-09, integration review §10)
+
+`origin/feature/phase-5-backend` (Stage B R-1…R-5) merged in (merge commit `4b9c99d`, no rebase or force-push); the restored "[Phase 5 backend]" CHANGELOG heading kept (R-5). Fixes R-6…R-13 and SB-3: commit `09a50ee`; re-review fixes: `c7007d9`.
+
+| ID | Fix | Test (fails without the fix) |
+|---|---|---|
+| R-6 (UI-1) | Header wraps (flex-wrap, `order`, search on its own row at large text); Account panel positioned against the header | `responsive.spec.ts`: 200% text at 768/1024/1280, `elementFromPoint` on Account and Basket, no sideways scroll, panel inside the window |
+| R-7 (UI-2) | A `zone_unavailable` area matching the browser's choice is cleared quietly and never sent; a zone 422 has its own message | Component test; `basket.spec.ts` "closed area": no `PUT /basket/zone`, correct note, picker asks again |
+| R-8 (UI-3) | The area sheet is one scroll area | `responsive.spec.ts`: last area reachable and choosable at 360 px / 200% |
+| R-9 (QA-10) | Real-backend sign-in tests throw under `CI` when `E2E_SMS_LOG` is missing | Checked locally: CI=1 without it → fails with the R-9 message |
+| R-10 | "Checkout opens soon" scoped to the basket region; the sign-out helper now waits for "You are signed out" and reopens the menu (the old check raced with the panel closing) | Real-backend spec 3× locally outside CI: **20/20 each**; once with CI=1: 20/20 |
+| R-11 (QA-6) | (test) | `sign-in.test.tsx`: fake clock, confirm held 18 s, hold still on, then released |
+| R-12 (PERF-3) | A failed refresh never replaces a good unexpired entry; retried after 1 s | Unit tests (kept entry, due again after 1.1 s, refreshed entry replaces it, failure stored when nothing good) |
+| R-13 (UI-4…7) | Focus kept after hiding the merge note; one Escape per action; "Add whole kit to basket: {name}"; "N different item(s)" counts | Component tests; real-browser Escape tests (below) |
+| SB-3 | Reason worded neutrally: "(not in stock, or the basket's limit of 50 different items)" | `phase5-helpers` unit test |
+
+**Local run note:** the backend allows 50 code requests per address per day; repeated local runs reached it ("Too many codes…"). The counters were cleared in the disposable local database; no setting was changed.
+
+**Independent re-review** (general-purpose agent with a shell, disposable worktree on its own ports, commit `09a50ee`): Vitest 784 passed; typecheck, lint clean; `responsive.spec.ts` + `basket.spec.ts` desktop 52 passed; mutation runs for R-6, R-7, R-8, R-11, R-12, UI-4 killed. Findings:
+
+| ID | Severity | Finding | Outcome |
+|---|---|---|---|
+| SBR-1 | Medium | UI-5 did not work in a real browser: Radix removes the dialog before the message area's `document` listener looks, so one Escape closed the drawer (or Account panel) **and** hid an error; the component test used a static fake dialog | **Fixed** (`c7007d9`): listener on `window`, capture phase (runs before Radix); an open Account panel counts as an overlay. Two real-browser tests (drawer, Account menu) fail with the old listener |
+| SBR-2 | Low | Notice-store pending-timer change had no test | **Fixed**: fake-timer test; fails without `clearTimeout` |
+| SBR-3 | Low | SWR test could not tell a kept entry from a refreshed one | **Fixed**: refreshed entry has its own body |
+| SBR-4 | Low | SWR: a second background refresh can start while `set()` reads the old entry; a tag-staled good entry is not kept on failure; `failedAt` can outlive entries; failures recognised by `expire ≤ 5` | **Recorded KI-035** (extra backend load only, never wrong data) |
+| SBR-5 | Low | Account panel is aligned to the header, not the button, at lg/xl | **Recorded KI-035** (visual; stays on screen as R-6 requires) |
+| SBR-6 | Nit | Zone 422 message claimed the basket keeps an area it may not have | **Fixed**: "We don't deliver to that area. Please choose another area." The contract describes 422 for `/basket/zone` only as "Invalid request body"; noted for the Backend session (contract not edited here) |
+| SBR-7 | Nit | Double blank lines | Fixed |
+
+**Final verification (`c7007d9`):** Vitest **785 passed**; typecheck, lint, `api:check` clean; build + `check:production` **169.8 KB** of 170 KB; Playwright (stub backend) **193 passed, 35 skipped**; real-backend against production-settings Django (local): 3× **20/20** outside CI (R-10), 20/20 with CI=1.
+

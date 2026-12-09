@@ -1,6 +1,6 @@
 # 03 Pending Work
 
-_Updated 2026-12-09. `main` = `12c8883`. Phase 5 code on PR #8 (backend) and PR #9 (frontend), Stage B remediation in progress; neither merged._
+_Updated 2026-12-09 (frontend Stage B round 1 done). `main` = `12c8883`. Phase 5 code on PR #8 (backend) and PR #9 (frontend), Stage B remediation in progress; neither merged._
 
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).
@@ -69,6 +69,7 @@ _Updated 2026-12-09. `main` = `12c8883`. Phase 5 code on PR #8 (backend) and PR 
 - [x] Stage A backend must-fix items BE-1, BE-2, BE-3, BE-4, BE-12 (PR #8, 2026-12-08).
 - [ ] **Backend follow-up PR (after PR #8, before Phase 6):** P5-MFA (D-081) + BE-10 (D-085 SMS reserve for verified accounts, D-086 fixed minimum response time). Required before live SMS.
 - [ ] Backend before deployment: BE-5 ("has basket" hint cookie, with KI-014), BE-6 (BSEC-4), BE-7 (Turnstile hostname/action), BE-8 (`client_ip()` /64, with KI-014).
+- [x] **Frontend Stage B round 1** (2026-12-09): backend Stage B merged in (`4b9c99d`, merge); R-5 CHANGELOG heading kept; R-6…R-13 and SB-3 fixed with tests (`09a50ee`); independent re-review SBR-1 (Medium) fixed (`c7007d9`), Lows fixed or KI-035. Pushed; Architect Stage B round 2 next.
 - [x] **Frontend Stage A** (2026-12-08): backend branch merged into `feature/phase-5-frontend` (merge, no rebase); FE-1 (sign-in test in Real-stack CI), FE-2 (sign-in hold in all tabs), FE-3 (v0.3.3), FE-4 (privacy notice) done and independently re-reviewed (SAF-1…SAF-7 fixed). Pushed; Architect Stage B next.
 - [ ] Before go-live: privacy policy page (set `NEXT_PUBLIC_PRIVACY_POLICY_URL`) and ODPC registration (D-080).
 - [ ] **Owner:** run the Africa's Talking sandbox check on your own computer (`backend/documentation/integrations/AFRICAS_TALKING.md`).
