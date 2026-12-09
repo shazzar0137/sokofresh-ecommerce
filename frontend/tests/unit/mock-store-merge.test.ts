@@ -167,4 +167,41 @@ describe("mock store merge = backend merge_guest_basket (X-2)", () => {
     expect(quantities).toEqual({ "fresh-milk-1l": 1, "sukuma-wiki": 2 });
     expect(note).toMatchObject({ lines_added: 1, quantity_capped: 0, lines_not_merged: 0 });
   });
+
+  it("a line moved earlier in the same merge counts: a later guest-only line it leaves no stock for is not moved", () => {
+    const { store, signIn, add, read } = setUp();
+    signIn("saved");
+    add("saved", "product", "fresh-milk-1l", 1);
+    add("guest", "meal_kit", "ugali-na-sukuma", 1); // moves first, uses 3 sukuma
+    add("guest", "product", "sukuma-wiki", 2);
+    store.setStock("sukuma-wiki", 3);
+    signIn("guest");
+    const { quantities, note } = read("guest");
+    expect(quantities).toEqual({ "fresh-milk-1l": 1, "ugali-na-sukuma": 1 });
+    expect(note).toMatchObject({ lines_added: 1, lines_not_merged: 1, items_not_merged: [{ slug: "sukuma-wiki" }] });
+  });
+
+  it("shared line above 99: capped at 99 (backend MAX_QUANTITY)", () => {
+    const { store, signIn, add, read } = setUp();
+    store.setStock("sukuma-wiki", 200);
+    signIn("saved");
+    add("saved", "product", "sukuma-wiki", 60);
+    add("guest", "product", "sukuma-wiki", 50);
+    signIn("guest");
+    const { quantities, note } = read("guest");
+    expect(quantities).toEqual({ "sukuma-wiki": 99 });
+    expect(note).toMatchObject({ lines_combined: 1, quantity_capped: 1 });
+  });
+
+  it("a kit sold out through one part (2 bunches, 3 per kit): the larger quantity is kept", () => {
+    const { store, signIn, add, read } = setUp();
+    signIn("saved");
+    add("saved", "meal_kit", "ugali-na-sukuma", 1);
+    add("guest", "meal_kit", "ugali-na-sukuma", 2);
+    store.setStock("sukuma-wiki", 2);
+    signIn("guest");
+    const { quantities, note } = read("guest");
+    expect(quantities).toEqual({ "ugali-na-sukuma": 2 });
+    expect(note).toMatchObject({ lines_combined: 1, quantity_capped: 1 });
+  });
 });

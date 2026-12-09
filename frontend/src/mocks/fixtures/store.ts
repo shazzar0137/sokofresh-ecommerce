@@ -492,7 +492,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
           // Basket full (50 lines), or no stock left for it after the account's other lines.
           notMerged += 1;
           const named = line.kind === "product" ? productBody(line.slug) : kitRecord(line.slug);
-          notMergedItems.push({ kind: line.kind, slug: line.slug, name_en: named?.name_en ?? line.slug, name_sw: named?.name_sw ?? null });
+          notMergedItems.push({ kind: line.kind, slug: line.slug, name_en: named?.name_en ?? line.slug, name_sw: named?.name_sw || null }); // backend: `name_sw or None`
         }
       }
       const guestIsNewer = !saved.updatedAt || (guest.updatedAt ?? "") >= saved.updatedAt;
