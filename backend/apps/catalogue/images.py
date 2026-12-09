@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.validators import FileExtensionValidator
-from PIL import Image, ImageOps
+from PIL import Image, ImageCms, ImageOps
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_IMAGE_PIXELS = 25_000_000  # e.g. 5000 x 5000; larger is refused (decompression bombs)
@@ -73,6 +73,24 @@ def meal_kit_image_path(instance, filename: str) -> str:
     return _random_name("meal-kits", filename)
 
 
+# BSEC-3: the stored file's extension follows the detected format, never the
+# uploaded file name (a PNG named "photo.jpg" is stored as .png).
+_EXTENSIONS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
+# BSEC-2: a colour profile is kept only if it is a real ICC profile of normal
+# size; otherwise it is dropped (it could carry arbitrary hidden bytes).
+MAX_ICC_PROFILE_BYTES = 64 * 1024
+
+
+def _valid_icc_profile(data) -> bytes | None:
+    if not isinstance(data, bytes) or not data or len(data) > MAX_ICC_PROFILE_BYTES:
+        return None
+    try:
+        ImageCms.ImageCmsProfile(io.BytesIO(data))
+    except (OSError, TypeError, ValueError, ImageCms.PyCMSError):
+        return None
+    return data
+
+
 _SAVE_OPTIONS = {
     "JPEG": {"format": "JPEG", "quality": 85, "optimize": True},
     "PNG": {"format": "PNG", "optimize": True},
@@ -81,7 +99,10 @@ _SAVE_OPTIONS = {
 
 
 def reencode_image(file) -> ContentFile:
-    """A clean copy of the image: same format, upright, no metadata or extra bytes."""
+    """A clean copy of the image: same format, upright, no metadata or extra bytes.
+
+    The returned file's ``name`` is ``image.<ext>`` for the detected format.
+    """
     file.seek(0)
     try:
         opened = Image.open(file)
@@ -97,7 +118,7 @@ def reencode_image(file) -> ContentFile:
             clean = ImageOps.exif_transpose(image)
             if image_format == "JPEG" and clean.mode not in ("RGB", "L"):
                 clean = clean.convert("RGB")
-            icc_profile = image.info.get("icc_profile")
+            icc_profile = _valid_icc_profile(image.info.get("icc_profile"))
             # Drop everything Pillow would copy (comments, XMP, EXIF); keep only
             # the colour profile so phone photos keep their colours (RR-5).
             clean.info = {}
@@ -110,13 +131,14 @@ def reencode_image(file) -> ContentFile:
             raise ValidationError(
                 "Upload a valid JPEG, PNG or WebP image.", code="invalid_image"
             ) from exc
-    return ContentFile(buffer.getvalue())
+    return ContentFile(buffer.getvalue(), name=f"image.{_EXTENSIONS[image_format]}")
 
 
 def store_clean_copy(field_file) -> None:
     """Re-encode a newly uploaded file before the model row is saved."""
     if field_file and not getattr(field_file, "_committed", True):
         clean = reencode_image(field_file)
-        field_file.save(field_file.name, clean, save=False)
+        # upload_to gives a random name; the extension comes from clean.name.
+        field_file.save(clean.name, clean, save=False)
         # Width/height fields (if any) describe the stored copy.
         field_file.field.update_dimension_fields(field_file.instance, force=True)

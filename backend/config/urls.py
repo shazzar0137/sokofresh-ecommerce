@@ -9,6 +9,7 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.accounts.views import request_login_code
 from apps.core.views import not_found
 
 DISABLED_ALLAUTH_ROUTES = (
@@ -22,9 +23,21 @@ DISABLED_ALLAUTH_ROUTES = (
     # unthrottled-by-us place to guess staff passwords (finding BSEC-2).
     "auth/login",
     "auth/reauthenticate",
+    # Re-authentication by code would send SMS without Turnstile or our limits
+    # (adversarial ADV-6); SokoFresh does not use re-authentication.
+    "auth/reauthenticate/code/request",
+    "auth/reauthenticate/code/confirm",
+    "auth/reauthenticate/code/resend",
     "auth/email/verify/resend",
     "auth/password/request",
     "auth/password/reset",
+    # Phase 5: accounts are created only through the code request below (S-1),
+    # after Turnstile and the limits; allauth's sign-up and its phone-verification
+    # steps would be a second way in. Code resend is not offered (request again).
+    "auth/signup",
+    "auth/phone/verify",
+    "auth/phone/verify/resend",
+    "auth/code/resend",
 )
 
 urlpatterns = [
@@ -33,6 +46,8 @@ urlpatterns = [
     # cannot be used to send SMS/email to arbitrary addresses or reset staff
     # passwords (findings SEC-8, RSEC-3). Revisit when each is designed.
     *[path(f"_allauth/browser/v1/{route}", not_found) for route in DISABLED_ALLAUTH_ROUTES],
+    # Turnstile, atomic limits, SMS budget and account creation, then allauth.
+    path("_allauth/browser/v1/auth/code/request", request_login_code),
     path("_allauth/", include("allauth.headless.urls")),
     path(settings.ADMIN_URL, admin.site.urls),
 ]

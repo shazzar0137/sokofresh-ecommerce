@@ -1,6 +1,6 @@
 # 03 Pending Work
 
-_Updated 2026-12-05. Phase 4 complete and merged (`main` = `583a62f`). Phase 5 approved to start; plan in `docs/PHASE_5_PLAN.md`; no Phase 5 code yet._
+_Updated 2026-12-09. `main` = `12c8883`. Phase 5 code on PR #8 (backend) and PR #9 (frontend), Stage B remediation in progress; neither merged._
 
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).
@@ -58,12 +58,22 @@ _Updated 2026-12-05. Phase 4 complete and merged (`main` = `583a62f`). Phase 5 a
 - [x] Backend: D-055; catalogue, inventory, store settings, zones; admin + audit log; 7 public read endpoints; contract v0.2.0; demo seed; Schemathesis; 6 reviews + re-review (2026-11-30, branch).
 - [x] Frontend: header, home, shop, search, meal kits, zone list picker against the real API (CONTRACTS.md F-9..F-20); cache server fetches 30 s; acceptance at 360/768/1280 px, axe clean (2026-12-01, PR #5; `frontend/documentation/quality/PHASE_4_FRONTEND_COMPLETION_REPORT.md`).
 - [ ] **Owner:** commit the CI visual baselines from the `visual-baselines-ci` artifact (KI-016).
-- [ ] Backend: answer FB-1 to FB-5 (CONTRACTS.md): price minimums in the contract, store-level demo flag, seed announcement duplicate, suggestion ranking, kit-name language.
+- [x] (2026-12-05, Phase 5 branch) Backend: answer FB-1 to FB-5 (CONTRACTS.md): price minimums in the contract, store-level demo flag, seed announcement duplicate, suggestion ranking, kit-name language.
 - [ ] Frontend follow-ups (Low, reviews): header links to Shop / Meal kits and account entry (UX-7, D-13); product detail page (FE-07); image load failure fallback; WebKit project.
 - [ ] Backend later: `/sources/{slug}` farm profile (priority S).
 - [x] Phase 4 integration and quality gate (2026-12-02): `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`; corrections in PR #6.
 - [x] Owner merged PR #6 and PR #5 (2026-12-04); `main` = `583a62f`, CI green.
 - [ ] **Phase 5 (Accounts & basket):** follow `docs/PHASE_5_PLAN.md` — Backend B-1…B-12, Frontend F-1…F-10; Architect verification §9 at the end.
+- [x] **Backend Phase 5** (B-1…B-12) on `feature/phase-5-backend`: PR open, **not merged** (`backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`).
+- [x] **Owner (2026-12-07):** S-0, S-1, guest lifetime, KI-029/030/031 decided (D-076…D-086). Still open: production `SMS_DAILY_BUDGET` (Phase 8), JS budget (before Phase 6).
+- [x] Stage A backend must-fix items BE-1, BE-2, BE-3, BE-4, BE-12 (PR #8, 2026-12-08).
+- [ ] **Backend follow-up PR (after PR #8, before Phase 6):** P5-MFA (D-081) + BE-10 (D-085 SMS reserve for verified accounts, D-086 fixed minimum response time). Required before live SMS.
+- [ ] Backend before deployment: BE-5 ("has basket" hint cookie, with KI-014), BE-6 (BSEC-4), BE-7 (Turnstile hostname/action), BE-8 (`client_ip()` /64, with KI-014).
+- [ ] **Frontend (after merging the backend branch):** FE-1…FE-4 (Stage A §4).
+- [ ] **Owner:** run the Africa's Talking sandbox check on your own computer (`backend/documentation/integrations/AFRICAS_TALKING.md`).
+- [ ] **Frontend:** build F-1…F-10 against contract v0.3.1; send `X-Turnstile-Token`; review the provisional basket error wording in `src/api/errors.ts`; use `store-settings.has_demo_data` (FB-2).
+- [ ] Phase 8: schedule `purge_unverified_accounts` and `purge_guest_baskets` daily (host cron), next to `purge_expired_cache` hourly; schedule `clearsessions`.
+- [ ] Backend Low items from the Phase 5 reviews (completion report §Outstanding): BSEC-4 permission re-grants, pytest-randomly not installed, global network guard for tests, basket smoke checks through the rewrite.
 - [ ] **Owner:** confirm P5-MFA (staff MFA, KI-007) and P5-DEL (account deletion request, FR-43) for Phase 5 (plan §3).
 - [ ] Integration-review Low items left open (report §7): BSEC-2/3/4/8/9, A11Y-3, A11Y-4/API-9, INT-3/5/6/7/8, API-4..8, QA-5/11/12, PERF-4..8; PERF-1 stale-while-revalidate (Phase 5).
 
@@ -73,10 +83,10 @@ See `docs/IMPLEMENTATION_ROADMAP.md` (Phases 4–10): catalogue slice; accounts 
 ## Security
 - [x] Admin login attempt limits (per IP and per account), PR #2 (BSEC-1).
 - [ ] Phase 5: staff MFA (KI-007, D-031) **before any deployment**; then remove `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA`.
-- [ ] Phase 5: Turnstile on code requests + daily SMS budget (KI-012) **before enabling a real SMS provider**.
+- [x] Phase 5 branch: Turnstile on code requests + atomic daily SMS budget (KI-012). Before live SMS also settle KI-029, KI-030 and the owner's sandbox check.
 - [x] Coverage report in CI with an 85% minimum, branch and subprocess coverage (PR #2).
 - [x] Phase 4: Schemathesis with the first real endpoints (2026-11-30). time-machine in Phase 5–6.
-- [ ] Phase 5: move anonymous/user/sign-in throttles to the atomic counter (KI-024).
+- [x] Phase 5 branch: anonymous/user/basket/code-request throttles on the atomic counter (KI-024).
 - [ ] Phase 8: separate migration-owner and runtime database roles (KI-025); response compression at the edge.
 - [ ] Phase 8: schedule `manage.py purge_expired_cache` (host cron); proxy must overwrite `X-Forwarded-Proto`; origin not directly reachable.
 - [ ] Threat model and data classification (Phase 3/4).

@@ -51,6 +51,22 @@ jobs:
       DJANGO_TRUSTED_PROXY_COUNT: "0"
       DJANGO_CSRF_TRUSTED_ORIGINS: https://www.sokofresh.example
       DJANGO_ACCEPT_ADMIN_WITHOUT_MFA: "true"
+      # No Cloudflare account in CI: Cloudflare's public always-pass test keys,
+      # which production refuses without this CI-only flag (Phase 5, B-8).
+      DJANGO_ALLOW_TURNSTILE_TEST_KEYS: "true"
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+      TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
+      # Stage A BE-1: CI-only simulated SMS under production settings. Codes go to
+      # a private file in this job's RUNNER_TEMP (SMS_CI_OUTBOX_FILE and
+      # E2E_SMS_LOG are set in the start step below; never printed, never
+      # uploaded), so the smoke script and the real-backend browser tests can sign
+      # in. Production refuses this backend unless DJANGO_ALLOW_CI_SIMULATED_SMS is
+      # set on a CI runner (CI=true, set by GitHub) with Cloudflare's test keys and
+      # no Africa's Talking credentials (config/settings/prod.py).
+      SMS_BACKEND: apps.notifications.sms.CiFileSmsBackend
+      DJANGO_ALLOW_CI_SIMULATED_SMS: "true"
+      # S-1 (D-077): on in CI so a new number can sign in; production default stays off.
+      DJANGO_ACCOUNT_SIGNUP_OPEN: "true"
       # Image links must be absolute https in production (KI-023); nothing is fetched from it here.
       DJANGO_MEDIA_URL: https://media.sokofresh.example/
     steps:
@@ -91,6 +107,11 @@ jobs:
           echo "::add-mask::$STOREFRONT_SERVER_KEY"
           export STOREFRONT_SERVER_KEY DJANGO_STOREFRONT_SERVER_KEY="$STOREFRONT_SERVER_KEY"
           echo "STOREFRONT_SERVER_KEY=$STOREFRONT_SERVER_KEY" >> "$GITHUB_ENV"
+          # Private folder for the simulated SMS file (BE-1, re-review SA-4).
+          SMS_CI_OUTBOX_FILE="$RUNNER_TEMP/ci-sms/outbox.txt"
+          export SMS_CI_OUTBOX_FILE
+          echo "SMS_CI_OUTBOX_FILE=$SMS_CI_OUTBOX_FILE" >> "$GITHUB_ENV"
+          echo "E2E_SMS_LOG=$SMS_CI_OUTBOX_FILE" >> "$GITHUB_ENV"
           (cd backend && uv run python manage.py migrate --noinput)
           # Sample catalogue for the Phase 4 checks (demo records, never real data).
           # The seed refuses production settings by design (backend SEC-6); as the backend

@@ -93,27 +93,43 @@ No sign-in. GET (and HEAD, OPTIONS) only; other methods are 405. Shapes: the con
 
 Data rules: stock is `stock.status` (`in_stock` / `low` / `out_of_stock`) with `quantity_left` only when low (never the exact stock otherwise); supplier contacts, sort orders and admin-only settings are never returned; `is_demo` marks sample data from the demo seed command.
 
+## Endpoints (Phase 5: basket)
+
+Guests and signed-in customers. Writes need `X-CSRFToken`, guests included. Every response is the whole basket (`Basket` in the contract) with `Cache-Control: private, no-store`. Errors are RFC 9457 with `code`; `insufficient_stock` and `quantity_limit` add `max_quantity`.
+
+| Method and path | Purpose | Errors |
+|---|---|---|
+| `GET /api/v1/basket` | Read the basket (an empty one if none; reading never creates one) | — |
+| `POST /api/v1/basket/lines` `{"product": slug}` or `{"meal_kit": slug}`, `quantity` 1–99 (default 1) | Add (adds to an existing line) | 409 `item_unavailable`, `insufficient_stock`, `quantity_limit`, `basket_full`; 422 validation |
+| `PATCH /api/v1/basket/lines/{id}` `{"quantity": n}` | Set a quantity (lowering is always allowed) | 404, 409, 422 |
+| `DELETE /api/v1/basket/lines/{id}` | Remove a line | 404 |
+| `PUT /api/v1/basket/zone` `{"zone": slug \| null}` | Choose or clear the delivery area (active zones only) | 422 |
+| `POST /api/v1/basket/review` | Accept today's prices (clears `price_changed` warnings) | — |
+
+Rules: prices and totals always come from the catalogue (never from the request); stock is checked across the whole basket (kits count their items) but **never reserved**; unavailable lines stay in the basket but are not counted; warnings explain what changed (`unavailable`, `limited_stock`, `price_changed`, `zone_unavailable`, `basket_merged`). At sign-in the guest basket is merged into the account basket (quantities added and capped; the most recently changed basket's area wins). Limit: 60 basket writes per minute. A guest basket lives **30 days since its last change** (every write restarts the session's 30 days, D-078); idle guest baskets are deleted by `purge_guest_baskets`. `insufficient_stock` / `limited_stock` give an exact number only at or below the low-stock number (D-079). An inactive delivery area is ignored with a warning (`zone_unavailable`).
+
 ## Endpoints (Phase 3)
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/health` | Public, **not rate limited** | Liveness + database check (one `SELECT 1`, no cache or session work): `{"status": "ok", "database": "ok"}`; 503 problem if the database is down |
 
-## Sign-in (allauth headless, ADR-0005)
+## Sign-in (allauth headless, ADR-0005; Phase 5)
 
-Phase 3 configures sign-in for **existing customer** accounts by phone + one-time code. **Sign-up is closed** (`ACCOUNT_SIGNUP_OPEN = False`: `POST …/auth/signup` returns 403 for every number) until account creation at checkout is built in Phase 5 (ADR-0011 item 5). **Staff and admin accounts cannot sign in with a code** (the confirm step returns allauth's normal 401 "not signed in"); they use the Django admin login with their password. **Changing the account phone number** (`…/account/phone`) is not available yet (404).
+The authoritative contract (every path, payload and error) is the Phase 5 section of `shared/documentation/CONTRACTS.md`; this is a summary of what is implemented. **The first correct code creates the customer account** (proposal S-1, awaiting the Architect/owner): there is no separate sign-up step, and allauth's `auth/signup`, `auth/phone/verify(/resend)` and `auth/code/resend` return 404. **Staff and admin accounts cannot sign in with a code** (no SMS is sent to them; confirming returns allauth's normal 401); they use the Django admin login. **Changing the account phone number** (`…/account/phone`) is not available yet (404).
 
 | Step | Request | Response |
 |---|---|---|
 | 0. Get CSRF cookie and settings | `GET /_allauth/browser/v1/config` | 200; sets the `csrftoken` cookie |
-| 1. Ask for a code | `POST /_allauth/browser/v1/auth/code/request` `{"phone": "+254712345678"}` with header `X-CSRFToken` | 401 with flow `login_by_code` pending (normal: a code is now needed) |
-| 2. Enter the code | `POST /_allauth/browser/v1/auth/code/confirm` `{"code": "123456"}` | 200, `meta.is_authenticated: true`; session cookie set |
+| 1. Ask for a code | `POST /_allauth/browser/v1/auth/code/request` `{"phone": "+254712345678"}` with headers `X-CSRFToken` and **`X-Turnstile-Token`** | 401 with flow `login_by_code` pending (normal: a code is now needed). Errors: 400 `invalid_phone`, 400 `turnstile_failed`, 429 `too_many_requests` (+ `Retry-After`), 503 `sms_unavailable` |
+| 2. Enter the code | `POST /_allauth/browser/v1/auth/code/confirm` `{"code": "123456"}` | 200, `meta.is_authenticated: true`; session cookie set; a guest basket is merged |
 | Check session | `GET /_allauth/browser/v1/auth/session` | 200 signed in / 401 not |
 | Sign out | `DELETE /_allauth/browser/v1/auth/session` | 401 (signed out) |
 
 Rules the frontend must follow:
 - **Phone numbers must be sent in E.164** (`+254…`). allauth headless rejects other forms with error code `invalid_phone`. The frontend normaliser (FE-32) converts `07…`, `01…`, `254…` and spaces first. Non-Kenyan numbers are rejected by our adapter.
 - Codes are **6 digits**, valid **5 minutes**, **3 attempts** (after 3 wrong codes the flow ends with 409; request a new code). A used code cannot be reused.
-- Limits: 3 code requests per number per 10 minutes and 10 per day; 30 per minute per IP. Over the limit: 400 with error code `too_many_login_attempts`.
-- Unknown numbers get the same "pending" response as real accounts (no account enumeration) and no SMS is sent.
+- Limits (atomic, checked before allauth's): 300 requests per minute per IP before Turnstile; 30 code requests per minute per IP after Turnstile; 3 per number per 10 minutes and 10 per day. Over a limit: **429 `too_many_requests`** with `Retry-After`. Then the SMS provider and the daily budget: 503 `sms_unavailable` (also for 2 minutes after a provider failure, for every number). allauth's own 400 `too_many_login_attempts` can still appear in rare cases.
+- Account creation on the first code (S-1) is **off in production** until the owner approves it (`DJANGO_ACCOUNT_SIGNUP_OPEN`); on in development and tests.
+- Every valid number, with or without an account, gets the same answer (no account enumeration).
 - allauth errors use **allauth's own format** (`{"status": 400, "errors": [{"message", "code", "param"}]}`), not RFC 9457. The two formats are kept separate on purpose: allauth's is part of its documented API.

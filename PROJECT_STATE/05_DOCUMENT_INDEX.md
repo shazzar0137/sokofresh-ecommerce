@@ -50,6 +50,10 @@ Paths are relative to the project root. Update this index whenever a document is
 | `backend/documentation/quality/BACKEND_REVIEW_REPORT.md` | Independent post-implementation review of the Phase 3 backend: agents, findings, tests, coverage, corrections, outstanding issues, assessment |
 | `backend/documentation/quality/PHASE_4_BACKEND_COMPLETION_REPORT.md` | Phase 4 backend (catalogue slice): modules, models, migrations, endpoints, admin, seed, dependencies, tests, reviews, commits, outstanding issues, frontend integration instructions |
 | `backend/documentation/quality/PHASE_4_BACKEND_REVIEW.md` | Phase 4 independent reviews (6 areas) and re-review: every finding with severity and what was done |
+| `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md` | Phase 5 backend (basket, sign-in wrapper, SMS): what was built, tests, reviews, decisions pending, handover |
+| `backend/documentation/quality/PHASE_5_BACKEND_REVIEW.md` | Phase 5 independent reviews (security, code, QA) and re-review: findings and what was done |
+| `backend/documentation/architecture/PHASE_5_BACKEND_IMPLEMENTATION_MAP.md` | Stage 0 audit and implementation map for Phase 5 backend |
+| `backend/documentation/integrations/AFRICAS_TALKING.md` | Africa's Talking SMS: how it works, settings, owner's sandbox check (click paths) |
 | `backend/documentation/admin/ADMIN_GUIDE.md` | Staff guide to Django admin: prices, stock, products, meal kits, store settings, zones, demo data (click paths) |
 | `shared/documentation/CONTRACTS.md` | How the generated OpenAPI contract is shared; points F-1 to F-7 and the Frontend's response (F-8) |
 | `PHASE_3_FRONTEND_COMPLETION_REPORT.md` | Phase 3 frontend: files, dependencies, configuration, tokens, API readiness, tests, security, Git, remaining issues |

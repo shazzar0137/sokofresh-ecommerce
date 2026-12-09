@@ -2,6 +2,35 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 5 backend] - 2026-12-05 to 2026-12-09 (branch `feature/phase-5-backend`, PR #8 open, not merged)
+
+### Stage B round 1 (2026-12-09)
+- Merge at sign-in caps every combined or moved line at the stock left after the customer's other lines (kits included); the larger quantity is kept only when sold out; `quantity_capped` counts exactly the lowered lines (R-1). When the item is in stock but the customer's other lines use all of it, a combined line is never raised and a guest-only line is not moved (listed in `items_not_merged`; re-review SB-1).
+- Production settings refuse sign-up (S-1) without a delivering SMS backend; the default is pinned off by a test (D-077, R-4).
+- Tests: guest basket lifetime for every kind of change, and later session saves don't move the expiry (R-2, R-3).
+- Docs: `DJANGO_LOGIN_CODE_LIMIT_IP_DAY`, sign-up comment (D-077), PATCH error examples, ordered contract change log (R-5). SEC-4 recorded as KI-034.
+
+### Stage A (2026-12-08)
+- CI-only simulated SMS under production settings (guarded); Real-stack CI signs in, merges and signs out (BE-1).
+- Guest basket lives 30 days since its last change (D-078, BE-2).
+- Contract v0.3.3: exact stock numbers only at or below the low-stock number (D-079, BE-3); `items_not_merged` with names (BE-4). Inactive zone "ignored with a warning" (BE-12).
+
+### Phase 5 backend (2026-12-05)
+
+### Added
+- Basket API (`/api/v1/basket`, lines, zone, review) for guests and customers; merge on sign-in; read-only basket admin; `purge_guest_baskets`.
+- Sign-in code request wrapper: Turnstile, atomic per-IP and per-number limits, daily SMS budget; first code creates the account (proposal S-1); `purge_unverified_accounts`.
+- Africa's Talking SMS backend (httpx, sandbox/live) and `send_test_sms` for the owner's sandbox check.
+- Contract v0.3.0 (basket) and v0.3.1 (price minimums, `store-settings.has_demo_data`).
+
+### Changed
+- Anonymous, user, basket and code-request limits use the atomic PostgreSQL counter (KI-024). allauth sign-up, phone verify and code resend routes return 404.
+- Search ranks names that start with the search first (FB-4); demo seed no longer sets an announcement (FB-3).
+
+### Fixed
+- Hourly cache purge no longer resets day-long counters (SEC-P5-1, found in review before release).
+- Image uploads: stored extension follows the real format; colour profiles kept only if valid and small (BSEC-2/3).
+
 ## [Phase 4 integration review] - 2026-12-02 (branch `fix/phase-4-integration-review`, PR #6, not merged)
 
 ### Fixed

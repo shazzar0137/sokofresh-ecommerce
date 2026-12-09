@@ -7,9 +7,9 @@
   ``X-SokoFresh-Storefront-Key`` and count against a separate
   ``catalogue_storefront`` bucket, so visitors cannot use up the limit that
   every visitor's pages depend on (D-061, KI-022, integration review PERF-2).
-  It is an atomic fixed-window counter in PostgreSQL: one statement per
-  request, and correct under parallel requests (DRF's cache-based throttle is
-  not: review SEC-1/PERF-3).
+  It is an atomic fixed-window counter in PostgreSQL (``apps/core/ratelimit.py``):
+  one statement per request, and correct under parallel requests (DRF's
+  cache-based throttle is not: review SEC-1/PERF-3).
 - ``Cache-Control: public, max-age=30`` on success: prices and stock change
   during the day (B-7), so caches keep them for 30 seconds at most. The basket
   and checkout always re-check on the server.
@@ -17,15 +17,11 @@
 
 import hmac
 import logging
-from datetime import timedelta
 
 from django.conf import settings
-from django.db import connection
-from django.utils import timezone
 from rest_framework.permissions import AllowAny
-from rest_framework.throttling import BaseThrottle, SimpleRateThrottle
 
-from .models import RateLimitCounter
+from .ratelimit import AtomicScopeThrottle
 
 CACHE_SECONDS = 30
 logger = logging.getLogger(__name__)
@@ -45,56 +41,25 @@ def is_storefront_server(request) -> bool:
     return matched
 
 
-_INCREMENT_SQL = (
-    f"INSERT INTO {RateLimitCounter._meta.db_table} (key, window_start, count) "  # noqa: S608
-    "VALUES (%s, %s, 1) "
-    "ON CONFLICT (key, window_start) DO UPDATE SET count = "
-    f"{RateLimitCounter._meta.db_table}.count + 1 RETURNING count"
-)
-
-
-class AtomicRateThrottle(BaseThrottle):
-    """Fixed-window limit from ``DEFAULT_THROTTLE_RATES[scope]`` (e.g. "600/min").
-
-    A fixed window can let up to twice the rate through around a window
-    boundary; that is acceptable for public reads.
-    """
+class AtomicRateThrottle(AtomicScopeThrottle):
+    """Public catalogue reads: per IP, or one shared bucket for the storefront server."""
 
     scope = "catalogue"
     storefront_scope = "catalogue_storefront"
 
-    def __init__(self) -> None:
-        self.window_end = None
-
     @staticmethod
-    def _rate(scope: str) -> tuple[int, int]:
-        rate = settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"][scope]
-        # Same format as DRF ("600/min"); SimpleRateThrottle.THROTTLE_RATES is
-        # read so tests can lower the rate the same way as for DRF throttles.
-        rate = SimpleRateThrottle.THROTTLE_RATES.get(scope, rate)
-        return SimpleRateThrottle.parse_rate(None, rate)
+    def _from_storefront(request) -> bool:
+        # Checked once per request (the check logs a warning on a wrong key).
+        if not hasattr(request, "_sokofresh_storefront"):
+            request._sokofresh_storefront = is_storefront_server(request)
+        return request._sokofresh_storefront
 
-    def allow_request(self, request, view) -> bool:
-        if is_storefront_server(request):
-            # One bucket for the storefront server, whatever IP it calls from.
-            scope, ident = self.storefront_scope, "server"
-        else:
-            scope, ident = self.scope, self.get_ident(request)
-        self.num_requests, self.duration = self._rate(scope)
-        now = timezone.now()
-        start = int(now.timestamp()) // self.duration * self.duration
-        window_start = now.fromtimestamp(start, tz=now.tzinfo)
-        self.window_end = window_start + timedelta(seconds=self.duration)
-        key = f"{scope}:{ident}"[:200]
-        with connection.cursor() as cursor:
-            cursor.execute(_INCREMENT_SQL, [key, window_start])
-            (count,) = cursor.fetchone()
-        return count <= self.num_requests
+    def scope_for(self, request) -> str:
+        return self.storefront_scope if self._from_storefront(request) else self.scope
 
-    def wait(self) -> float | None:
-        if self.window_end is None:
-            return None
-        return max((self.window_end - timezone.now()).total_seconds(), 1.0)
+    def ident(self, request, view) -> str | None:
+        # One bucket for the storefront server, whatever IP it calls from.
+        return "server" if self._from_storefront(request) else self.get_ident(request)
 
 
 # Kept as the name used by the views.

@@ -77,8 +77,18 @@ def product_list(*, category: str | None, q: str | None, ordering: str) -> Query
         products = products.filter(matches).annotate(
             # A product named like the search beats one only in a matching
             # category; a matching category beats a typo match ("nyama" = meat:
-            # fish and meat before "Nyanya", tomatoes).
+            # fish and meat before "Nyanya", tomatoes). Ranking only: the rows
+            # found are the same.
             name_hit=Case(
+                # FB-4: a word of the name starts with the search ("nya" ->
+                # "Nyanya") beats the search inside a word ("Kenya tea").
+                When(
+                    Q(name_en__istartswith=q)
+                    | Q(name_sw__istartswith=q)
+                    | Q(name_en__icontains=f" {q}")
+                    | Q(name_sw__icontains=f" {q}"),
+                    then=Value(3),
+                ),
                 When(Q(name_en__icontains=q) | Q(name_sw__icontains=q), then=Value(2)),
                 When(category_id__in=category_ids or [0], then=Value(1)),
                 default=Value(0),
