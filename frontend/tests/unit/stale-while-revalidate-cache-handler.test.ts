@@ -12,11 +12,11 @@ const { createStaleWhileRevalidateHandler } = require("../../src/config/stale-wh
 
 const encoder = new TextEncoder();
 
-function entry(timestamp: number, revalidate: number, expire: number) {
+function entry(timestamp: number, revalidate: number, expire: number, body = "cached") {
   return {
     value: new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(encoder.encode("cached"));
+        controller.enqueue(encoder.encode(body));
         controller.close();
       },
     }),
@@ -95,10 +95,10 @@ describe("stale-while-revalidate cache handler", () => {
     expect(kept?.revalidate).toBe(30); // not due again straight away…
     clock += 1_100;
     expect((await handler.get("k", []))?.revalidate).toBe(-1); // …but a second later
-    await handler.set("k", Promise.resolve(entry(realNow(), 30, 300))); // the next refresh works
+    await handler.set("k", Promise.resolve(entry(realNow(), 30, 300, "refreshed"))); // the next refresh works
     const fresh = await handler.get("k", []);
     expect(fresh?.revalidate).toBe(30);
-    expect(await text(fresh!.value)).toBe("cached");
+    expect(await text(fresh!.value)).toBe("refreshed"); // the new answer replaced the kept one
   });
 
   it("a failure is stored when there is no good entry to keep (so it stays short-lived)", async () => {

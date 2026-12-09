@@ -213,7 +213,7 @@ export async function syncZone(
       const isRefusal = error instanceof ApiError && [400, 404, 409, 422].includes(error.status);
       if (error instanceof ApiError && error.status === 422) {
         // The area itself was refused (not served, or no longer): say that, not a form error (R-7).
-        return "We don't deliver to that area. Choose another area; your basket keeps its delivery area.";
+        return "We don't deliver to that area. Please choose another area.";
       }
       return announceFailure || isRefusal ? `${userMessageFor(error)} Your delivery area wasn't changed.` : null;
     },

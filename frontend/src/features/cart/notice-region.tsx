@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { currentNotice, dismissNotice, subscribe } from "./notice-store";
 
 const INFO_MS = 10_000;
+/** Overlays that take the first Escape: Radix dialogs and the Account panel. */
+const OPEN_OVERLAY = '[role="dialog"][data-state="open"], [data-account-panel]';
 
 /** Scrolls the focused element clear of the message box, if the box covers it. */
 function keepFocusClear(box: HTMLElement | null) {
@@ -36,18 +38,21 @@ export default function NoticeRegion() {
     const onFocus = () => keepFocusClear(box);
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        // One Escape does one thing: with a dialog open (basket drawer, area
-        // sheet) it closes that, and a second Escape hides the message (UI-5).
-        if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+        // One Escape does one thing: with an overlay open (basket drawer, area
+        // sheet, Account panel) it closes that, and a second Escape hides the
+        // message (UI-5). This listener runs on window in the capture phase, so
+        // before Radix's own (document, capture) removes the dialog; otherwise
+        // the dialog is already gone when we look (re-review).
+        if (document.querySelector(OPEN_OVERLAY)) return;
         dismissNotice();
         setHiddenId(notice.id);
       }
     };
     document.addEventListener("focusin", onFocus);
-    document.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, { capture: true });
     return () => {
       document.removeEventListener("focusin", onFocus);
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, { capture: true });
     };
   }, [shown, notice]);
 

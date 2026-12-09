@@ -490,3 +490,24 @@ describe("Integration review UI-5: one Escape does one thing", () => {
     await waitFor(() => expect(screen.queryByText("Sold out right now: Tomatoes. Nothing was added.")).toBeNull());
   });
 });
+
+describe("Notice store: a newer message replaces one still waiting (re-review)", () => {
+  it("two messages within 50 ms: only the second is shown", async () => {
+    vi.useFakeTimers();
+    try {
+      const store = await import("@/features/cart/notice-store");
+      store.__resetBasketNoticeForTests();
+      store.announceBasket("First message");
+      vi.advanceTimersByTime(20);
+      store.announceBasket("Second message");
+      vi.advanceTimersByTime(30); // the first one's 50 ms are up
+      expect(store.currentNotice()).toBeNull();
+      vi.advanceTimersByTime(30);
+      expect(store.currentNotice()?.text).toBe("Second message");
+      vi.advanceTimersByTime(200);
+      expect(store.currentNotice()?.text).toBe("Second message");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

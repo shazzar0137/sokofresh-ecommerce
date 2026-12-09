@@ -63,7 +63,6 @@ export function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-
 /** For tests only. */
 export function __resetBasketNoticeForTests(): void {
   openError = null;

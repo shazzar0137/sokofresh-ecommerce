@@ -413,6 +413,51 @@ test("an area the shop stops serving: /basket sends no zone request, explains it
   await expect(page.locator('[data-basket-notice] [role="status"]')).not.toContainText("wasn't changed");
 });
 
+test.describe("one Escape does one thing in a real browser (integration review UI-5, re-review)", () => {
+  async function showError(page: Page) {
+    await page.goto("/shop");
+    await ready(page);
+    await page.route("**/api/v1/basket/lines", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({
+            status: 409,
+            contentType: "application/problem+json",
+            body: JSON.stringify({ type: "about:blank", title: "Basket full", status: 409, detail: "Basket full.", code: "basket_full", errors: [] }),
+          })
+        : route.continue(),
+    );
+    await page.getByRole("button", { name: "Add Sukuma wiki bunch to basket" }).click();
+    const notice = page.locator("[data-basket-notice]");
+    await expect(notice).toContainText(/\S/);
+    return notice;
+  }
+
+  test("with the basket drawer open: the first Escape closes the drawer only", async ({ page }) => {
+    const notice = await showError(page);
+    const text = (await notice.innerText()).trim();
+    await page.getByRole("banner").getByRole("button", { name: /^Basket/ }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(notice).toContainText(text.split("\n")[0] ?? text);
+    await page.keyboard.press("Escape");
+    await expect(notice.getByRole("button", { name: /Dismiss/ })).toHaveCount(0);
+  });
+
+  test("with the Account panel open: the first Escape closes the panel only", async ({ page }) => {
+    const notice = await showError(page);
+    const text = (await notice.innerText()).trim();
+    const account = page.getByRole("banner").getByRole("button", { name: "Account" });
+    await account.click();
+    await expect(account).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(account).toHaveAttribute("aria-expanded", "false");
+    await expect(notice).toContainText(text.split("\n")[0] ?? text);
+    await page.keyboard.press("Escape");
+    await expect(notice.getByRole("button", { name: /Dismiss/ })).toHaveCount(0);
+  });
+});
+
 test.describe("other open tabs and small targets (adversarial review)", () => {
   test("a change in one tab shows in the other; signing out clears the other tab's basket at once (ADV-F-1, ADV-F-2)", async ({ page, context }) => {
     test.slow();

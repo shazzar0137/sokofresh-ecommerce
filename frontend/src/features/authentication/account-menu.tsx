@@ -3,7 +3,6 @@
 import { UserRound } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 
-
 const loadPanel = () => import("./account-panel");
 // A panel whose code can't be downloaded still offers a way on (review FR-1).
 const AccountPanel = lazy(() => loadPanel().catch(() => ({ default: PanelUnavailable })));
@@ -88,7 +87,7 @@ export default function AccountMenu({ className }: { className?: string }) {
         {label}
       </button>
       {open ? (
-        <div id={panelId} className="absolute inset-x-4 top-full z-30 mt-2 rounded-card bg-card p-4 shadow-card md:inset-x-auto md:right-6 md:w-[min(20rem,calc(100vw-3rem))]">
+        <div id={panelId} data-account-panel className="absolute inset-x-4 top-full z-30 mt-2 rounded-card bg-card p-4 shadow-card md:inset-x-auto md:right-6 md:w-[min(20rem,calc(100vw-3rem))]">
           <Suspense fallback={<p className="text-small text-ink-muted">Loading…</p>}>
             <AccountPanel
               onDone={() => {
