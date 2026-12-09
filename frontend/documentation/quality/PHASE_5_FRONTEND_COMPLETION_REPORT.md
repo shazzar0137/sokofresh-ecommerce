@@ -41,7 +41,7 @@ Decisions recorded: D-070 (Turnstile CSP on `/sign-in` only), D-071 (confirmed-o
 | Playwright, full suite against the production build and stub backend (final code) | **193 passed, 35 skipped** (skipped = opt-in real-backend and environment-specific visual tests) |
 | Basket browser spec, repeated 3× | 114/114 (commit `047a36c`) |
 | Real Django, **production settings** with the CI-only simulated SMS (local, as in Real-stack CI) | **20 passed** (desktop and mobile), 3 runs in a row outside CI and once with CI=1 (Stage B R-10): catalogue, guest basket, sign-in journey (merge, sign-out, no doubling, combine), sign-in hold with a second tab |
-| GitHub (commit `4e676ab`) | All checks green. **Real-stack CI: real-backend 10 passed, 0 skipped**, including the sign-in journey (FE-1) and the sign-in hold (FE-2) against production-settings Django |
+| GitHub (commit `411cd9c`, Stage B round 1) | All checks green (Frontend CI, Backend CI, Real-stack CI, Secret scan). **Real-stack CI: real-backend 10 passed, 0 skipped**, including the sign-in journey (FE-1) and the sign-in hold (FE-2) against production-settings Django |
 
 No real SMS was sent; the mocks use a fixed simulated code, and no phone numbers, codes or session values appear in logs or reports.
 
