@@ -243,3 +243,14 @@ The backend branch (Stage A BE-1…BE-4, contract v0.3.3) was merged into the fr
 
 **Final verification (`c7007d9`):** Vitest **785 passed**; typecheck, lint, `api:check` clean; build + `check:production` **169.8 KB** of 170 KB; Playwright (stub backend) **193 passed, 35 skipped**; real-backend against production-settings Django (local): 3× **20/20** outside CI (R-10), 20/20 with CI=1.
 
+## 9. Integration review §16 addendum (2026-12-10): X-1, X-2
+
+| ID | Fix | Test (fails on the old code) |
+|---|---|---|
+| X-1 | `api:types` and `api:check` pass `--default-non-nullable=false` (openapi-typescript otherwise makes a field with a default required). Regenerated: one line, `AddLineRequest.quantity?: number` | `tests/unit/api-schema-types.test.ts` (`expectTypeOf`): with the old type `npm run typecheck` fails (TS2344); enforced by `typecheck` in Frontend CI, not by `vitest run` alone |
+| X-2 | The mock store's sign-in merge (`createMockStore`, used by MSW and the stub backend) follows `merge_guest_basket` line for line: truly sold out → larger quantity kept; stock used up by the account's other lines → shared line keeps the account's quantity, guest-only line not moved and listed in `items_not_merged`; otherwise `min(total, 99, left)`; `quantity_capped` only when lowered; `name_sw` empty → null | `tests/unit/mock-store-merge.test.ts`, 13 tests: shared products (enough, short, 99 cap), kits and their parts (shared kit, part used by saved lines, kit sold out through a part), guest-only lines (in stock, kit capped, no stock left, line moved earlier in the same merge), truly sold out (shared, guest-only), several saved lines using the stock. **4 fail on the old merge**; the other 9 agree under both rules and guard against regressions |
+
+Commits `bbdd65f`, `4088215`. **Independent check** (general-purpose agent, disposable worktree): no behaviour difference from `merge_guest_basket` for any basket that can occur; expected numbers worked out by hand from the backend code; asked for three more tests (moved-line demand, 99 cap, kit sold out through a part), added. Not covered: a 50-line merge (the fixtures have too few items). Pre-existing nit: the mock treats a product not on sale as having no stock, while the backend reads only the stock level; no fixture hits it.
+
+**Verification (`4088215`):** Vitest **799 passed**; typecheck, lint, `api:check` clean; build + `check:production` 169.8 KB; Playwright (stub backend, at `bbdd65f`, the same merge rule) **193 passed, 35 skipped**.
+

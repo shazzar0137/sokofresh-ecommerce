@@ -27,7 +27,7 @@ _Last verified: 2026-12-09 (`origin/main` = `12c8883`: Phase 4 merged and the Ph
 | Performance | First load 169.8 KB gzip (budget 170, D-072; 0.2 KB left; Stage B round 1); stale-while-revalidate catalogue cache (D-073) |
 | Security | CSP widened for Turnstile on `/sign-in` only (D-070); SEC-1 open redirect fixed |
 | Stage A (2026-12-08) | Backend branch merged in; sign-in tested against production-settings Django in Real-stack CI (FE-1); sign-in hold in all tabs (FE-2); contract v0.3.3 (FE-3); privacy notice on sign-in (FE-4) |
-| Tests | 785 Vitest (Stage B round 1); Stage A: 779; Playwright 193 passed / 35 skipped (opt-in); real-backend spec 20/20 three times locally (R-10), incl. a release-gate test at 360–1440 px; Frontend CI and Secret scan green |
+| Tests | 799 Vitest (review §16 X-1/X-2); Stage B round 1: 785; Stage A: 779; Playwright 193 passed / 35 skipped (opt-in); real-backend spec 20/20 three times locally (R-10), incl. a release-gate test at 360–1440 px; Frontend CI and Secret scan green |
 | Not built | Account deletion (F-11, waits for P5-DEL), product detail page, checkout |
 
 ## Phase 5 backend (branch `feature/phase-5-backend`, PR open, not merged; report `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`)

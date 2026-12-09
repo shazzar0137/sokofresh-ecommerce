@@ -2,6 +2,12 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 5 frontend, integration review addendum] - 2026-12-10 (PR #9, not merged)
+
+### Fixed
+- Generated API types keep fields with a default optional (`AddLineRequest.quantity?`), as the contract says (X-1).
+- The mock and stub backend combine baskets at sign-in exactly as the backend does (X-2); 13 tests.
+
 ## [Phase 5 frontend, Stage B round 1] - 2026-12-09 (branch `feature/phase-5-frontend`, PR #9 open, not merged)
 
 ### Fixed
