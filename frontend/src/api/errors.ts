@@ -24,7 +24,7 @@ export type ApiErrorCode = ProblemCode | ClientErrorCode;
  * backend adds a code to the contract and types are regenerated, this file
  * stops compiling until the new code has a message.
  */
-const USER_MESSAGES: Record<ApiErrorCode, string> = {
+export const USER_MESSAGES: Record<ApiErrorCode, string> = {
   validation_error: "Some details need checking. Please correct the highlighted fields.",
   malformed_request: "Something went wrong sending your request. Please try again.",
   bad_request: "Something went wrong sending your request. Please try again.",
@@ -40,12 +40,12 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   service_unavailable: "SokoFresh is briefly unavailable. Please try again in a few minutes.",
   server_error: "Something went wrong on our side. Please try again.",
   error: "Please try again in a moment.",
-  // Basket codes, contract v0.3.0. Provisional wording added by the backend
-  // session so the build stays green; the frontend owns and may change it.
+  // Basket codes (contract v0.3.x, F-25/F-26). The basket shows a more
+  // specific message when the API sends `max_quantity` (basket-messages.ts).
   item_unavailable: "This item isn't on sale right now.",
   insufficient_stock: "We don't have that many in stock right now.",
   quantity_limit: "You've reached the most you can add of this item.",
-  basket_full: "Your basket is full. Remove an item to add another.",
+  basket_full: "Your basket is full (50 different items). Remove one to add another.",
   network_error: "We couldn't reach SokoFresh. Check your connection and try again.",
   timeout: "This is taking too long. Check your connection and try again.",
   invalid_response: "Something went wrong on our side. Please try again.",
@@ -90,6 +90,8 @@ export class ApiError extends Error {
   readonly fieldErrors: readonly FieldError[];
   /** Seconds to wait, from the `Retry-After` header on 429 responses. */
   readonly retryAfterSeconds: number | undefined;
+  /** Basket `insufficient_stock` / `quantity_limit` only: the most the line can hold now (0 = sold out). */
+  readonly maxQuantity: number | undefined;
 
   constructor(init: {
     status: number;
@@ -98,6 +100,7 @@ export class ApiError extends Error {
     detail: string;
     fieldErrors?: readonly FieldError[];
     retryAfterSeconds?: number;
+    maxQuantity?: number;
     cause?: unknown;
   }) {
     super(init.detail, { cause: init.cause });
@@ -108,6 +111,7 @@ export class ApiError extends Error {
     this.detail = init.detail;
     this.fieldErrors = init.fieldErrors ?? [];
     this.retryAfterSeconds = init.retryAfterSeconds;
+    this.maxQuantity = init.maxQuantity;
   }
 
   /** Whether trying the same request again might succeed. */
@@ -132,7 +136,7 @@ export class ApiError extends Error {
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -159,7 +163,12 @@ export function isProblemDetail(value: unknown): value is ProblemDetail {
   );
 }
 
-function parseRetryAfter(header: string | null): number | undefined {
+/** `max_quantity` is untrusted input: only a whole number 0–99 is kept. */
+function readMaxQuantity(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 99 ? value : undefined;
+}
+
+export function parseRetryAfter(header: string | null): number | undefined {
   if (!header) return undefined;
   const seconds = Number(header);
   return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : undefined;
@@ -182,6 +191,7 @@ export function apiErrorFromResponse(response: Response, body: unknown): ApiErro
       detail: body.detail,
       fieldErrors: body.errors,
       retryAfterSeconds,
+      maxQuantity: readMaxQuantity(body.max_quantity),
     });
   }
 

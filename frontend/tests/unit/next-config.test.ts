@@ -45,6 +45,22 @@ describe("security headers on every route (reviewed literal, QA-7)", () => {
     });
   });
 
+  it("widens the CSP for Turnstile on /sign-in only, with exactly Cloudflare's two entries (D-070)", async () => {
+    const rules = await prod.headers!();
+    expect(rules.map((r) => r.source)).toEqual(["/:path*", "/sign-in"]);
+    const everywhere = rules[0]!.headers.find((h) => h.key === "Content-Security-Policy")!.value;
+    const signIn = rules[1]!.headers.find((h) => h.key === "Content-Security-Policy")!.value;
+    expect(everywhere).not.toContain("cloudflare");
+    expect(signIn).toBe(
+      everywhere
+        .replace("script-src 'self' 'unsafe-inline'", "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com")
+        .replace("frame-src 'none'", "frame-src https://challenges.cloudflare.com"),
+    );
+    // Every other header on the sign-in page is the same as everywhere else.
+    const others = (i: number) => rules[i]!.headers.filter((h) => h.key !== "Content-Security-Policy");
+    expect(others(1)).toEqual(others(0));
+  });
+
   it("hides the framework and keeps no remote image hosts unless configured", () => {
     expect(prod.poweredByHeader).toBe(false);
     expect(prod.images?.remotePatterns).toEqual([]);

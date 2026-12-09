@@ -91,6 +91,9 @@ export default defineConfig({
         // The fixture photo's host (never contacted: it does not resolve). Lets the e2e tests
         // check the allow-listed image path end to end (review QA-2).
         MEDIA_ORIGINS: "https://media.example.test",
+        // Cloudflare's published "always passes" test site key (Phase 5 sign-in). The
+        // Turnstile script itself is answered by a stand-in in the tests (basket.spec.ts).
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
         // The storefront server key (D-061), when the real backend expects one.
         ...(process.env.STOREFRONT_SERVER_KEY ? { STOREFRONT_SERVER_KEY: process.env.STOREFRONT_SERVER_KEY } : {}),
       },

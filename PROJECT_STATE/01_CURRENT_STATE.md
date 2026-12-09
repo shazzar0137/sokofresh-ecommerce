@@ -18,6 +18,18 @@ _Last verified: 2026-12-09 (`origin/main` = `12c8883`: Phase 4 merged and the Ph
 | Roadmap | `docs/IMPLEMENTATION_ROADMAP.md` (approved) |
 | Git | `origin/main` = `12c8883` (PR #1–#7 merged: Phase 3, Phase 4, Phase 5 plan). Open: **PR #8** (`feature/phase-5-backend`) and **PR #9** (`feature/phase-5-frontend`), not merged. Merge order: Stage B §14 |
 
+## Phase 5 frontend (branch `feature/phase-5-frontend`, PR open, not merged; report `frontend/documentation/quality/PHASE_5_FRONTEND_COMPLETION_REPORT.md`)
+
+| Area | State (verified by tests on the branch, 2026-12-06/07) |
+|---|---|
+| Sign-in | `/sign-in`: phone → code via allauth headless, Turnstile (`X-Turnstile-Token`), countdown and resend, safe return path, full page load after success; Account menu with masked number and Sign out |
+| Basket | Server basket only (TanStack Query `["basket"]`, confirmed writes, D-071): Add/stepper on cards, header count + drawer, `/basket`, warnings (price change + Review, limited stock, unavailable, merge, zone no longer served), free-delivery progress, "Checkout opens soon"; delivery area sent to the basket |
+| Performance | First load 169.8 KB gzip (budget 170, D-072; 0.2 KB left; Stage B round 1); stale-while-revalidate catalogue cache (D-073) |
+| Security | CSP widened for Turnstile on `/sign-in` only (D-070); SEC-1 open redirect fixed |
+| Stage A (2026-12-08) | Backend branch merged in; sign-in tested against production-settings Django in Real-stack CI (FE-1); sign-in hold in all tabs (FE-2); contract v0.3.3 (FE-3); privacy notice on sign-in (FE-4) |
+| Tests | 799 Vitest (review §16 X-1/X-2); Stage B round 1: 785; Stage A: 779; Playwright 193 passed / 35 skipped (opt-in); real-backend spec 20/20 three times locally (R-10), incl. a release-gate test at 360–1440 px; Frontend CI and Secret scan green |
+| Not built | Account deletion (F-11, waits for P5-DEL), product detail page, checkout |
+
 ## Phase 5 backend (branch `feature/phase-5-backend`, PR open, not merged; report `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`)
 
 | Area | State (verified by tests on the branch) |

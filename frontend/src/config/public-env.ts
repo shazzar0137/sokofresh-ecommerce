@@ -23,9 +23,36 @@ export const isApiMockingEnabled: boolean =
 export const isDesignSystemPageEnabled: boolean =
   process.env.NODE_ENV !== "production" || process.env.NEXT_PUBLIC_SHOW_DESIGN_SYSTEM === "true";
 
+/** Cloudflare's published "always passes" test site key (development and CI only). */
+export const TURNSTILE_TEST_SITE_KEY = "1x00000000000000000000AA";
+
+/**
+ * Cloudflare Turnstile site key for the sign-in bot check (ADR-0011 item 8).
+ * A site key is public by design (it is in every page that shows the widget);
+ * the secret key stays on the backend. Outside production builds the test key
+ * is the default; a production build without a key shows "sign-in unavailable"
+ * instead of a widget that can never pass.
+ */
+export const turnstileSiteKey: string =
+  process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || (process.env.NODE_ENV !== "production" ? TURNSTILE_TEST_SITE_KEY : "");
+
 /**
  * Development placeholders the owner approved (one sample testimonial, D-6).
  * Off in production builds: it must be deleted before launch, and the
  * production-build check fails if it appears.
  */
 export const isPlaceholderContentEnabled: boolean = process.env.NODE_ENV !== "production";
+
+/**
+ * Address of the privacy policy linked from the sign-in privacy notice (D-080).
+ * The policy does not exist yet (required before go-live with ODPC registration);
+ * while unset, the notice names the policy without linking to a missing page.
+ * Only same-site paths ("/privacy") or https addresses are accepted.
+ */
+export const privacyPolicyUrl: string | null = (() => {
+  const value = process.env.NEXT_PUBLIC_PRIVACY_POLICY_URL?.trim();
+  if (!value) return null;
+  // "/\\host" is read by browsers like "//host" (re-review SAF-7).
+  if (value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/\\")) return value;
+  return value.startsWith("https://") ? value : null;
+})();

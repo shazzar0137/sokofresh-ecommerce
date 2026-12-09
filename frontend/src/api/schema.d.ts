@@ -281,7 +281,7 @@ export interface components {
              * @description How many to add to the basket (added to any quantity already there).
              * @default 1
              */
-            quantity: number;
+            quantity?: number;
         };
         Basket: {
             lines: components["schemas"]["BasketLine"][];

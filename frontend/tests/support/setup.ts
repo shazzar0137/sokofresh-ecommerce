@@ -3,6 +3,10 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 
+import { __resetBasketNoticeForTests } from "@/features/cart/basket-notice";
+import { __resetMergeNoticeForTests } from "@/features/cart/merge-notice";
+import { __resetDeliveryAreaForTests } from "@/features/delivery/delivery-area-store";
+import { resetMockStore } from "@/mocks/handlers";
 import { server } from "@/mocks/node";
 
 import { resetNavigation } from "./next-navigation";
@@ -26,6 +30,12 @@ afterEach(() => {
   server.resetHandlers();
   cleanup();
   resetNavigation();
+  // Basket and sign-in state live in the mock store (Phase 5): every test starts empty.
+  resetMockStore();
+  __resetBasketNoticeForTests();
+  __resetMergeNoticeForTests();
+  __resetDeliveryAreaForTests();
+  if (typeof window !== "undefined") window.localStorage?.clear();
   // Clear cookies set by a test (browser-like environments only).
   if (typeof document === "undefined") return;
   for (const cookie of document.cookie.split(";")) {

@@ -6,8 +6,13 @@
 // - Two search terms trigger failures, so error states can be tested end to
 //   end: q=fail-503 → 503 with Retry-After, q=fail-network → connection reset.
 // - q=slow… answers after 1.5 s, so loading states can be seen (review QA-9).
+// - Phase 5: the basket and allauth sign-in run on the shared mock store
+//   (src/mocks/fixtures/store.ts), one session per `sessionid` cookie (HttpOnly,
+//   like Django's), with Django's CSRF rule on writes (cookie = X-CSRFToken).
+//   The SMS code is MOCK_SMS_CODE; Turnstile tokens other than "fail" pass.
 // - Any other path echoes what the Next.js rewrite forwarded and sets a CSRF
 //   cookie like Django does (rewrite tests, review QA-6).
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
 import {
@@ -17,7 +22,11 @@ import {
   mealKits,
   paginate,
   storeSettings,
+  products,
 } from "../../../src/mocks/fixtures/catalogue.ts";
+import { createMockStore } from "../../../src/mocks/fixtures/store.ts";
+
+const store = createMockStore({ products, mealKits, deliveryZones });
 
 const port = Number(process.env.STUB_BACKEND_PORT ?? 8765);
 
@@ -98,9 +107,84 @@ function catalogue(req, res, url) {
   }
 }
 
-createServer((req, res) => {
+function cookies(req) {
+  return Object.fromEntries((req.headers.cookie ?? "").split(";").map((c) => c.trim().split("=")).filter(([k]) => k));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  if (chunks.length === 0) return null;
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
+const SHOP_PATHS = /^\/(api\/v1\/basket|_allauth\/browser\/v1\/(auth|config))/;
+
+async function shop(req, res, url) {
+  if (!SHOP_PATHS.test(url.pathname)) return false;
+  const jar = cookies(req);
+  const setCookies = [];
+  let sid = jar.sessionid;
+  if (!sid) {
+    sid = randomUUID();
+    setCookies.push(`sessionid=${sid}; Path=/; HttpOnly; SameSite=Lax`);
+  }
+  if (!jar.csrftoken) setCookies.push(`csrftoken=${randomUUID().replaceAll("-", "")}; Path=/; SameSite=Lax`);
+  const send = ({ status, body, headers = {} }) => {
+    res.writeHead(status, { "Content-Type": "application/json", ...headers, ...(setCookies.length ? { "Set-Cookie": setCookies } : {}) });
+    res.end(JSON.stringify(body));
+  };
+  if (url.pathname === "/_allauth/browser/v1/config") {
+    send({ status: 200, body: { status: 200, data: {} } });
+    return true;
+  }
+  const write = req.method !== "GET" && req.method !== "HEAD";
+  if (write && (!jar.csrftoken || req.headers["x-csrftoken"] !== jar.csrftoken)) {
+    send({ status: 403, body: { type: "about:blank", title: "Security token missing or invalid", status: 403, detail: "CSRF token missing or incorrect.", code: "csrf_failed", errors: [] }, headers: { "Content-Type": "application/problem+json" } });
+    return true;
+  }
+  const body = write ? await readBody(req) : null;
+  const rotate = () => {
+    const next = randomUUID();
+    store.moveSession(sid, next);
+    setCookies.push(`sessionid=${next}; Path=/; HttpOnly; SameSite=Lax`, `csrftoken=${randomUUID().replaceAll("-", "")}; Path=/; SameSite=Lax`);
+  };
+  const line = url.pathname.match(/^\/api\/v1\/basket\/lines\/([^/]+)$/)?.[1];
+  const route = `${req.method} ${line ? "/api/v1/basket/lines/:id" : url.pathname}`;
+  switch (route) {
+    case "GET /api/v1/basket": return send(store.getBasket(sid)), true;
+    case "POST /api/v1/basket/lines": return send(store.addLine(sid, body)), true;
+    case "PATCH /api/v1/basket/lines/:id": return send(store.updateLine(sid, line, body)), true;
+    case "DELETE /api/v1/basket/lines/:id": return send(store.removeLine(sid, line)), true;
+    case "PUT /api/v1/basket/zone": return send(store.setZone(sid, body)), true;
+    case "POST /api/v1/basket/review": return send(store.review(sid)), true;
+    case "GET /_allauth/browser/v1/auth/session": return send(store.session(sid)), true;
+    case "DELETE /_allauth/browser/v1/auth/session": {
+      const answer = store.signOut(sid);
+      rotate(); // Django flushes the session at sign-out
+      return send(answer), true;
+    }
+    case "POST /_allauth/browser/v1/auth/code/request": return send(store.requestCode(sid, body, req.headers["x-turnstile-token"] ?? null)), true;
+    case "POST /_allauth/browser/v1/auth/code/confirm": {
+      const answer = store.confirmCode(sid, body);
+      // Django rotates the CSRF token and the session key at sign-in (review QA-3):
+      // the frontend must read the new token before its next write.
+      if (answer.status === 200) rotate();
+      return send(answer), true;
+    }
+    default:
+      return false;
+  }
+}
+
+createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://stub.local");
   if (catalogue(req, res, url)) return;
+  if (await shop(req, res, url)) return;
   const body = JSON.stringify({
     stub: true,
     method: req.method,

@@ -31,7 +31,7 @@ test.describe("responsive layout", () => {
       await expect(page.getByRole("banner").getByRole("button", { name: /Delivery area/ })).toBeVisible();
       const logo = await page.getByRole("link", { name: "SokoFresh home" }).boundingBox();
       const search = await page.getByRole("search").boundingBox();
-      const basket = await page.getByRole("link", { name: "Basket" }).boundingBox();
+      const basket = await page.getByRole("banner").getByRole("button", { name: /^Basket, \d+ items?$/ }).boundingBox();
       expect(logo && search && basket).toBeTruthy();
       if (vp.inlineSearch) {
         // Desktop/tablet: logo · search · basket on one row.
@@ -175,3 +175,79 @@ for (const width of [768, 1024, 1280]) {
     }
   });
 }
+
+test("404 page at 360 px with 200% text: the way home fits on screen (integration review A11Y-3)", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/no-such-page");
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const box = (await page.getByRole("link", { name: "Go to the home page" }).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(360);
+});
+
+/** The header is interactive once the live basket count is shown. */
+async function headerReady(page: import("@playwright/test").Page) {
+  await expect(page.getByRole("banner").locator('[aria-label^="Basket, "]')).toBeVisible({ timeout: 15_000 });
+}
+
+for (const width of [768, 1024, 1280]) {
+  test(`${width}px with 200% text: the header's Account and Basket buttons are not covered; the Account panel stays on screen (integration review R-6, UI-1)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    test.skip(test.info().project.use.isMobile === true, "Viewport sizes are set explicitly on the desktop project");
+    await page.goto("/shop");
+    await headerReady(page);
+    await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+    const header = page.getByRole("banner");
+    const account = header.getByRole("button", { name: "Account" });
+    const basket = header.locator('[aria-label^="Basket"]').first();
+    for (const [name, control] of [
+      ["Account", account],
+      ["Basket", basket],
+    ] as const) {
+      await control.scrollIntoViewIfNeeded();
+      // What is actually under the middle of the button: the button itself, not the search box.
+      const hit = await control.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return top !== null && (el === top || el.contains(top));
+      });
+      expect(hit, `${name} button is covered at ${width}px`).toBe(true);
+    }
+    const scroll = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(scroll, "no sideways scroll").toBeLessThanOrEqual(0);
+
+    await account.click();
+    const signIn = page.getByRole("link", { name: "Sign in" });
+    await expect(signIn).toBeVisible();
+    const panel = (await signIn.locator("xpath=ancestor::div[contains(@class,'shadow-card')][1]").boundingBox())!;
+    expect(panel.x, "panel's left edge on screen").toBeGreaterThanOrEqual(0);
+    expect(panel.x + panel.width, "panel's right edge on screen").toBeLessThanOrEqual(width + 0.5);
+  });
+}
+
+test("360 px with 200% text: every delivery area in the sheet can be reached and chosen (integration review R-8, UI-3)", async ({ page }) => {
+  test.skip(test.info().project.use.isMobile === true, "Viewport sizes are set explicitly on the desktop project");
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto("/shop");
+  await headerReady(page);
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  await page.getByRole("banner").getByRole("button", { name: /Delivery area|Choose your delivery area/ }).click();
+  const sheet = page.getByRole("dialog", { name: "Where should we deliver?" });
+  await expect(sheet).toBeVisible();
+  const options = sheet.getByRole("listitem").getByRole("button");
+  const last = options.last();
+  const name = (await last.locator("span.font-semibold").first().textContent())!.trim();
+  await last.scrollIntoViewIfNeeded();
+  // The last area is really on screen and not under anything (the whole sheet scrolls as one).
+  const reachable = await last.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 20));
+    return r.height > 0 && r.top >= 0 && r.top < window.innerHeight && top !== null && (el === top || el.contains(top));
+  });
+  expect(reachable, `last area "${name}" reachable`).toBe(true);
+  await last.click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("banner").getByRole("button", { name: new RegExp(name) })).toBeVisible();
+});

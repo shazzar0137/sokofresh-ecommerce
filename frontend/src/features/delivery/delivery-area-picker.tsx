@@ -11,7 +11,19 @@ import { deliveryEstimate, deliveryFee } from "./delivery-messages";
 
 /** Loaded on first use, and fetched early when the pointer or focus reaches the button. */
 const loadDialog = () => import("./delivery-area-dialog");
-const DeliveryAreaDialog = lazy(loadDialog);
+// If the dialog's code can't be downloaded, say so instead of failing (review FR-1).
+const DeliveryAreaDialog = lazy(() => loadDialog().catch(() => ({ default: DialogUnavailable })));
+
+function DialogUnavailable({ onClose }: { onClose: () => void }) {
+  return (
+    <div role="alert" className="fixed inset-x-4 top-4 z-50 mx-auto flex max-w-md flex-wrap items-center gap-3 rounded-card bg-card p-4 text-small text-ink shadow-card">
+      <p className="flex-1">We couldn’t open the list of delivery areas. Check your connection and reload the page.</p>
+      <button type="button" onClick={onClose} className="min-h-11 font-semibold underline underline-offset-2">
+        Close
+      </button>
+    </div>
+  );
+}
 
 /**
  * Delivery-area picker (FE-01, FE-30, A-8, A-12): a button showing the chosen

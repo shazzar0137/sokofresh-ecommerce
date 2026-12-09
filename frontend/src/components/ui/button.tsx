@@ -17,7 +17,9 @@ import { cn } from "@/lib/utils";
  */
 export const buttonVariants = cva(
   [
-    "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap font-sans font-semibold",
+    // Text may wrap and the button grows (minimum heights below), so with enlarged
+    // text a button never runs off the screen (WCAG 1.4.4/1.4.10, review A11Y-3).
+    "inline-flex max-w-full shrink-0 items-center justify-center gap-2 text-center font-sans font-semibold",
     "transition-colors select-none",
     "disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
     "[&_svg]:pointer-events-none [&_svg]:size-5 [&_svg]:shrink-0",
@@ -35,11 +37,11 @@ export const buttonVariants = cva(
       size: {
         // Compact "Add" button on product cards: 44 px tall on phones (touch
         // target, analysis §4), 36 px from the md width (design 34 px).
-        sm: "h-11 px-4 text-[0.9375rem] md:h-9",
+        sm: "min-h-11 px-4 py-1 text-[0.9375rem] md:min-h-9",
         // 44 px: header controls.
-        md: "h-11 px-5 text-body",
+        md: "min-h-11 px-5 py-1.5 text-body",
         // 48 px: main calls to action (design "Start shopping").
-        lg: "h-12 px-6 text-[1.0625rem]",
+        lg: "min-h-12 px-6 py-2 text-[1.0625rem]",
         icon: "size-11",
       },
       shape: {

@@ -2,6 +2,51 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 5 frontend, integration review addendum] - 2026-12-10 (PR #9, not merged)
+
+### Fixed
+- Generated API types keep fields with a default optional (`AddLineRequest.quantity?`), as the contract says (X-1).
+- The mock and stub backend combine baskets at sign-in exactly as the backend does (X-2); 13 tests.
+
+## [Phase 5 frontend, Stage B round 1] - 2026-12-09 (branch `feature/phase-5-frontend`, PR #9 open, not merged)
+
+### Fixed
+- Header at 200% text: items wrap and Account and Basket stay on screen; the Account panel stays inside the window at every width (R-6).
+- An area the basket reports as closed is cleared quietly and not sent again; a refused area has its own message (R-7).
+- The delivery-area sheet scrolls as one area, so the last area can be reached on small phones with large text (R-8).
+- A failed catalogue refresh no longer replaces the last good answer before it expires (R-12).
+- Focus after hiding the merge note, one Escape per action, whole-kit button names, merge-notice counts with a neutral reason (R-13, SB-3).
+
+### Tests
+- Real-stack CI fails, instead of skipping, if it cannot sign in (R-9); the real-backend spec is stable when run 3 times locally (R-10); fake-clock test for the renewed sign-in hold (R-11).
+
+## [Phase 5 frontend, Stage A] - 2026-12-08 (branch `feature/phase-5-frontend`, PR #9 open, not merged)
+
+### Added
+- Privacy notice on the sign-in page (D-080), read with the Send button; `NEXT_PUBLIC_PRIVACY_POLICY_URL` for the policy link once it exists.
+- Basket changes in every open tab wait while a sign-in code is confirmed (FE-2).
+- Real-stack CI signs in through the storefront against production-settings Django (FE-1).
+
+### Changed
+- Contract v0.3.3: unmerged items shown by their real names; no exact stock number above the low-stock level ("Not all of these are available now", "Not enough in stock for more").
+
+## [Phase 5 frontend] - 2026-12-06 (branch `feature/phase-5-frontend`, PR open, not merged)
+
+### Added
+- Sign-in and sign-up by phone and SMS code (`/sign-in`) through allauth headless, with Cloudflare Turnstile; Account menu with the masked number and Sign out; safe return path after sign-in.
+- Working basket on the server: Add controls and quantity stepper on product and kit cards, header count and drawer, `/basket` page with warnings (price changed and Review, limited stock, unavailable, merge result, zone no longer served), free-delivery progress, "Checkout opens soon".
+- Chosen delivery area sent to the basket; a refused area falls back to the basket's area.
+- Stale-while-revalidate cache handler for catalogue data (PERF-1).
+- `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (public site key).
+
+### Changed
+- First-load JavaScript 169.3 KB (budget 170): live basket, Account menu and message area load as separate chunks.
+- One message area for basket results (info clears after 10 s, errors stay until dismissed).
+- Buttons wrap at large text; header wraps on phones; kit cards show the Swahili name; product count leaves out dropped items; no-results offers the API's categories.
+
+### Fixed (found in independent review before release)
+- Open redirect through dot-segments in the return path (SEC-1, High).
+
 ## [Phase 5 backend] - 2026-12-05 to 2026-12-09 (branch `feature/phase-5-backend`, PR #8 open, not merged)
 
 ### Stage B round 1 (2026-12-09)

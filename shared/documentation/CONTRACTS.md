@@ -225,3 +225,21 @@ Oldest first. Each later change to a published contract is announced here.
 }
 ```
 
+
+## Frontend response (2026-12-06, Phase 5 frontend)
+
+Built against contract **v0.3.2** on `feature/phase-5-frontend` (which includes `feature/phase-5-backend`). No contract change made by the frontend.
+
+**Followed as written:** S-0 sign-in flow (allauth headless browser client: `code/request` with `X-Turnstile-Token`, `code/confirm`, session `GET`/`DELETE`; 401 = signed out or code sent, 409 = code expired); F-21 to F-33. Every basket write replaces the query data with the response (F-22); nothing is computed in the browser (F-29); price warnings are cleared only by `POST /basket/review` (F-32, corrected); the basket is read after sign-in (F-30) and the `basket_merged` warning, including `items_not_merged`, is shown once and kept for that tab until dismissed. A zone the basket refuses (422) is not sent again in that tab, and the browser falls back to the basket's zone. `available_quantity` of 0 on an available line is handled (shown as "none left right now").
+
+**KI-028:** the frontend reads the basket after sign-in; it does **not** hold basket writes made in other tabs while the code is being confirmed (accepted as rare for Phase 5).
+
+**KI-031 (exact stock via `max_quantity` / `available_quantity`):** the frontend shows these numbers only as "Only N left" and to block "+". Capping them at the low-stock number on the backend would need no frontend change.
+
+### Frontend requests to the backend (proposals, not changes)
+
+| # | Request | Why |
+|---|---|---|
+| FB-6 | A simulated SMS backend that is allowed under **production settings** in CI only (e.g. writes codes to a file inside the CI job), so Real-stack CI can sign in through Next.js against production-settings Django | Review ARC-3 (High): sign-in is tested against real Django only with development settings (opt-in `E2E_SMS_LOG`); production settings refuse the development SMS backend |
+| FB-7 | Avoid one database-backed rate-limit hit on every page view: the header's basket count reads `GET /basket` per page, and each read counts against the anonymous limit in PostgreSQL. Options: exempt `GET /basket` for visitors without a basket, or send a small "has basket" hint (e.g. a non-HttpOnly cookie with no data) so the browser skips the read | Review ARC-8; with KI-014/KI-027 the per-IP counting through the rewrite is also not yet right |
+| FB-8 | Item **names** (not only slugs) in `items_not_merged` | The merge notice must show names; today the frontend turns each slug into words ("sukuma-wiki" → "sukuma wiki"), which is readable but not the shop's real name |

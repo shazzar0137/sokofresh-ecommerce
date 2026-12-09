@@ -59,7 +59,7 @@ export default function DeliveryAreaDialog({
           }}
           // The picker puts focus back on its button after closing.
           onCloseAutoFocus={(event) => event.preventDefault()}
-          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col rounded-t-panel bg-cream shadow-card outline-none sm:inset-auto sm:top-1/2 sm:left-1/2 sm:max-h-[80dvh] sm:w-[min(32rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-panel"
+          className="fixed inset-x-0 bottom-0 z-50 flex max-h-[85dvh] flex-col overflow-y-auto overscroll-contain rounded-t-panel bg-cream shadow-card outline-none sm:inset-auto sm:top-1/2 sm:left-1/2 sm:max-h-[80dvh] sm:w-[min(32rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-panel"
         >
           <div className="flex items-start justify-between gap-4 border-b border-line px-5 pt-5 pb-4">
             <div>
@@ -97,7 +97,9 @@ export default function DeliveryAreaDialog({
             </p>
           </div>
 
-          <div id={resultsId} className="flex-1 overflow-y-auto px-5 py-4">
+          {/* The whole sheet scrolls as one (above): with large text the title, search and
+              note can fill it, and a separate list scroller would get no room (R-8). */}
+          <div id={resultsId} className="px-5 py-4">
             {groups.length === 0 ? (
               <p className="rounded-card bg-tint p-4 text-small text-ink-muted">
                 No area matches “{query}”. Check the spelling, or see the note below.
