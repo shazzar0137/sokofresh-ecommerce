@@ -88,10 +88,13 @@ function Results({
   categories: readonly CategoryModel[];
 }) {
   const products = mapProducts(page.results, serverMapOptions());
-  // Products the mapper dropped (invalid data) are not counted (integration
-  // review INT-5). Only this page's drops are known; the backend should not send
-  // such records at all (CONTRACTS FB-1).
-  const shownCount = page.count - (page.results.length - products.length);
+  // The total is the server's count, so it stays the same on every page. Only
+  // this page's invalid records are known here, so subtracting them made the
+  // total change from page to page (Phase 5 review §18, Graphify comment on
+  // PR #9; replaces the Phase 4 INT-5 adjustment). Dropped records are rare
+  // (CONTRACTS FB-1, database checks); when a page has some, it says so below.
+  const shownCount = page.count;
+  const droppedOnPage = page.results.length - products.length;
   const totalPages = Math.max(1, Math.ceil(page.count / SHOP_PAGE_SIZE));
   const unknownCategory = params.category !== null && categoriesKnown && activeCategory === null;
 
@@ -118,7 +121,12 @@ function Results({
         <SortLinks params={params} />
       </div>
       {products.length > 0 ? (
-        <ProductGrid products={products} label={params.q ? `Search results for ${params.q}` : "Products"} headingLevel={2} prioritiseFirst={2} />
+        <>
+          <ProductGrid products={products} label={params.q ? `Search results for ${params.q}` : "Products"} headingLevel={2} prioritiseFirst={2} />
+          {droppedOnPage > 0 ? (
+            <p className="text-small text-ink-muted">Some products on this page can’t be shown right now.</p>
+          ) : null}
+        </>
       ) : (
         // Every item on this page had invalid data and was left out (mapper): say so, keep the page links (ARC-5).
         <p className="rounded-card bg-tint p-6 text-sub text-ink-muted">The products on this page can’t be shown right now.</p>

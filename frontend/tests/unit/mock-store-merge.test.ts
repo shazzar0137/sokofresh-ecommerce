@@ -205,3 +205,33 @@ describe("mock store merge = backend merge_guest_basket (X-2)", () => {
     expect(note).toMatchObject({ lines_combined: 1, quantity_capped: 1 });
   });
 });
+
+describe("mock store merge at the 50-line limit (review §18; the backend's test_merge_respects_the_line_limit)", () => {
+  it("a full saved basket combines shared lines, and names the guest lines that do not fit", () => {
+    // A catalogue big enough for a full basket: 52 in-stock copies of a real product.
+    const many = Array.from({ length: 52 }, (_, i) => ({ ...products[0]!, slug: `item-${i}`, name_en: `Item ${i}`, name_sw: i === 51 ? "" : `Kitu ${i}` }));
+    const store = createMockStore({ products: many, mealKits: [], deliveryZones });
+    const signIn = (sid: string) => {
+      expect(store.requestCode(sid, { phone: PHONE }, "ok").status).toBe(401);
+      expect(store.confirmCode(sid, { code: MOCK_SMS_CODE }).status).toBe(200);
+    };
+    signIn("saved");
+    for (let i = 0; i < 50; i += 1) expect(store.addLine("saved", { product: `item-${i}`, quantity: 1 }).status).toBe(200);
+    // A 51st line is refused in the basket itself, as by the backend.
+    expect(store.addLine("saved", { product: "item-50", quantity: 1 }).status).toBe(409);
+
+    store.addLine("guest", { product: "item-0", quantity: 2 }); // shared
+    store.addLine("guest", { product: "item-50", quantity: 3 }); // does not fit
+    store.addLine("guest", { product: "item-51", quantity: 1 }); // does not fit; no Swahili name
+    signIn("guest");
+    const body = store.getBasket("guest").body as Body;
+    expect(body.lines).toHaveLength(50);
+    expect(body.lines.find((l) => l.product?.slug === "item-0")?.quantity).toBe(3);
+    const note = body.warnings.find((w) => w.code === "basket_merged");
+    expect(note).toMatchObject({ lines_combined: 1, lines_added: 0, lines_not_merged: 2, quantity_capped: 0 });
+    expect(note?.items_not_merged).toEqual([
+      { kind: "product", slug: "item-50", name_en: "Item 50", name_sw: "Kitu 50" },
+      { kind: "product", slug: "item-51", name_en: "Item 51", name_sw: null },
+    ]);
+  });
+});

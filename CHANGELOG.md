@@ -2,6 +2,14 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 5 frontend, integration review §18] - 2026-12-12 (PR #9, not merged)
+
+### Fixed
+- Shop: the product total is the server's count, so it no longer changes from page to page when a page drops an invalid record; such a page now says "Some products on this page can’t be shown right now." (replaces the Phase 4 INT-5 adjustment).
+
+### Added
+- Mock-store merge test at the 50-line limit (shared line combined, the lines that do not fit named, empty Swahili name sent as null).
+
 ## [Phase 5 frontend, integration review addendum] - 2026-12-10 (PR #9, not merged)
 
 ### Fixed

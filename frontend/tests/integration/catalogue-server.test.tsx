@@ -106,8 +106,32 @@ describe("ShopResults (FE-03..FE-06)", () => {
     const list = screen.getByRole("list", { name: "Products" });
     expect(within(list).getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(visibleProductNames);
     expect(screen.queryByText("Tilapia 1kg")).not.toBeInTheDocument();
-    // The count leaves out the product the mapper dropped (integration review INT-5).
-    expect(summary()).toHaveTextContent(`${products.length - 1} products`);
+    // The total is the server's count (review §18): stable across pages; the
+    // page notes the item it could not show instead.
+    expect(summary()).toHaveTextContent(`${products.length} products`);
+    expect(screen.getByText("Some products on this page can’t be shown right now.")).toBeInTheDocument();
+  });
+
+  it("the total stays the server's count on every page, even when a page drops invalid records (review §18)", async () => {
+    const valid = products.filter((p) => p.name_en !== "Tilapia 1kg");
+    const invalid = products.find((p) => p.name_en === "Tilapia 1kg")!;
+    const pages: Record<string, unknown[]> = {
+      "1": [valid[0]!, invalid, valid[1]!], // one record the mapper drops
+      "2": [valid[2]!, valid[3]!], // none dropped
+    };
+    server.use(
+      http.get(`${BACKEND}/api/v1/products`, ({ request }) => {
+        const page = new URL(request.url).searchParams.get("page") ?? "1";
+        return HttpResponse.json({ count: 30, next: null, previous: null, results: pages[page] ?? [] });
+      }),
+    );
+    const first = renderWithQuery(await ShopResults({ searchParams: sp() }));
+    expect(summary()).toHaveTextContent("30 products");
+    expect(screen.getByText("Some products on this page can’t be shown right now.")).toBeInTheDocument();
+    first.unmount();
+    renderWithQuery(await ShopResults({ searchParams: sp({ page: "2" }) }));
+    expect(summary()).toHaveTextContent("30 products");
+    expect(screen.queryByText("Some products on this page can’t be shown right now.")).not.toBeInTheDocument();
   });
 
   it("searches in Swahili and English through the API", async () => {
