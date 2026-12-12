@@ -5,6 +5,7 @@ All notable changes to this project are recorded here. Newest entries first.
 ## [Phase 5 backend] - 2026-12-05 to 2026-12-09 (branch `feature/phase-5-backend`, PR #8 open, not merged)
 
 ### Integration review §18 (2026-12-12)
+- Security: Django 6.1.3 → **6.1.4** (released 2026-12-02; fixes 7 CVEs, two rated High, including SQL injection in the `range` and `in` lookups, CVE-2026-132092). Patch release of the approved dependency; minimum raised to `>=6.1.4`. pip-audit clean; 943 tests pass.
 - Fixed: `store-settings.has_demo_data` now follows the public catalogue's visibility rules. A demo product in a hidden category, or a demo kit that is empty or contains a hidden product, no longer turns on the storefront's demo notice. Contract unchanged; 3 new tests (they fail on the old code).
 
 ### Stage B round 1 (2026-12-09)
