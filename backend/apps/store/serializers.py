@@ -74,10 +74,16 @@ class StoreSettingsSerializer(PublicModelSerializer):
         return _none_if_blank(obj.hero_subheading)
 
     def get_has_demo_data(self, obj) -> bool:
-        from apps.catalogue.models import MealKit, Product
+        # True only when a visitor can actually see demo data: the same visibility
+        # rules as the public catalogue (a product in a hidden category, or a kit
+        # that is empty or contains a hidden product, does not count). Phase 5
+        # review §18 (Graphify comment on PR #8).
+        from apps.catalogue import selectors
         from apps.delivery.models import DeliveryZone
 
-        return any(
-            model.objects.filter(is_demo=True, is_active=True).exists()
-            for model in (Product, MealKit, DeliveryZone)
+        public_products = selectors.product_list(category=None, q=None, ordering="name")
+        return (
+            public_products.filter(is_demo=True).exists()
+            or selectors.meal_kits().filter(is_demo=True).exists()
+            or DeliveryZone.objects.filter(is_demo=True, is_active=True).exists()
         )
