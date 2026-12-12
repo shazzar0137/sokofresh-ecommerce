@@ -355,3 +355,39 @@ Raised by the owner's independent review (ChatGPT), from two Graphify review-bot
   - No deployment until KI-007/D-081, KI-014/PERF-2/ADV-2, KI-013, KI-023 and KI-027 are done.
   - No live SMS until D-085, D-086, KI-034/SEC-4, SEC-2 and ADV-3 are done.
   - O-4 in Phase 8.
+
+## 18. Three further review-bot findings, a Django security release, and the final heads (2026-12-12)
+
+The owner's independent review found three more Graphify review-bot comments that §16 and §17 did not address. They were posted 5–8 December, and I missed them because I checked only the two threads I was told about. **From now on, every open thread on the PRs is checked before a decision.** On 2026-12-12 all 5 threads on PR #8 and PR #9 have a reply, and PR #10 has none.
+
+| ID | PR | Finding | Verdict | Action |
+|---|---|---|---|---|
+| Y-1 | #8 | `basket/services.py`: guest lines that cannot be merged are named, then deleted with the guest basket, and their quantities are lost | **Valid observation; acceptable for Phase 5, no code change.** It happens only when the account basket is full (50 lines), or when no stock is left after the account's own lines. Keeping the leftovers would mean a second basket (against D-064) and would break the "repeat sign-in never doubles" guarantee, which relies on deleting the guest basket. Every lost item is named to the customer. The independent reviewer r18 agrees | **Owner decision O-14** (new): add `quantity` to `NotMergedItem`, an additive contract change, so the notice says "3 × Tomatoes". Recommended before go-live (Phase 6 or 7). Reply posted on the thread |
+| Y-2 | #8 | `store/serializers.py`: `has_demo_data` counted demo records nobody can see (a product in a hidden category; a kit that is empty or contains a hidden product) | **Valid; fixed in `0a83b66`.** Now uses the same selectors as `/products`, `/meal-kits` and `/delivery-zones`. 3 new tests fail on the old code. r18 compared the flag with the public lists in 8 states: always equal. Contract byte-identical. Still 3 `EXISTS` queries per request | Reply posted |
+| Y-3 | #9 | `shop-results.tsx`: the total subtracted only the current page's dropped records, so it changed from page to page | **Valid; fixed in `a5cb72f`.** The total is now the server's `count`, and a page with dropped records says so. 2 tests fail on the old code | Reply posted |
+| Y-4 | #9 | No mock test for a merge at the 50-line limit | **Added** in `a5cb72f`. It fails if the limit is removed or set to 51. r18 found that the backend had no test of the same scenario (R18-1), so one was added in `b730a88`. Order is deterministic (`BasketLine` Meta ordering `created_at, id`; R18-2 is not an issue) | — |
+| Z-1 | #8 (affects `main` too) | **Django 6.1.4 security release** (2026-12-02): 7 CVEs, two High, including SQL injection in the `range` and `in` lookups (CVE-2026-132092). pip-audit started failing on 2026-12-12 | **Fixed in `56eb8d9`.** Patch release of the approved dependency; minimum raised to `>=6.1.4`; only Django changed in `uv.lock` (hashes checked against PyPI by r18); 943 passed; pip-audit clean | — |
+
+**Independent check of these changes:** r18 (general-purpose; it did not write them) found no Critical, High or Medium issues. Backend 943 passed; Vitest 801 passed; lint and typecheck clean; contract unchanged. Its Low finding R18-1 was fixed (`b730a88`, `bfc4e5c`). R18-3 (place the dropped-records note next to the count) is optional and recorded.
+
+**Final heads and CI (fresh runs on these exact commits; nothing reused):**
+
+| PR | Head | CI |
+|---|---|---|
+| #8 | **`b730a88`** (`0a83b66` Y-2, `56eb8d9` Z-1, `b730a88` R18-1), base `main` `12c8883`, clean | All green: pytest **944**, pip-audit and npm audit clean, Playwright 116 passed, Real-stack 7 passed, budget 167.8 KB, gitleaks |
+| #9 | **`bfc4e5c`** (merges the backend through `0d4532d`, `3864bb3` and `e40cbae`, no rebase or force-push; `a5cb72f` Y-3/Y-4; `bfc4e5c` test title), clean | All green: pytest 944, Vitest 801 (Architect and r18 runs), Playwright **184 passed** / 44 skipped, Real-stack real-backend **10 passed**, budget **169.8 KB**, audits clean, gitleaks |
+| #10 | docs only | Shows "blocked" because pip-audit runs against `main`, which still has Django 6.1.3. Clears once PR #8 is merged and this branch is updated from `main` |
+
+**Final decision:**
+- **PR #8: PASS.**
+- **PR #9: PASS** (CONDITIONAL; the §15.4 conditions are unchanged).
+- **PR #10: merge after #9**, once its CI is rerun on the updated `main`.
+
+**Unchanged:**
+- R-1…R-13, X-1 and X-2 (no change affects them; the suites pass on the new heads).
+- RB-1/RB-2 before Phase 6 checkout.
+- O-13 before Phase 6; **O-14 new** (quantity in the not-merged notice, before go-live).
+- Staff MFA (D-081) before Phase 6.
+- No deployment until KI-007, KI-014/PERF-2/ADV-2, KI-013, KI-023 and KI-027 are done.
+- No live SMS until D-085, D-086, KI-034/SEC-4, SEC-2 and ADV-3 are done.
+- O-4 in Phase 8.
