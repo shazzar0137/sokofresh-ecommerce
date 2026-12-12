@@ -451,6 +451,38 @@ def test_merge_into_a_full_account_basket_reports_what_did_not_fit():
     assert notice["lines_not_merged"] == 1
 
 
+def test_merge_into_a_full_account_basket_combines_shared_lines_and_names_the_rest():
+    """The full-basket case in detail (review §18, R18-1), the same scenario as the
+    frontend mock test: a shared line is still combined, guest-only lines that do
+    not fit are named in order, and an empty Swahili name is sent as null."""
+    user = UserFactory()
+    account = Client()
+    account.force_login(user)
+    items = [product(name_en=f"Item {i}") for i in range(MAX_LINES)]
+    for item in items:
+        add(account, item)
+    extra = product(name_en="Item 50", name_sw="Kitu 50")
+    nameless = product(name_en="Item 51", name_sw="")
+    client = Client()
+    add(client, items[0], 2)  # shared
+    add(client, extra, 3)  # does not fit
+    add(client, nameless)  # does not fit
+    client.force_login(user)
+    body = client.get(BASKET).json()
+    assert len(body["lines"]) == MAX_LINES
+    shared = next(line for line in body["lines"] if line["product"]["slug"] == items[0].slug)
+    assert shared["quantity"] == 3
+    (notice,) = [w for w in body["warnings"] if w["code"] == "basket_merged"]
+    assert notice["lines_combined"] == 1
+    assert notice["lines_added"] == 0
+    assert notice["lines_not_merged"] == 2
+    assert notice["quantity_capped"] == 0
+    assert notice["items_not_merged"] == [
+        {"kind": "product", "slug": extra.slug, "name_en": "Item 50", "name_sw": "Kitu 50"},
+        {"kind": "product", "slug": nameless.slug, "name_en": "Item 51", "name_sw": None},
+    ]
+
+
 def test_guest_zone_wins_when_it_was_chosen_last():
     user = UserFactory()
     old_zone, new_zone = DeliveryZoneFactory(), DeliveryZoneFactory()
