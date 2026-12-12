@@ -333,3 +333,25 @@ Raised by the owner's independent review (ChatGPT), from two Graphify review-bot
 - **PR #9: HOLD** until X-1 and X-2 are fixed on a new head with all CI green, and the Architect has checked that head. That check is limited to: the diff, the new tests failing against the old code, CI, and the stub-backend Playwright suite.
 - **PR #10: merge after PR #9.** It will be updated with the result.
 - **Unchanged:** R-1…R-13 (round 2 results stand; no code changed since); RB-1/RB-2 (before Phase 6 checkout, a separate issue from X-2); O-13 (owner, before Phase 6, not raised to make the check pass); every deployment and live-SMS restriction in §15.4; O-4 (Phase 8).
+
+## 17. Re-check of X-1 and X-2 (2026-12-12), and final decision
+
+| Item | Evidence |
+|---|---|
+| State | `main` `12c8883`; PR #8 unchanged at `e34650f`; PR #9 at **`5e0f9f8`**, which descends from `a0c6ccf` (no force-push), still contains the backend, and adds `bbdd65f`, `4088215` and `5e0f9f8` (docs). All mergeable (clean) |
+| CI on `5e0f9f8` | All 8 checks green: Frontend (lint, types, contract, Vitest, build, budget **169.8 KB**), stub-backend Playwright + axe **184 passed** / 44 skipped, Real-stack real-backend **10 passed** / 0 skipped, pytest, gitleaks, audits |
+| X-1 | `api:types` and `api:check` now pass `--default-non-nullable=false`. `schema.d.ts` changes only `quantity?: number`. `api:check` passes (the file is generated). With the old type, `npm run typecheck` fails on the new `api-schema-types.test.ts` (2 errors), so the regression is guarded by the type check that Frontend CI runs. **Fixed** |
+| X-2 | The mock merge now has the three branches of the backend's `merge_guest_basket`: sold out in the shop, used up by other lines, otherwise `min(total, 99, left)`. A guest-only line with no stock left is listed in `items_not_merged`. Architect run: Vitest **799 passed**; with the old `store.ts`, **4 of the 13 new merge tests fail**, and the other 9 pin behaviour that both versions share. **Fixed.** Known gap: no mock test for a merge hitting the 50-line cap (the backend has one) |
+| PR comments | Replies by the frontend session posted on both threads |
+
+**Final decision:**
+- **PR #8: PASS.**
+- **PR #9: PASS** (CONDITIONAL, with the §15.4 conditions unchanged).
+- **PR #10: merge after #9.**
+- Unchanged:
+  - R-1…R-13 (round 2 results stand).
+  - **RB-1/RB-2** before Phase 6 checkout.
+  - **O-13** before Phase 6.
+  - No deployment until KI-007/D-081, KI-014/PERF-2/ADV-2, KI-013, KI-023 and KI-027 are done.
+  - No live SMS until D-085, D-086, KI-034/SEC-4, SEC-2 and ADV-3 are done.
+  - O-4 in Phase 8.
