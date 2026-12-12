@@ -206,7 +206,7 @@ describe("mock store merge = backend merge_guest_basket (X-2)", () => {
   });
 });
 
-describe("mock store merge at the 50-line limit (review §18; the backend's test_merge_respects_the_line_limit)", () => {
+describe("mock store merge at the 50-line limit (review §18; backend test_merge_into_a_full_account_basket_combines_shared_lines_and_names_the_rest)", () => {
   it("a full saved basket combines shared lines, and names the guest lines that do not fit", () => {
     // A catalogue big enough for a full basket: 52 in-stock copies of a real product.
     const many = Array.from({ length: 52 }, (_, i) => ({ ...products[0]!, slug: `item-${i}`, name_en: `Item ${i}`, name_sw: i === 51 ? "" : `Kitu ${i}` }));
