@@ -4,6 +4,9 @@ import { BasketButton } from "@/components/navigation/basket-button";
 import { Logo } from "@/components/navigation/logo";
 import { SearchBox } from "@/components/navigation/search-box";
 import { SearchBoxFallback } from "@/components/navigation/search-box-fallback";
+import { AccountButton } from "@/features/authentication/account-button";
+import { LiveBasketButton } from "@/features/cart/live-basket-button";
+import type { ZoneModel } from "@/features/catalogue/mappers";
 
 import { AnnouncementBar } from "./announcement-bar";
 import { PageContainer } from "./page-container";
@@ -15,8 +18,13 @@ export interface SiteHeaderProps {
   notice?: string | null;
   /** The delivery-area picker (or a placeholder while zones load). */
   deliveryArea?: ReactNode;
-  /** Basket count: from the basket API in Phase 5; no number until then. */
+  /**
+   * A fixed basket count (previews and tests). The live header leaves it out and
+   * passes `basket` instead: the count then comes from the server basket (F-5).
+   */
   basketCount?: number;
+  /** Live basket (Phase 5): delivery zones and allowed image origins for the slide-over basket. */
+  basket?: { zones: readonly ZoneModel[]; mediaOrigins: readonly string[] };
   /** Demo-data notice (F-15), shown under the store's own top bar (review UX-2). */
   demoNotice?: ReactNode;
   /** Shown while settings and zones stream in: same size as the loaded header (no layout shift). */
@@ -29,10 +37,15 @@ export interface SiteHeaderProps {
  * underneath. Phone: logo and basket, then the area, then full-width search
  * (design p2).
  *
+ * Every width is a wrapping row (flex-wrap), never fixed grid columns: with
+ * enlarged text the search box, whose minimum width is in rem and so grows
+ * with the text, moves to the next line instead of covering Account and
+ * Basket (WCAG 1.4.4 / 1.4.10; integration review R-6).
+ *
  * Source order follows the phone layout (logo, basket, area, search) so Tab
  * follows what people see on the most common screen (review A11Y-4).
  */
-export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, basketCount, loading = false }: SiteHeaderProps) {
+export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, basketCount, basket, loading = false }: SiteHeaderProps) {
   const area = loading ? <span aria-hidden="true" className="block h-11" /> : deliveryArea;
   return (
     <header className="border-b border-line bg-cream">
@@ -43,15 +56,22 @@ export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, ba
           {notice}
         </p>
       ) : null}
-      <PageContainer className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 py-4 md:grid-cols-[auto_minmax(0,1fr)_auto] md:gap-x-6 md:py-5 lg:grid-cols-[auto_auto_minmax(0,1fr)_auto]">
-        <Logo className="justify-self-start" />
-        <div className="col-start-2 row-start-1 justify-self-end md:col-start-3 lg:col-start-4">
-          <BasketButton count={basketCount} />
+      {/* One wrapping row at every width; `order` places the parts for tablet and
+          desktop while the source order stays the phone's (logo, buttons, area, search). */}
+      <PageContainer className="relative flex flex-wrap items-center gap-x-4 gap-y-3 py-4 md:gap-x-6 md:py-5">
+        <Logo />
+        <div className="ml-auto flex items-center gap-1 md:order-3 lg:order-4">
+          <AccountButton />
+          {basket && basketCount === undefined ? (
+            <LiveBasketButton zones={basket.zones} mediaOrigins={basket.mediaOrigins} />
+          ) : (
+            <BasketButton count={basketCount} />
+          )}
         </div>
         {area ? (
-          <div className="col-span-2 row-start-2 -ml-2 md:col-span-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:ml-0">{area}</div>
+          <div className="-ml-2 w-full md:order-4 lg:order-2 lg:ml-0 lg:w-auto">{area}</div>
         ) : null}
-        <div className="col-span-2 row-start-3 md:col-span-1 md:col-start-2 md:row-start-1 lg:col-start-3">
+        <div className="w-full md:order-2 md:w-auto md:min-w-0 md:flex-[1_1_16rem] lg:order-3">
           <Suspense fallback={<SearchBoxFallback />}>
             <SearchBox />
           </Suspense>

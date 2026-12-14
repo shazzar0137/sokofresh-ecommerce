@@ -105,4 +105,14 @@ How the tokens are applied on the real storefront, and where it differs from the
 | Delivery time | The zone's range ("Usually arrives 45–75 minutes after you order … confirmed at checkout"); slot zones show no minutes | A-12 / D-4 (no single "45 minutes" promise) |
 | Product card on phones | Price on its own line, full-width Add below (design: side by side) | Same layout on every card at 360 px, larger touch target, works with large text (review UX-4) |
 | Sort control | One row of chips ("Sort by"), scrolling sideways on phones | Not in the design; review UX-3 |
-| Area picker, notices | Area button in the header; one-line gold demo notice under the top bar; dark toast for "not added" | Not in the design (FE-01, F-15, Phase 5 basket) |
+| Area picker, notices | Area button in the header; one-line gold demo notice under the top bar; dark message area for basket results | Not in the design (FE-01, F-15) |
+
+## Phase 5 applications and deliberate deviations
+
+| Where | As implemented | Why |
+|---|---|---|
+| Header on phones | Wraps to two rows; Account and Basket share one cell; the basket count's space is reserved | Fits 360 px with 200% text; no layout shift when the count arrives (PERF-7) |
+| Buttons | Minimum heights instead of fixed heights; text may wrap and is centred | Long Swahili names and 200% text (A11Y-3) |
+| Basket (drawer and `/basket`) | Not in the PDF's cart page in every detail: warnings above the lines, "Not counted" on unavailable lines (dimmed tile), free-delivery progress under the totals, "Checkout opens soon" instead of a working checkout | Server warnings must be visible; Phase 5 has no checkout. D-8 done: unit prices ("KES 30 each"), − / + and a labelled Remove |
+| Account | Disclosure panel under the header (header-wide on phones, 320 px on wider screens) | Not in the design (D-13) |
+| Sign-in | One card, two steps, heading "Sign in or create an account" | Not in the design; sign-up and sign-in are one flow (S-1) |

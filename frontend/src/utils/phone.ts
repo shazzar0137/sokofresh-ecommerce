@@ -38,7 +38,9 @@ export function normaliseKenyanMobile(input: string): string | null {
   return NATIONAL_MOBILE.test(national) ? `+254${national}` : null;
 }
 
-export const PHONE_ERROR_MESSAGE = "Enter a Kenyan mobile number, for example 0712 345 678.";
+import { PHONE_ERROR_MESSAGE } from "./phone-messages";
+
+export { PHONE_ERROR_MESSAGE };
 
 /** Zod schema for forms: validates and outputs the E.164 form. */
 export const kenyanMobileSchema = z
@@ -53,3 +55,9 @@ export const kenyanMobileSchema = z
     }
     return e164;
   });
+
+/** "+254712345678" → "0712 345 678" (for showing the number back to the customer). */
+export function formatKenyanMobileLocal(e164: string): string {
+  const match = /^\+254(\d{3})(\d{3})(\d{3})$/.exec(e164);
+  return match ? `0${match[1]} ${match[2]} ${match[3]}` : e164;
+}

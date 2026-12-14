@@ -51,11 +51,13 @@ describe("Button", () => {
     expect(screen.getByRole("button").className.split(" ")).toContain("text-brand-foreground");
   });
 
-  it("gives the compact button a 44 px touch target on phones and the design's 36 px from md", () => {
+  it("gives the compact button a 44 px touch target on phones and the design's 36 px from md, and lets it grow", () => {
     render(<Button size="sm">Add</Button>);
     const cls = screen.getByRole("button").className.split(" ");
-    expect(cls).toContain("h-11");
-    expect(cls).toContain("md:h-9");
+    // Minimum heights: with enlarged text the label wraps and the button grows (A11Y-3).
+    expect(cls).toContain("min-h-11");
+    expect(cls).toContain("md:min-h-9");
+    expect(cls).not.toContain("whitespace-nowrap");
   });
 
   it("applies variants and lets callers override classes", () => {

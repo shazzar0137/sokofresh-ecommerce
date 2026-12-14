@@ -224,3 +224,18 @@ describe("store settings and categories", () => {
     expect([text(null), text(undefined), text(""), text("  a ")]).toEqual([null, null, null, "a"]);
   });
 });
+
+describe("Phase 5 carry-overs (integration review)", () => {
+  it("INT-3: a photo from an address outside the allow-list is dropped and reported", () => {
+    const drops: string[] = [];
+    const product = { ...products[0]!, image: { url: "https://evil.example/p.jpg", alt_text: "x", width: 10, height: 10 } };
+    const model = mapProduct(product, { allowedImageOrigins: ["https://media.example.test"], onDrop: (_k, slug, reason) => drops.push(`${slug}: ${reason}`) });
+    expect(model?.image).toBeNull();
+    expect(drops).toEqual([`${product.slug}: image address not allowed: photo not shown`]);
+  });
+
+  it("A11Y-4/API-9: a kit's Swahili name is kept for display", () => {
+    const kit = mapMealKit({ ...mealKits[0]!, name_sw: "Ugali na sukuma wiki" }, { allowedImageOrigins: [] });
+    expect(kit?.localName).toBe("Ugali na sukuma wiki");
+  });
+});

@@ -61,7 +61,8 @@ Rules: components take plain values and never calculate prices or stock; Server 
 | `CatalogueProductCard`, `ProductGrid` | Card filled from the mapper's model; grid 2 → 3 → 4 → 5 columns, one column on phones with very large text |
 | `ProductImage` | `next/image` (`fill`, `sizes` matched to the grid) or a decorative category drawing |
 | `CategoryTabs` | Links (`aria-current="page"`), Swahili labels with the English name for screen readers; scrolls sideways on phones |
-| `AddToBasketButton` | `slug`, `kind`, `itemName`, `soldOut`, `label`. Name "Add Tomatoes 1kg to basket". Until Phase 5 it never adds: it triggers the shared notice |
+| `AddToBasketButton` | `slug`, `kind`, `itemName`, `soldOut`, `label`. A plain button on the server and during hydration (`PlainAddButton`), then the lazily loaded `BasketControl` (Add, or the `LineStepper` once the item is in the basket). Falls back to the plain button if its chunk fails |
+| `QuantityStepper` | `components/cart/quantity-stepper.tsx`: − / count / +, blocked reason beside "+" (`reasonVisible`), wraps at large text |
 
 ## Meal kits, home and delivery
 
@@ -72,7 +73,19 @@ Rules: components take plain values and never calculate prices or stock; Server 
 | `TrustStrip`, `WhyUs`, `PlaceholderTestimonial` | `home/*` | Pay-on-delivery items follow store settings; no money-back claim (D-16); testimonial labelled and development-only (D-6) |
 | `HomeMealKits`, `HomeProducts` | `home/*` | Streamed sections with their own loading, empty and error states |
 | `DeliveryAreaPicker`, `DeliveryEstimate` | `features/delivery/delivery-area-picker.tsx` | Button opens the lazily loaded `DeliveryAreaDialog` (Radix: focus trap, Escape, focus return; bottom sheet on phones): searchable list by county with fee and estimate |
-| `BasketNoticeRegion` | `features/cart/basket-notice.tsx` | One polite live region for the whole page; "X: not added. Online ordering opens soon…"; re-announced, dismissable, clears after 7 s |
+| `BasketNoticeRegion` | `features/cart/basket-notice.tsx`, `notice-region.tsx`, `notice-store.ts` | One polite message area for the whole page (`announceBasket(text, tone)`); info clears after 10 s, errors stay until dismissed |
+
+## Sign-in, account and basket (Phase 5)
+
+| Component | File | Notes |
+|---|---|---|
+| `SignInForm` | `features/authentication/sign-in-form.tsx` | Phone step (React Hook Form + Zod, Turnstile) and code step; resend with countdown; full page load to the return path after success |
+| `Turnstile` | `features/authentication/turnstile.tsx` | Explicit-render loader for Cloudflare's script; retries after a failed load |
+| `AccountButton` → `AccountMenu` → `AccountPanel` | `features/authentication/account-*.tsx` | Plain "Account" link to `/sign-in` until interactive; then a disclosure menu showing the masked number and Sign out, or Sign in |
+| `LiveBasketButton` | `features/cart/live-basket-button*.tsx` | Header count and drawer; zone sync; announces the merge result after sign-in. `PlainBasketLink` to `/basket` before it loads |
+| `BasketDrawer` | `features/cart/basket-drawer.tsx` | Radix Dialog with the basket and a link to `/basket` |
+| `BasketView` | `features/cart/basket-view.tsx` | Used by the drawer and `/basket`: warnings, price review, line rows, summary with free-delivery progress, checkout notice |
+| `CheckoutButton` | `features/cart/checkout-button.tsx` | "Checkout opens soon…" (no checkout in Phase 5) |
 
 ## Adding a shadcn/ui component later
 

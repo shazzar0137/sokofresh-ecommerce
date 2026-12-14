@@ -2,7 +2,8 @@ import { http, HttpResponse } from "msw/http";
 
 import type { components } from "@/api/schema";
 
-import { categories, deliveryZones, filterProducts, mealKits, paginate, storeSettings } from "./fixtures/catalogue";
+import { categories, deliveryZones, filterProducts, mealKits, paginate, products, storeSettings } from "./fixtures/catalogue";
+import { createMockStore, type MockResponse, type MockStore } from "./fixtures/store";
 
 /**
  * MSW request handlers: mock answers for API calls during development and tests.
@@ -17,6 +18,10 @@ import { categories, deliveryZones, filterProducts, mealKits, paginate, storeSet
  *   past the end is 404.
  * - Every mocked response carries `X-SokoFresh-Mock: true` so it can be spotted in
  *   the browser's network tab, and the UI shows the MockDataBanner.
+ * - Phase 5: the basket (contract v0.3.x) and the allauth sign-in flow
+ *   (CONTRACTS.md "Sign-in flow") run on an in-memory store (fixtures/store.ts).
+ *   Writes without the CSRF header are refused like Django does (F-24), so
+ *   tests show the client sends it. The SMS code is MOCK_SMS_CODE.
  */
 
 export const MOCK_HEADER = "X-SokoFresh-Mock";
@@ -43,7 +48,58 @@ function readPaging(url: URL, defaultSize: number): { page: number; pageSize: nu
   return { page: Number(page), pageSize: Number(size) };
 }
 
+/** One shared visitor for MSW (a browser tab or a test); reset between tests. */
+const SID = "msw";
+let store: MockStore = createMockStore({ products, mealKits, deliveryZones });
+
+/** Fresh basket and sign-in state (Vitest's setup calls this after every test). */
+export function resetMockStore(): MockStore {
+  store = createMockStore({ products, mealKits, deliveryZones });
+  return store;
+}
+
+/** The current store, for tests that change prices or stock. */
+export function mockStore(): MockStore {
+  return store;
+}
+
+function reply({ status, body, headers }: MockResponse) {
+  return HttpResponse.json(body as object, { status, headers: { ...headers, ...mockHeaders } });
+}
+
+async function readJson(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+
+function csrfMissing(request: Request) {
+  return request.headers.get("X-CSRFToken") ? null : problem(403, "csrf_failed");
+}
+
 export const handlers = [
+  // Django sets the CSRF cookie on this response (F-6).
+  http.get("*/_allauth/browser/v1/config", () =>
+    HttpResponse.json({ status: 200, data: {} }, { headers: { ...mockHeaders, "Set-Cookie": "csrftoken=mock-csrf-token; Path=/; SameSite=Lax" } }),
+  ),
+  http.get("*/_allauth/browser/v1/auth/session", () => reply(store.session(SID))),
+  http.delete("*/_allauth/browser/v1/auth/session", ({ request }) => csrfMissing(request) ?? reply(store.signOut(SID))),
+  http.post("*/_allauth/browser/v1/auth/code/request", async ({ request }) =>
+    csrfMissing(request) ?? reply(store.requestCode(SID, await readJson(request), request.headers.get("X-Turnstile-Token"))),
+  ),
+  http.post("*/_allauth/browser/v1/auth/code/confirm", async ({ request }) => csrfMissing(request) ?? reply(store.confirmCode(SID, await readJson(request)))),
+
+  http.get("*/api/v1/basket", () => reply(store.getBasket(SID))),
+  http.post("*/api/v1/basket/lines", async ({ request }) => csrfMissing(request) ?? reply(store.addLine(SID, await readJson(request)))),
+  http.patch("*/api/v1/basket/lines/:lineId", async ({ request, params }) =>
+    csrfMissing(request) ?? reply(store.updateLine(SID, String(params.lineId), await readJson(request))),
+  ),
+  http.delete("*/api/v1/basket/lines/:lineId", ({ request, params }) => csrfMissing(request) ?? reply(store.removeLine(SID, String(params.lineId)))),
+  http.put("*/api/v1/basket/zone", async ({ request }) => csrfMissing(request) ?? reply(store.setZone(SID, await readJson(request)))),
+  http.post("*/api/v1/basket/review", ({ request }) => csrfMissing(request) ?? reply(store.review(SID))),
+
   http.get("*/api/v1/health", () => HttpResponse.json<Health>(healthy, { headers: mockHeaders })),
 
   http.get("*/api/v1/categories", () => HttpResponse.json(categories, { headers: mockHeaders })),

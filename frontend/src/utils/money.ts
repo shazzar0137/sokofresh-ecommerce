@@ -35,3 +35,12 @@ export function spokenKES(amount: number): string {
   assertWholeShillings(amount);
   return `${kesNumber.format(amount)} Kenyan shillings`;
 }
+
+/**
+ * For amounts from the API that are shown as they are (basket totals, F-29):
+ * an invalid value (not a whole, non-negative number) shows "—" instead of a
+ * wrong price or a crash. Responses are untrusted input.
+ */
+export function formatKESOrDash(amount: unknown): string {
+  return typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0 ? formatKES(amount) : "—";
+}

@@ -1,79 +1,64 @@
 "use client";
 
-import { X } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
-
-import { BASKET_UNAVAILABLE_MESSAGE } from "./basket-availability";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 
 /**
- * One shared message for Add presses while the basket does not exist yet
- * (Phase 5), instead of a notice inside every card (reviews UX-1, A11Y-4):
+ * One shared message area for basket and sign-in results ("Added Tomatoes
+ * 1kg…", "Only 3 available…", "Checkout opens soon"), instead of a notice in
+ * every card (Phase 4 reviews UX-1, A11Y-4):
  *
- * - a single polite live region for the whole page, so screen readers hear
- *   one clear message, and hear it again on every press (it is cleared and
- *   re-filled);
- * - shown at the bottom of the screen and cleared after a few seconds, so it
- *   never stretches product cards or piles up.
+ * - a single polite live region holding only the message text (the Dismiss
+ *   button sits outside it, so it is not read with every message; review
+ *   Phase 5 A11Y-6); cleared and re-filled so a repeated message is heard again;
+ * - shown at the bottom of the screen. Information goes after 10 s; a problem
+ *   stays until dismissed (WCAG 2.2.1, A11Y-4). Escape dismisses it;
+ * - it never covers the control that has keyboard focus: while shown, a
+ *   focused element under it is scrolled clear (WCAG 2.4.11, A11Y-2);
+ * - `visible: false` announces without showing, for text already on screen
+ *   next to the control (UX-2).
+ *
+ * Messages are only sent after the API has answered: a success is never
+ * announced before the server confirms it.
  */
 
-const SHOW_MS = 7000;
-let current: { id: number; text: string } | null = null;
-let nextId = 1;
-const listeners = new Set<() => void>();
+export { announceBasket, __resetBasketNoticeForTests, type NoticeTone } from "./notice-store";
+import { currentNotice, dismissNotice, subscribe } from "./notice-store";
 
-function emit(value: typeof current) {
-  current = value;
-  for (const listener of listeners) listener();
-}
+// If the message area's code can't be downloaded (weak connection, or a new
+// release replaced the file), a plain live region still reads the messages,
+// instead of the page failing (review FR-1).
+const NoticeRegion = lazy(() => import("./notice-region").catch(() => ({ default: PlainNoticeRegion })));
 
-/** Called by the Add controls. `itemName` is the product or kit the visitor tried to add. */
-export function announceBasketUnavailable(itemName: string): void {
-  // Clear first, then fill on the next frame, so a repeated press is announced again.
-  emit(null);
-  const id = nextId++;
-  setTimeout(() => emit({ id, text: `${itemName}: not added. ${BASKET_UNAVAILABLE_MESSAGE}` }), 50);
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export function BasketNoticeRegion() {
-  const notice = useSyncExternalStore(subscribe, () => current, () => null);
+function PlainNoticeRegion() {
+  const notice = useSyncExternalStore(subscribe, currentNotice, () => null);
   const [hiddenId, setHiddenId] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setHiddenId(notice.id), SHOW_MS);
-    return () => clearTimeout(timer);
-  }, [notice]);
-
-  const visible = notice !== null && hiddenId !== notice.id;
+  const shown = notice && notice.visible && hiddenId !== notice.id ? notice : null;
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4">
-      {/* The live region itself is always present (screen readers need it before the text arrives). */}
-      <div role="status" aria-live="polite" className="w-full max-w-md">
-        {visible ? (
-          <div className="surface-dark pointer-events-auto flex items-start gap-3 rounded-card bg-ink px-4 py-3 text-small text-cream shadow-card">
-            <p className="flex-1">{notice.text}</p>
-            <button
-              type="button"
-              onClick={() => setHiddenId(notice.id)}
-              className="-m-2 inline-flex size-11 shrink-0 items-center justify-center rounded-pill hover:bg-cream/10"
-            >
-              <X aria-hidden="true" className="size-5" />
-              <span className="sr-only">Dismiss message</span>
-            </button>
-          </div>
-        ) : null}
+    <div data-basket-notice className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-start gap-2 empty:hidden">
+      <div role="status" className="flex-1">
+        {notice ? <p className={shown ? "rounded-card bg-ink p-4 text-small text-white shadow-card" : "sr-only"}>{notice.text}</p> : null}
       </div>
+      {shown ? (
+        <button
+          type="button"
+          onClick={() => {
+            dismissNotice();
+            setHiddenId(shown.id);
+          }}
+          className="min-h-11 rounded-card bg-ink px-3 text-small font-semibold text-white underline underline-offset-2"
+        >
+          Dismiss
+        </button>
+      ) : null}
     </div>
   );
 }
 
-/** For tests only. */
-export function __resetBasketNoticeForTests(): void {
-  current = null;
-  nextId = 1;
+/** Mounted once in the layout. */
+export function BasketNoticeRegion() {
+  return (
+    <Suspense fallback={null}>
+      <NoticeRegion />
+    </Suspense>
+  );
 }

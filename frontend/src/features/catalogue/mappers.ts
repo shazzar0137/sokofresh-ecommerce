@@ -145,8 +145,17 @@ const CATEGORY_TONES: Record<string, TileTone> = {
   vinywaji: "mint",
 };
 
-export function mapImage(image: ApiImage | null | undefined, allowedOrigins: readonly string[]): ImageModel | null {
-  if (!image || typeof image.url !== "string" || !isAllowedImageUrl(image.url, allowedOrigins)) return null;
+/**
+ * An image from the API, or null. A photo from an address outside the media
+ * allow-list is dropped (no broken or foreign image) and reported through
+ * `onRefused`, so the drop is logged (integration review INT-3).
+ */
+export function mapImage(image: ApiImage | null | undefined, allowedOrigins: readonly string[], onRefused?: () => void): ImageModel | null {
+  if (!image) return null;
+  if (typeof image.url !== "string" || !isAllowedImageUrl(image.url, allowedOrigins)) {
+    onRefused?.();
+    return null;
+  }
   const size = (n: number | null) => (typeof n === "number" && Number.isSafeInteger(n) && n > 0 ? n : null);
   return { url: image.url, alt: text(image.alt_text) ?? "", width: size(image.width), height: size(image.height) };
 }
@@ -196,7 +205,7 @@ export function mapProduct(product: ProductSummary, options: MapOptions): Produc
     discountPercent: hasDiscount ? discount : null,
     stock: mapStock(product.stock),
     tone: isTileTone(product.tile_tone) ? product.tile_tone : (CATEGORY_TONES[categorySlug] ?? "rice"),
-    image: mapImage(product.image, options.allowedImageOrigins),
+    image: mapImage(product.image, options.allowedImageOrigins, () => options.onDrop?.("product", product.slug, "image address not allowed: photo not shown")),
     categorySlug,
     isDemo: product.is_demo === true,
   };
@@ -248,7 +257,7 @@ export function mapMealKit(kit: MealKit, options: MapOptions): MealKitModel | nu
     // and its contents are clear.
     isAvailable: contentsValid && kit.is_available === true && items.every((i) => i.isAvailable),
     items: items.map((i) => ({ ...i, quantity: Number.isSafeInteger(i.quantity) && i.quantity > 0 ? i.quantity : 1 })),
-    image: mapImage(kit.image, options.allowedImageOrigins),
+    image: mapImage(kit.image, options.allowedImageOrigins, () => options.onDrop?.("meal-kit", kit.slug, "image address not allowed: photo not shown")),
     isDemo: kit.is_demo === true,
   };
 }
