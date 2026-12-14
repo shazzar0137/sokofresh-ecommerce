@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { renderWithQuery } from "../support/render";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -12,7 +13,7 @@ import { MockingGate } from "@/mocks/mocking-gate";
 
 describe("Typography", () => {
   it("renders the requested heading level independently of its size", () => {
-    render(
+    renderWithQuery(
       <>
         <Heading level={1}>Page title</Heading>
         <Heading level={2} size="h3">
@@ -29,7 +30,7 @@ describe("Typography", () => {
   });
 
   it("renders text variants and visually hidden text", () => {
-    render(
+    renderWithQuery(
       <>
         <Text variant="lead">Lead</Text>
         <Text as="span" variant="caption">
@@ -53,7 +54,7 @@ describe("Providers and the health query", () => {
   it("provides TanStack Query to the app and the shared health query works through the same-origin client", async () => {
     // The browser client uses relative URLs; jsdom resolves them against http://localhost:3000.
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    render(
+    renderWithQuery(
       <Providers>
         <HealthStatus />
       </Providers>,
@@ -69,7 +70,7 @@ describe("Providers and the health query", () => {
 
 describe("MockingGate", () => {
   it("renders children straight away when mocking is off (tests, production)", () => {
-    render(
+    renderWithQuery(
       <MockingGate>
         <p>content</p>
       </MockingGate>,
@@ -80,14 +81,14 @@ describe("MockingGate", () => {
 
 describe("Root loading and global error", () => {
   it("loading.tsx announces loading", () => {
-    render(<Loading />);
+    renderWithQuery(<Loading />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading page");
   });
 
   it("global-error offers retry without exposing the error", async () => {
     const retry = vi.fn();
     // global-error renders its own <html>; render its body content into the test document.
-    const { container } = render(<GlobalError error={new Error("secret stack")} retry={retry} />, {
+    const { container } = renderWithQuery(<GlobalError error={new Error("secret stack")} retry={retry} />, {
       container: document.documentElement,
     });
     expect(container).not.toHaveTextContent("secret stack");

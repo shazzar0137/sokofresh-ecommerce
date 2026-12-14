@@ -23,14 +23,14 @@ test.describe("same-origin rewrites to the backend", () => {
     await page.goto("/");
     const body = await page.evaluate(async () => {
       document.cookie = "csrftoken=browser-token; path=/";
-      const res = await fetch("/_allauth/browser/v1/auth/code/request", {
+      const res = await fetch("/_allauth/browser/v1/auth/password/request", {
         method: "POST",
         headers: { "X-CSRFToken": "browser-token", "Content-Type": "application/json" },
         body: "{}",
       });
       return res.json();
     });
-    expect(body).toMatchObject({ stub: true, method: "POST", path: "/_allauth/browser/v1/auth/code/request", csrf: "browser-token" });
+    expect(body).toMatchObject({ stub: true, method: "POST", path: "/_allauth/browser/v1/auth/password/request", csrf: "browser-token" });
     expect(body.cookie).toContain("csrftoken=browser-token");
   });
 

@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 
 import { renderWithQuery } from "../support/render";
 import { describe, expect, it } from "vitest";
@@ -27,13 +27,13 @@ describe("SiteHeader", () => {
     expect(within(header).getByRole("link", { name: "Basket" })).toHaveAttribute("href", "/basket");
   });
 
-  it("follows the phone layout in Tab order: logo, basket, delivery area, search", () => {
+  it("follows the phone layout in Tab order: logo, account, basket, delivery area, search", () => {
     renderWithQuery(<SiteHeader deliveryArea={<button type="button">Delivery area: Kilimani</button>} />);
     const header = screen.getByRole("banner");
     const order = [...header.querySelectorAll("a[href], input, button")].map(
       (el) => el.getAttribute("aria-label") ?? el.getAttribute("name") ?? el.textContent,
     );
-    expect(order).toEqual(["SokoFresh home", "Basket", "Delivery area: Kilimani", "q", "Search"]);
+    expect(order).toEqual(["SokoFresh home", "Account", "Basket", "Delivery area: Kilimani", "q", "Search"]);
   });
 
   it("shows a staff notice from store settings", () => {
@@ -56,14 +56,14 @@ describe("BasketButton", () => {
     [1, "Basket, 1 item"],
     [3, "Basket, 3 items"],
   ])("count %s is announced as %j", (count, name) => {
-    render(<BasketButton count={count} />);
+    renderWithQuery(<BasketButton count={count} />);
     expect(screen.getByRole("link", { name })).toBeInTheDocument();
   });
 });
 
 describe("AnnouncementBar", () => {
   it("always shows the decorative flag stripe, hidden from screen readers", () => {
-    const { container } = render(<AnnouncementBar />);
+    const { container } = renderWithQuery(<AnnouncementBar />);
     expect(container.querySelector('[aria-hidden="true"]')).not.toBeNull();
     expect(container).toHaveTextContent("");
   });
@@ -71,12 +71,12 @@ describe("AnnouncementBar", () => {
 
 describe("SkipLink", () => {
   it("targets the main content", () => {
-    render(<SkipLink />);
+    renderWithQuery(<SkipLink />);
     expect(screen.getByRole("link", { name: "Skip to main content" })).toHaveAttribute("href", "#main-content");
   });
 
   it("keeps its padding when it becomes visible on focus (focus:not-sr-only resets padding)", () => {
-    render(<SkipLink />);
+    renderWithQuery(<SkipLink />);
     const cls = screen.getByRole("link").className.split(" ");
     expect(cls).toEqual(expect.arrayContaining(["focus:not-sr-only", "focus:px-4", "focus:py-3"]));
   });
@@ -84,7 +84,7 @@ describe("SkipLink", () => {
 
 describe("Section", () => {
   it("labels the section by its heading", () => {
-    render(
+    renderWithQuery(
       <Section id="kits" title="Tonight's plate, one tap" subtitle="Pick the meal.">
         content
       </Section>,
@@ -96,13 +96,13 @@ describe("Section", () => {
 
 describe("SiteFooter", () => {
   it("marks the Swahili tagline", () => {
-    render(<SiteFooter />);
+    renderWithQuery(<SiteFooter />);
     expect(screen.getByText("Karibu. Chakula kizuri, bei nzuri.")).toHaveAttribute("lang", "sw");
     expect(screen.getByRole("contentinfo")).toBeInTheDocument();
   });
 
   it("shows only the contact details staff have set, with working links", () => {
-    render(
+    renderWithQuery(
       <SiteFooter
         info={{
           storeName: "SokoFresh",
@@ -132,7 +132,7 @@ describe("SiteFooter", () => {
       storeName: "SokoFresh", tagline: null, openingHours: null, announcement: null, heroHeading: null, heroSubheading: null,
       freeDeliveryThreshold: null, allowPayNow: true, allowPayOnDelivery: true,
     };
-    render(<SiteFooter info={{ ...base, whatsappPhone: "call us!", supportPhone: "javascript:alert(1)", supportEmail: "a@b.co?bcc=x@evil.test" }} />);
+    renderWithQuery(<SiteFooter info={{ ...base, whatsappPhone: "call us!", supportPhone: "javascript:alert(1)", supportEmail: "a@b.co?bcc=x@evil.test" }} />);
     expect(screen.queryByRole("list", { name: "Contact us" })).not.toBeInTheDocument();
     expect(document.querySelector('a[href^="javascript"], a[href*="bcc"], a[href="https://wa.me/"]')).toBeNull();
   });
@@ -142,14 +142,14 @@ describe("SiteFooter", () => {
       storeName: "SokoFresh", tagline: null, openingHours: null, announcement: null, heroHeading: null, heroSubheading: null,
       freeDeliveryThreshold: null, allowPayNow: true, allowPayOnDelivery: true, supportPhone: null, supportEmail: null,
     };
-    const { rerender } = render(<SiteFooter info={{ ...base, whatsappPhone: "0712 345 678" }} />);
+    const { rerender } = renderWithQuery(<SiteFooter info={{ ...base, whatsappPhone: "0712 345 678" }} />);
     expect(screen.getByRole("link", { name: "0712 345 678" })).toHaveAttribute("href", "https://wa.me/254712345678");
     rerender(<SiteFooter info={{ ...base, whatsappPhone: "020 123 4567" }} />);
     expect(screen.queryByRole("list", { name: "Contact us" })).not.toBeInTheDocument();
   });
 
   it("does not publish the design's placeholder contact details (D-7)", () => {
-    render(<SiteFooter />);
+    renderWithQuery(<SiteFooter />);
     expect(screen.getByRole("contentinfo")).not.toHaveTextContent(/0700 000 000|000000/);
   });
 });

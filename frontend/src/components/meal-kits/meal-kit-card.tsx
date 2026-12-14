@@ -43,6 +43,15 @@ export function MealKitCard({
     >
       <H id={headingId} className="font-display text-h2 font-extrabold wrap-anywhere">
         {kit.name}
+        {/* The kit's Swahili name, when the shop gives one (integration review A11Y-4/API-9). */}
+        {kit.localName && kit.localName.toLocaleLowerCase() !== kit.name.toLocaleLowerCase() ? (
+          <>
+            <span className="sr-only">, </span>
+            <span lang="sw" className="mt-1 block font-body text-sub font-semibold opacity-85">
+              {kit.localName}
+            </span>
+          </>
+        ) : null}
       </H>
       {kit.image ? (
         <div className="relative aspect-[3/1] overflow-hidden rounded-card bg-card/10">
@@ -79,6 +88,7 @@ export function MealKitCard({
             kind="meal-kit"
             itemName={`the ${kit.name} kit`}
             label="Add whole kit"
+            accessibleName={`Add whole kit to basket: ${kit.name}`}
             variant="light"
             soldOut={!kit.isAvailable}
             className="md:h-11"

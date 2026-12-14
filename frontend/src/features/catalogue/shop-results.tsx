@@ -64,9 +64,9 @@ export async function ShopResults({ searchParams }: { searchParams: Promise<RawS
         </p>
       ) : null}
       {productsResult === null ? (
-        <NoResults params={params} activeCategory={null} unknownCategory />
+        <NoResults params={params} activeCategory={null} unknownCategory categories={categories} />
       ) : productsResult.ok ? (
-        <Results params={params} page={productsResult.data} activeCategory={activeCategory} categoriesKnown={categoriesResult.ok} />
+        <Results params={params} page={productsResult.data} activeCategory={activeCategory} categoriesKnown={categoriesResult.ok} categories={categories} />
       ) : (
         <ShopError params={params} status={productsResult.error.status} error={productsResult.error} />
       )}
@@ -79,18 +79,27 @@ function Results({
   page,
   activeCategory,
   categoriesKnown,
+  categories,
 }: {
   params: ShopParams;
   page: ProductPage;
   activeCategory: CategoryModel | null;
   categoriesKnown: boolean;
+  categories: readonly CategoryModel[];
 }) {
   const products = mapProducts(page.results, serverMapOptions());
+  // The total is the server's count, so it stays the same on every page. Only
+  // this page's invalid records are known here, so subtracting them made the
+  // total change from page to page (Phase 5 review §18, Graphify comment on
+  // PR #9; replaces the Phase 4 INT-5 adjustment). Dropped records are rare
+  // (CONTRACTS FB-1, database checks); when a page has some, it says so below.
+  const shownCount = page.count;
+  const droppedOnPage = page.results.length - products.length;
   const totalPages = Math.max(1, Math.ceil(page.count / SHOP_PAGE_SIZE));
   const unknownCategory = params.category !== null && categoriesKnown && activeCategory === null;
 
   if (page.count === 0) {
-    return <NoResults params={params} activeCategory={activeCategory} unknownCategory={unknownCategory} />;
+    return <NoResults params={params} activeCategory={activeCategory} unknownCategory={unknownCategory} categories={categories} />;
   }
 
 
@@ -99,7 +108,7 @@ function Results({
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         {/* Announced after a search or filter change (the page title stays "Shop"). */}
         <p role="status" className="text-sub text-ink">
-          {page.count} {page.count === 1 ? "product" : "products"}
+          {shownCount} {shownCount === 1 ? "product" : "products"}
           {params.q ? ` for “${params.q}”` : null}
           {activeCategory ? (
             <>
@@ -112,7 +121,12 @@ function Results({
         <SortLinks params={params} />
       </div>
       {products.length > 0 ? (
-        <ProductGrid products={products} label={params.q ? `Search results for ${params.q}` : "Products"} headingLevel={2} prioritiseFirst={2} />
+        <>
+          <ProductGrid products={products} label={params.q ? `Search results for ${params.q}` : "Products"} headingLevel={2} prioritiseFirst={2} />
+          {droppedOnPage > 0 ? (
+            <p className="text-small text-ink-muted">Some products on this page can’t be shown right now.</p>
+          ) : null}
+        </>
       ) : (
         // Every item on this page had invalid data and was left out (mapper): say so, keep the page links (ARC-5).
         <p className="rounded-card bg-tint p-6 text-sub text-ink-muted">The products on this page can’t be shown right now.</p>
@@ -152,16 +166,17 @@ function SortLinks({ params }: { params: ShopParams }) {
   );
 }
 
-const EXAMPLE_SEARCHES = ["sukuma", "nyanya", "mangoes", "unga"];
-
 function NoResults({
   params,
   activeCategory,
   unknownCategory,
+  categories,
 }: {
   params: ShopParams;
   activeCategory: CategoryModel | null;
   unknownCategory: boolean;
+  /** The shop's own categories (from the API) offered as the next step; none if unknown (INT-7). */
+  categories: readonly CategoryModel[];
 }) {
   if (unknownCategory) {
     return (
@@ -183,19 +198,24 @@ function NoResults({
         description={
           <>
             <p>Check the spelling, or try the English or Swahili name.</p>
-            <p className="mt-3">Try:</p>
-            <ul aria-label="Suggested searches" className="mt-2 flex flex-wrap justify-center gap-2">
-              {EXAMPLE_SEARCHES.map((term) => (
-                <li key={term}>
-                  <Link
-                    href={shopHref(params, { q: term, category: null })}
-                    className="inline-flex min-h-11 items-center rounded-pill border-2 border-border-strong bg-card px-4 font-semibold text-ink hover:bg-tint"
-                  >
-                    {term}
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            {categories.length > 0 ? (
+              <>
+                <p className="mt-3">Or browse a category:</p>
+                <ul aria-label="Categories" className="mt-2 flex flex-wrap justify-center gap-2">
+                  {categories.map((category) => (
+                    <li key={category.slug}>
+                      <Link
+                        href={shopHref(params, { q: null, category: category.slug })}
+                        className="inline-flex min-h-11 items-center gap-1 rounded-pill border-2 border-border-strong bg-card px-4 font-semibold text-ink hover:bg-tint"
+                      >
+                        <span lang="sw">{category.localName}</span>
+                        <span className="font-normal text-ink-muted">({category.name})</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
           </>
         }
         action={

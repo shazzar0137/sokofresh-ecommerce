@@ -70,9 +70,12 @@ test.describe("application shell and navigation", () => {
     await expect(page.getByRole("link", { name: /Mboga/ })).toHaveAttribute("href", "/shop?q=nyanya&category=mboga");
   });
 
-  test("basket link and logo link work", async ({ page }) => {
+  test("basket button opens the basket, its page link and the logo link work", async ({ page }) => {
     await page.goto("/shop");
-    await page.getByRole("link", { name: "Basket" }).click();
+    // Once the page is interactive the header's basket opens the slide-over (Phase 5).
+    await page.getByRole("banner").getByRole("button", { name: /^Basket, \d+ items?$/ }).click();
+    const panel = page.getByRole("dialog", { name: "Your basket" });
+    await panel.getByRole("link", { name: "Open the basket page" }).click();
     await expect(page).toHaveURL(/\/basket$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your basket");
     await page.getByRole("link", { name: "SokoFresh home" }).click();

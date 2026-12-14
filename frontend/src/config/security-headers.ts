@@ -17,13 +17,25 @@
  * Google Maps (ADR-0013) will need its domains added on the checkout route
  * only, when the AddressPicker is built. It must never load on the home page
  * or catalogue.
+ *
+ * Phase 5 (D-070, KI-015): Cloudflare Turnstile is allowed on the sign-in page
+ * only, with exactly the two entries Cloudflare documents
+ * (https://developers.cloudflare.com/turnstile/reference/content-security-policy/):
+ * `script-src` and `frame-src` https://challenges.cloudflare.com. No wildcard,
+ * nothing else widened. Because the browser keeps the CSP of the page it first
+ * loaded, links to /sign-in are plain links (a full page load), not
+ * client-side navigation.
  */
+
+export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 
 export interface SecurityHeaderOptions {
   /** `next dev`: React needs `eval` for its debugging tools. */
   isDev: boolean;
   /** The site is served over HTTPS (enables HSTS and upgrade-insecure-requests). */
   isHttps: boolean;
+  /** The sign-in page: allow the Turnstile widget (script and frame from Cloudflare). */
+  allowTurnstile?: boolean;
 }
 
 export interface Header {
@@ -31,10 +43,11 @@ export interface Header {
   value: string;
 }
 
-export function buildContentSecurityPolicy({ isDev, isHttps }: SecurityHeaderOptions): string {
+export function buildContentSecurityPolicy({ isDev, isHttps, allowTurnstile = false }: SecurityHeaderOptions): string {
+  const turnstile = allowTurnstile ? [TURNSTILE_ORIGIN] : [];
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : [])],
+    "script-src": ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : []), ...turnstile],
     // Blocks inline event handlers such as <img onerror="…">, even though
     // 'unsafe-inline' allows inline <script> elements (review SEC-2).
     "script-src-attr": ["'none'"],
@@ -49,7 +62,7 @@ export function buildContentSecurityPolicy({ isDev, isHttps }: SecurityHeaderOpt
     "base-uri": ["'self'"],
     "form-action": ["'self'"],
     "frame-ancestors": ["'none'"],
-    "frame-src": ["'none'"],
+    "frame-src": allowTurnstile ? turnstile : ["'none'"],
   };
 
   const parts = Object.entries(directives).map(([name, values]) => `${name} ${values.join(" ")}`);

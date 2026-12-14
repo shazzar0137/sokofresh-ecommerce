@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { products } from "@/mocks/fixtures/catalogue";
+import { mockStore } from "@/mocks/handlers";
 
 import { responseSchema, validate } from "../support/openapi-validate";
 
@@ -81,5 +82,71 @@ describe("MSW responses match the OpenAPI contract", () => {
   it("the mock enforces the backend's q length rule (F-17)", async () => {
     expect((await get("/api/v1/products?q=ma")).status).toBe("200");
     expect((await get("/api/v1/products?q=m")).status).toBe("422");
+  });
+});
+
+/**
+ * Phase 5 basket mocks (contract v0.3.x): every answer the mock store gives in
+ * a full scenario, checked against the contract's schema for that operation
+ * and status (review API-4: mocks must match the real API).
+ */
+describe("Basket mock responses match the OpenAPI contract", () => {
+  async function call(method: string, url: string, body?: unknown) {
+    const response = await fetch(`${BACKEND}${url}`, {
+      method,
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: String(response.status), body: (await response.json()) as Record<string, unknown> };
+  }
+  const check = (path: string, method: string, result: { status: string; body: unknown }) =>
+    expect(validate(result.body, responseSchema(path, method, result.status)), `${method} ${path} ${result.status}`).toEqual([]);
+
+  it("every success and documented error in a full basket scenario", async () => {
+    check("/api/v1/basket", "get", await call("GET", "/api/v1/basket"));
+    const added = await call("POST", "/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 2 });
+    expect(added.status).toBe("200");
+    check("/api/v1/basket/lines", "post", added);
+    check("/api/v1/basket/lines", "post", await call("POST", "/api/v1/basket/lines", { meal_kit: "ugali-na-sukuma" }));
+    check("/api/v1/basket/zone", "put", await call("PUT", "/api/v1/basket/zone", { zone: "kilimani" }));
+    const lineId = (added.body.lines as { id: string }[])[0]!.id;
+    mockStore().setPrice("sukuma-wiki", 35);
+    mockStore().setStock("tomatoes-1kg", 2);
+    check("/api/v1/basket/lines", "post", await call("POST", "/api/v1/basket/lines", { product: "tomatoes-1kg", quantity: 2 }));
+    mockStore().setStock("tomatoes-1kg", 1);
+    check("/api/v1/basket", "get", await call("GET", "/api/v1/basket")); // price_changed + limited_stock warnings
+    check("/api/v1/basket/lines/{line_id}", "patch", await call("PATCH", `/api/v1/basket/lines/${lineId}`, { quantity: 3 }));
+    check("/api/v1/basket/review", "post", await call("POST", "/api/v1/basket/review"));
+    check("/api/v1/basket/zone", "put", await call("PUT", "/api/v1/basket/zone", { zone: null }));
+    check("/api/v1/basket/lines/{line_id}", "delete", await call("DELETE", `/api/v1/basket/lines/${lineId}`));
+  });
+
+  it.each([
+    ["unknown item", "post", "/api/v1/basket/lines", { product: "no-such-thing" }, "409", "item_unavailable"],
+    ["over 99", "post", "/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 100 }, "422", "validation_error"],
+    ["more than stock", "post", "/api/v1/basket/lines", { product: "tomatoes-1kg", quantity: 50 }, "409", "insufficient_stock"],
+    ["unknown zone", "put", "/api/v1/basket/zone", { zone: "mombasa" }, "422", "validation_error"],
+  ])("error: %s", async (_name, method, path, body, status, code) => {
+    const result = await call(method.toUpperCase(), path, body);
+    expect(result.status).toBe(status);
+    expect(result.body.code).toBe(code);
+    check(path, method, result);
+  });
+
+  it("insufficient_stock carries max_quantity (F-26)", async () => {
+    const result = await call("POST", "/api/v1/basket/lines", { product: "tomatoes-1kg", quantity: 50 });
+    expect(result.body.max_quantity).toBe(9);
+  });
+
+  it("unknown line id: 404", async () => {
+    const result = await call("PATCH", "/api/v1/basket/lines/00000000-0000-4000-8000-999999999999", { quantity: 2 });
+    expect(result.status).toBe("404");
+    check("/api/v1/basket/lines/{line_id}", "patch", result);
+  });
+
+  it("writes without the CSRF header are refused (F-24)", async () => {
+    const response = await fetch(`${BACKEND}/api/v1/basket/lines`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    expect(response.status).toBe(403);
+    check("/api/v1/basket/lines", "post", { status: "403", body: await response.json() });
   });
 });

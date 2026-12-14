@@ -1,7 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import BasketPage from "@/app/basket/page";
 import RouteError from "@/app/error";
 import NotFound, { metadata as notFoundMetadata } from "@/app/not-found";
 import { HeroDelivery, HeroView } from "@/components/home/hero";
@@ -36,7 +35,7 @@ describe("Home page sections", () => {
   });
 
   it("pay-on-delivery messages follow the store setting (A-5)", () => {
-    const { container, rerender } = render(
+    const { container, rerender } = renderWithQuery(
       <>
         <TrustStrip payOnDelivery={false} />
         <WhyUs payOnDelivery={false} />
@@ -54,13 +53,13 @@ describe("Home page sections", () => {
   });
 
   it("the testimonial is visibly labelled as a placeholder (D-6)", () => {
-    render(<PlaceholderTestimonial />);
+    renderWithQuery(<PlaceholderTestimonial />);
     expect(screen.getByText(/Sample testimonial: placeholder, not a real customer/)).toBeInTheDocument();
     expect(document.querySelector("[data-placeholder-testimonial]")).not.toBeNull();
   });
 
   it("hero delivery: a message instead of the picker when zones are missing", () => {
-    const { rerender } = render(<HeroDelivery zones={null} />);
+    const { rerender } = renderWithQuery(<HeroDelivery zones={null} />);
     expect(screen.getByText(/couldn't load delivery areas/)).toBeInTheDocument();
     rerender(<HeroDelivery zones={[]} />);
     expect(screen.getByText("Delivery areas are being set up.")).toBeInTheDocument();
@@ -68,16 +67,8 @@ describe("Home page sections", () => {
 });
 
 describe("Basket and not-found pages", () => {
-  it("basket placeholder says ordering is not open yet and links to the shop (UX-1)", () => {
-    render(<BasketPage />);
-    expect(screen.getByRole("heading", { level: 1, name: "Your basket" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Online ordering opens soon" })).toBeInTheDocument();
-    expect(screen.queryByText(/Products you add will appear here/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Browse the shop" })).toHaveAttribute("href", "/shop");
-  });
-
   it("404 page explains and offers a way home", () => {
-    render(<NotFound />);
+    renderWithQuery(<NotFound />);
     expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to the home page" })).toHaveAttribute("href", "/");
   });
@@ -91,7 +82,7 @@ describe("Route error boundary", () => {
   it("shows a friendly message and retries", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     const retry = vi.fn();
-    render(<RouteError error={new Error("database password=hunter2")} retry={retry} />);
+    renderWithQuery(<RouteError error={new Error("database password=hunter2")} retry={retry} />);
     expect(screen.getByRole("alert")).not.toHaveTextContent("hunter2");
     screen.getByRole("button", { name: "Try again" }).click();
     expect(retry).toHaveBeenCalled();

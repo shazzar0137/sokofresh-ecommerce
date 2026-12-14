@@ -1,6 +1,6 @@
 # 03 Pending Work
 
-_Updated 2026-12-09. `main` = `12c8883`. Phase 5 code on PR #8 (backend) and PR #9 (frontend), Stage B remediation in progress; neither merged._
+_Updated 2026-12-09 (frontend Stage B round 1 done). `main` = `12c8883`. Phase 5 code on PR #8 (backend) and PR #9 (frontend), Stage B remediation in progress; neither merged._
 
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).
@@ -49,7 +49,7 @@ _Updated 2026-12-09. `main` = `12c8883`. Phase 5 code on PR #8 (backend) and PR 
 - [x] (2026-12-01) Phase 4 frontend: catalogue mapper (generated types → card props; drop bad prices), search box keeps `q` (UX-5), add-to-basket names the product (A11Y-3), visual-regression baselines in CI (KI-016), MSW response validation (QA-15), Bricolage single-weight font (PERF-5).
 - [x] Shared phone-number test list `shared/test-fixtures/phone-numbers.json` (used by backend and frontend tests; extended with the mobile-range boundaries, API-4, 2026-11-27).
 - [x] Real-stack CI: real Django (production settings) behind `next start` (PR #2).
-- [ ] Phase 5: frontend parsing of allauth error and 401-flow responses (API-3) before the sign-in screens.
+- [x] Phase 5: frontend parsing of allauth error and 401-flow responses (API-3) before the sign-in screens (2026-12-06, `allauth.ts`).
 - [ ] Low review items left open (review report §5): Swagger UI redirect loop through the storefront in dev (ARC-7), empty frontend skeleton folders (CQ-2/ARC-11), completion reports at the repository root, HSTS policy alignment between frontend and Django (CQ-1, decide in Phase 8), Dependabot (QA-9), PostgreSQL version target (QA-10).
 - [x] Verify Django 6 support of the ADR-0010 packages installed so far (tests pass on 6.1.3; see KI-010). Remaining packages checked when installed (Phase 4+).
 - [ ] Maps keys handled as environment configuration (no real key in the repo); `GeoService` and `AddressPicker` built in Phase 6.
@@ -69,13 +69,21 @@ _Updated 2026-12-09. `main` = `12c8883`. Phase 5 code on PR #8 (backend) and PR 
 - [x] Stage A backend must-fix items BE-1, BE-2, BE-3, BE-4, BE-12 (PR #8, 2026-12-08).
 - [ ] **Backend follow-up PR (after PR #8, before Phase 6):** P5-MFA (D-081) + BE-10 (D-085 SMS reserve for verified accounts, D-086 fixed minimum response time). Required before live SMS.
 - [ ] Backend before deployment: BE-5 ("has basket" hint cookie, with KI-014), BE-6 (BSEC-4), BE-7 (Turnstile hostname/action), BE-8 (`client_ip()` /64, with KI-014).
-- [ ] **Frontend (after merging the backend branch):** FE-1…FE-4 (Stage A §4).
+- [x] **Frontend X-1, X-2** (2026-12-10, review §16): `bbdd65f`, `4088215`; PR comments answered. Architect check of the new head next.
+- [x] **Frontend Stage B round 1** (2026-12-09): backend Stage B merged in (`4b9c99d`, merge); R-5 CHANGELOG heading kept; R-6…R-13 and SB-3 fixed with tests (`09a50ee`); independent re-review SBR-1 (Medium) fixed (`c7007d9`), Lows fixed or KI-035. Pushed; Architect Stage B round 2 next.
+- [x] **Frontend Stage A** (2026-12-08): backend branch merged into `feature/phase-5-frontend` (merge, no rebase); FE-1 (sign-in test in Real-stack CI), FE-2 (sign-in hold in all tabs), FE-3 (v0.3.3), FE-4 (privacy notice) done and independently re-reviewed (SAF-1…SAF-7 fixed). Pushed; Architect Stage B next.
+- [ ] Before go-live: privacy policy page (set `NEXT_PUBLIC_PRIVACY_POLICY_URL`) and ODPC registration (D-080).
 - [ ] **Owner:** run the Africa's Talking sandbox check on your own computer (`backend/documentation/integrations/AFRICAS_TALKING.md`).
-- [ ] **Frontend:** build F-1…F-10 against contract v0.3.1; send `X-Turnstile-Token`; review the provisional basket error wording in `src/api/errors.ts`; use `store-settings.has_demo_data` (FB-2).
+- [x] **Frontend Phase 5** (F-1…F-10) on `feature/phase-5-frontend` (2026-12-06): PR open, **not merged** (`frontend/documentation/quality/PHASE_5_FRONTEND_COMPLETION_REPORT.md`). After PR #8 merges: bring the branch up to date with `main` and rerun the real-backend checks.
+- [x] Backend: FB-6 (BE-1) and FB-8 (BE-4) answered on PR #8; FB-7 is BE-5 (before deployment, with KI-014).
+- [x] Owner (2026-12-07): privacy notice D-080 (built, FE-4); product detail page Phase 6 (D-084); P5-DEL Phase 7 (D-082).
+- [ ] Frontend Low items from the Phase 5 review: PERF-4 (repeated code in later chunks), QA-13 remainder (50-line limit not filled for real), SEC-4 (case variants of `/sign-in`), KI-028 (no write hold in other tabs during sign-in), KI-033 (second tab's header count; cause open).
+- [ ] Frontend release gate after PR #8 merges: update this branch from `main`, run the real-backend browser checks (incl. opt-in sign-in), confirm all six widths, then hand to the owner to merge.
+- [x] (done, see above) **Frontend:** build F-1…F-10 against contract v0.3.1; send `X-Turnstile-Token`; review the provisional basket error wording in `src/api/errors.ts`; use `store-settings.has_demo_data` (FB-2).
 - [ ] Phase 8: schedule `purge_unverified_accounts` and `purge_guest_baskets` daily (host cron), next to `purge_expired_cache` hourly; schedule `clearsessions`.
 - [ ] Backend Low items from the Phase 5 reviews (completion report §Outstanding): BSEC-4 permission re-grants, pytest-randomly not installed, global network guard for tests, basket smoke checks through the rewrite.
 - [ ] **Owner:** confirm P5-MFA (staff MFA, KI-007) and P5-DEL (account deletion request, FR-43) for Phase 5 (plan §3).
-- [ ] Integration-review Low items left open (report §7): BSEC-2/3/4/8/9, A11Y-3, A11Y-4/API-9, INT-3/5/6/7/8, API-4..8, QA-5/11/12, PERF-4..8; PERF-1 stale-while-revalidate (Phase 5).
+- [ ] Integration-review Low items left open (report §7): BSEC-2/3/4/8/9, INT-6, API-5..8, PERF-4..8. **Done by the Phase 5 frontend:** A11Y-3, A11Y-4/API-9, INT-3, INT-5, INT-7, QA-5/11/12, PERF-1; API-4 partly (new basket and allauth mocks follow the backend and are validated against the contract; older catalogue mock differences not re-checked). INT-8/FSEC-3: only the title "error wording" is recorded; basket and sign-in wording was reviewed (UX-10), the original detail could not be found.
 
 ## Later phases
 See `docs/IMPLEMENTATION_ROADMAP.md` (Phases 4–10): catalogue slice; accounts and basket; checkout and orders; Pochi manual payments + payment-timing switch + rider + notifications (Daraja sandbox adapter for development); hardening and staging (choose production host); go-live; future updates (Pesapal, WhatsApp, Swahili UI, live tracking).

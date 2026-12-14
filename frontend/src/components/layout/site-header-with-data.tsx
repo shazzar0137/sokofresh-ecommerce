@@ -22,13 +22,15 @@ export function SiteHeaderWithData() {
 export async function LoadedHeader() {
   const [settings, zones] = await Promise.all([load(fetchStoreSettings), load(fetchDeliveryZones)]);
   const info = settings.ok ? mapStoreSettings(settings.data) : null;
-  const zoneModels = zones.ok ? mapZones(zones.data, serverMapOptions()) : null;
+  const options = serverMapOptions();
+  const zoneModels = zones.ok ? mapZones(zones.data, options) : null;
   // Everything above <main> arrives in one piece, so the page moves at most once (PERF-2).
   return (
     <SiteHeader
       demoNotice={<DemoDataNotice show={hasDemoZones(zoneModels)} />}
       announcements={info ? announcementsFor(info, zoneModels) : undefined}
       notice={info?.announcement}
+      basket={{ zones: zoneModels ?? [], mediaOrigins: options.allowedImageOrigins }}
       deliveryArea={
         zoneModels && zoneModels.length > 0 ? (
           <DeliveryAreaPicker zones={zoneModels} />

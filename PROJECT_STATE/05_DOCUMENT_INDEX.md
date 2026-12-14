@@ -60,6 +60,8 @@ Paths are relative to the project root. Update this index whenever a document is
 | `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md` | Independent frontend review: agents, findings, corrections, re-reviews, test evidence |
 | `frontend/documentation/architecture/FRONTEND_ARCHITECTURE.md` | Frontend architecture as implemented (server catalogue cache, mapper, URL state), decisions P3-F1 to P3-F8 and P4-F1 to P4-F9 |
 | `frontend/documentation/quality/PHASE_4_FRONTEND_REVIEW.md` | Phase 4 frontend: six independent reviews and the re-review, every finding with severity and action |
+| `frontend/documentation/quality/PHASE_5_FRONTEND_REVIEW.md` | Phase 5 frontend: six independent reviews and the re-review, every finding and its outcome |
+| `frontend/documentation/quality/PHASE_5_FRONTEND_COMPLETION_REPORT.md` | Phase 5 frontend: sign-in, basket, tests, budget, reviews, commits, open items, handover |
 | `frontend/documentation/quality/PHASE_4_FRONTEND_COMPLETION_REPORT.md` | Phase 4 frontend: pages, components, API integration, design fidelity, responsive, accessibility, tests, build, security, commits, open issues |
 | `frontend/documentation/accessibility/ACCESSIBILITY.md` | How accessibility is checked, the patterns used (combobox, dialog, announcements), known gaps |
 | `frontend/documentation/design-system/DESIGN_TOKENS.md` | Design tokens extracted from the PDF/Figma, with contrast ratios, and Phase 4 deliberate deviations |
