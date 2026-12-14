@@ -391,3 +391,12 @@ The owner's independent review found three more Graphify review-bot comments tha
 - No deployment until KI-007, KI-014/PERF-2/ADV-2, KI-013, KI-023 and KI-027 are done.
 - No live SMS until D-085, D-086, KI-034/SEC-4, SEC-2 and ADV-3 are done.
 - O-4 in Phase 8.
+
+## 19. Merge record (2026-12-14)
+
+| Event | Result |
+|---|---|
+| PR #8 merged into `main` (11:37 UTC) | `main` = `0136a3a`: backend `b730a88`, including Django 6.1.4 |
+| PR #9 merged (11:39 UTC) | Merged into **`feature/phase-5-backend`** (`9fb09c6`), because its base had not been changed to `main` (step 2 of §15.5). The frontend therefore **did not reach `main`** |
+| Correction | **PR #11** opened from `feature/phase-5-frontend` (the reviewed head **`bfc4e5c`**, no new code) to `main`. Merge it with a merge commit once its fresh CI is green |
+| PR #10 (this document) | The audit failed because this branch was created before Django 6.1.4 reached `main`. Updated by merging `main` (no rebase), so its pip-audit runs on 6.1.4. Merge it after PR #11 |
