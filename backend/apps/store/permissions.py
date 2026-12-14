@@ -7,6 +7,7 @@ permissions, so anything the owner grants by hand in admin is kept.
 - Staff: manage products, images, meal kits, categories, farms/suppliers and
   stock; view store settings, zones, stock history and the audit log.
 - Admin: the same plus editing store settings and delivery zones.
+- Both may view customers' baskets (Phase 5); nobody can change them in admin.
 Superusers have every permission anyway. Nobody can change or delete stock
 history (the admin and a database trigger refuse it).
 """
@@ -24,6 +25,8 @@ STAFF_PERMISSIONS = {
     "store": {"storesettings": ("view",)},
     "delivery": {"deliveryzone": ("view",)},
     "auditlog": {"logentry": ("view",)},
+    # Phase 5: baskets are read-only for everyone (support questions).
+    "basket": {"basket": ("view",), "basketline": ("view",)},
 }
 
 ADMIN_EXTRA = {

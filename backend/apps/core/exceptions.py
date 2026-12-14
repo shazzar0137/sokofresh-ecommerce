@@ -69,6 +69,12 @@ _TITLES = {
     "csrf_failed": "Security token missing or invalid",
     "bad_request": "Bad request",
     "service_unavailable": "Service unavailable",
+    # Basket (Phase 5): 409 Conflict, the request is valid but the basket or
+    # today's stock does not allow it.
+    "item_unavailable": "Item not on sale",
+    "insufficient_stock": "Not enough stock",
+    "quantity_limit": "Quantity limit reached",
+    "basket_full": "Basket is full",
     "error": "Request failed",
     "server_error": "Something went wrong",
 }
@@ -80,9 +86,11 @@ def problem(
     detail: str,
     errors: list[dict[str, Any]] | None = None,
     title: str | None = None,
+    extensions: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a problem-details body."""
-    return {
+    """Build a problem-details body. ``extensions`` are extra members (RFC 9457 §3.2),
+    e.g. ``max_quantity`` on basket conflicts."""
+    body = {
         "type": "about:blank",
         "title": title or _TITLES.get(code) or HTTPStatus(status_code).phrase,
         "status": status_code,
@@ -90,6 +98,9 @@ def problem(
         "code": code,
         "errors": errors or [],
     }
+    for key, value in (extensions or {}).items():
+        body.setdefault(key, value)
+    return body
 
 
 def problem_response(status_code: int, code: str, detail: str, **kwargs: Any) -> Response:

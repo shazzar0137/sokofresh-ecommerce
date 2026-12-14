@@ -14,11 +14,13 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 4. Endpoints not built yet are mocked with MSW, shaped from the same file.
 5. Breaking changes need `/api/v2/` and Architect approval.
 
-## What the contract contains today (Phase 4)
+## What the contract contains today (Phase 5, v0.3.3)
 
 - `GET /api/v1/health` (Phase 3).
 - Public catalogue and store (Phase 4, read-only, no sign-in): `GET /api/v1/categories`, `/products`, `/products/{slug}`, `/meal-kits`, `/meal-kits/{slug}`, `/store-settings`, `/delivery-zones`. Details: `backend/documentation/api/API.md`.
-- `ProblemDetail` and `FieldError` schemas: every operation documents `4XX` and `5XX` responses as `application/problem+json`.
+- Server basket (Phase 5, guests and customers): `GET /api/v1/basket`, `POST /api/v1/basket/lines`, `PATCH|DELETE /api/v1/basket/lines/{line_id}`, `PUT /api/v1/basket/zone`, `POST /api/v1/basket/review`. Points F-21 to F-33 below.
+- `ProblemDetail` and `FieldError` schemas: every operation documents `4XX` and `5XX` responses as `application/problem+json`; basket operations also list their specific statuses (403, 404, 409, 422, 429) with examples. `ProblemDetail.max_quantity` appears on `insufficient_stock` and `quantity_limit`.
+- **Not in the file:** the allauth sign-in endpoints. They are documented below ("Sign-in flow, Phase 5") and pinned by tests (arrangement S-0).
 
 ## Points for the Frontend (agree or raise)
 
@@ -90,3 +92,136 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 | FB-3 | The seed's staff announcement ("Demo data: prices and stock are samples.") duplicates the frontend's demo notice | Two demo lines in the header (UX-2) |
 | FB-4 | For search suggestions, rank name matches above category matches (or a `fields=name` option) | "nya" suggests tea and fish via "Kenya" and "Nyama" (UX-6) |
 | FB-5 | A language for kit names, or `name_sw` filled when the name is Swahili | Screen readers read "Ugali na sukuma" with English pronunciation (A11Y-5) |
+
+### Backend answers (Phase 5 backend, 2026-12-05, contract v0.3.1)
+
+| # | Answer | Where |
+|---|---|---|
+| FB-1 | **Done.** `minimum` added for read-only money fields, matching the database rules: `price_kes` ≥ 1 (products, kits, kit products), `compare_at_price_kes` ≥ 2 (always above the price), `separate_total_kes` ≥ 0, `saving_kes` ≥ 1 when not null, zone `fee_kes` ≥ 0, `free_delivery_threshold_kes` ≥ 1 when not null (zones and store settings). Basket money fields already had them | `backend/apps/core/openapi.py` (`KES_MINIMUMS`) |
+| FB-2 | **Done.** New field `store-settings.has_demo_data` (boolean, always present): true while any demo-seed product, meal kit or delivery area is on sale; false after `seed_demo_catalogue --remove` | `apps/store/serializers.py`; the mock fixture got `has_demo_data: false` so the generated types still match |
+| FB-3 | **Done.** The seed no longer sets an announcement; `--remove` still clears the one older seeds set | `seed_demo_catalogue` |
+| FB-4 | **Done (ranking only, same results).** A name that *starts* with the search, or has a word that does, ranks first ("nya": Nyanya), then the search inside a name ("Kenya tea"), then a matching category ("Nyama"), then spelling look-alikes. No `fields=name` option was needed | `apps/catalogue/selectors.py` |
+| FB-5 | **No API change; proposal for the Frontend.** Kit names are dish names used as-is in both languages, so the backend cannot say which language a name is in, and adding a language field would be a new business rule (owner's call). The kits already have `name_sw` filled. Suggestion: render kit names with `lang="sw"` (they are Swahili dish names in the design); if the owner wants per-kit languages, the backend can add a field later | — |
+
+### Backend answers to FB-6 … FB-8 (Stage A, 2026-12-08)
+
+| # | Answer | Where |
+|---|---|---|
+| FB-6 | **Done (BE-1).** `apps.notifications.sms.CiFileSmsBackend` appends each message (masked number + text) to `SMS_CI_OUTBOX_FILE`, a private file (0600, in a 0700 folder, no symlinks) under the job's `$RUNNER_TEMP`; nothing is printed or uploaded. Production settings refuse it unless `DJANGO_ALLOW_CI_SIMULATED_SMS=true` on a CI runner (`CI=true`) with Cloudflare's test keys and no Africa's Talking credentials; the flag alone next to any other backend is refused. Real-stack CI sets it and `E2E_SMS_LOG` to the same file, and the smoke script now signs in, checks the merge, signs out and signs in again | `sms.py`, `prod.py`, `real-stack-ci.yml`, `real-stack-smoke.sh` |
+| FB-7 | **Not in this PR (Stage A BE-5, before deployment, together with KI-014).** Planned: a data-free, non-HttpOnly "has basket" hint cookie set on the first write and cleared when the basket is emptied or deleted | — |
+| FB-8 | **Done (BE-4, v0.3.3).** `items_not_merged` entries are `{kind, slug, name_en, name_sw}` | `apps/basket/services.py`, `serializers.py` |
+
+## Phase 5: sign-in flow and basket (backend, 2026-12-05)
+
+Contract v0.3.0 (v0.3.1 adds FB-1 and FB-2, v0.3.2 and v0.3.3 later changes; see "Contract changes after publication"). The frontend can build against MSW mocks from these points now; the backend implementation follows on `feature/phase-5-backend`. Any later change is a new contract commit announced here.
+
+### S-0: where the sign-in contract lives (pending Architect confirmation)
+
+The basket endpoints are Django/DRF, so they are in the generated `openapi.yaml`. The sign-in endpoints are **allauth headless**: their OpenAPI is generated by allauth, not by us, and copying it by hand would drift. Proposed (the brief's recommended approach): keep F-2 — **sign-in is documented here**, with every path, payload and error the frontend uses, and pinned by backend tests against the installed allauth version (`backend/tests/contract/test_allauth_contract.py`, extended in Phase 5). **Status: proposed by the backend, awaiting the Project Architect.** Nothing below changes if the Architect prefers another arrangement for the documentation only.
+
+### Sign-in flow (allauth 65.23.0 headless, browser client, same origin)
+
+All paths under `/_allauth/browser/v1/`. Every POST/DELETE needs `X-CSRFToken` (F-6). Responses use **allauth's format** (`{"status", "data", "meta"}` or `{"status", "errors": [{"message", "code", "param"}]}`), not ProblemDetail.
+
+| Step | Request | Success | Errors |
+|---|---|---|---|
+| 0. Session | `GET auth/session` | 200 `{"data": {"user": …}, "meta": {"is_authenticated": true}}` when signed in | 401 `{"data": {"flows": [...]}, "meta": {"is_authenticated": false}}` when not (normal, not an error) |
+| 1. Ask for a code | `POST auth/code/request` `{"phone": "+254712345678"}` **plus header `X-Turnstile-Token: <token from the Turnstile widget>`** | **401** with `flows` containing `{"id": "login_by_code", "is_pending": true}` — this means "code sent, show the code step". The same answer for every valid number, with or without an account (no enumeration) | 400 `invalid_phone` (`param: phone`); 400 `too_many_login_attempts` (allauth's per-number/per-IP limit); **400 `turnstile_failed`** (missing, wrong, expired or unverifiable token — show the widget again); **429 `too_many_requests`** (our atomic per-number / per-IP limit, `Retry-After` header); **503 `sms_unavailable`** (daily SMS budget used up, or SMS provider down: "We can't send codes right now. Please try again later.") |
+| 2. Enter the code | `POST auth/code/confirm` `{"code": "123456"}` | 200 with `data.user` and `meta.is_authenticated: true`; session cookie set. **The first successful code creates the customer account** (S-1). **The guest basket is merged** (F-30) | 400 `incorrect_code` (`param: code`; 3 attempts per code); 409 when there is no pending code (start again at step 1); staff numbers never get a code, and confirming one is refused with allauth's normal 401 "not signed in" answer (corrected 2026-12-05, see below) |
+| 3. Sign out | `DELETE auth/session` | 401 with `meta.is_authenticated: false` (allauth's normal answer) | — |
+
+- **Phone**: E.164 Kenyan mobile only (F-3); the frontend normalises first.
+- **Codes**: 6 digits, valid 5 minutes, 3 wrong attempts, then request a new code (F-4). `autocomplete="one-time-code"`.
+- **After step 2** the CSRF token rotates: read the `csrftoken` cookie again before the next write.
+- **S-1 (proposed, awaiting Architect/owner):** a code request for a valid number with no account creates an **unverified** customer account first (only after Turnstile and the limits pass), so allauth sends a code exactly as for an existing account. The account is verified by the first correct code. Accounts never verified are deleted after 24 hours. allauth's separate `auth/signup` endpoint stays disabled (404), so there is one way in. `auth/code/resend`, `auth/phone/verify` and `auth/phone/verify/resend` are disabled too (404): to resend, repeat step 1 (it counts against the same limits).
+- **Turnstile (F-34)**: widget on the phone step; the token goes in the `X-Turnstile-Token` header of step 1 only. Development and CI use Cloudflare's test site key `1x00000000000000000000AA` (always passes). The storefront CSP needs `https://challenges.cloudflare.com` in `script-src` and `frame-src` (frontend decision, KI-015).
+
+### Example error bodies (as the backend sends them)
+
+Sign-in (`POST /_allauth/browser/v1/auth/code/request`, allauth's error format):
+
+```json
+HTTP 400
+{"status": 400, "errors": [{"message": "Please confirm you are not a robot and try again.", "code": "turnstile_failed"}]}
+
+HTTP 429   Retry-After: 571
+{"status": 429, "errors": [{"message": "Too many codes for this number. Try again later.", "code": "too_many_requests"}]}
+
+HTTP 503
+{"status": 503, "errors": [{"message": "We can't send codes right now. Please try again later.", "code": "sms_unavailable"}]}
+```
+
+Basket (RFC 9457 problem details, `application/problem+json`; captured from the test client):
+
+```json
+HTTP 409   POST /api/v1/basket/lines {"product": "sukuma-wiki", "quantity": 4}
+{"type": "about:blank", "title": "Not enough stock", "status": 409, "detail": "Only 3 can be added now.",
+ "code": "insufficient_stock", "errors": [], "max_quantity": 3}
+
+HTTP 403   (write without X-CSRFToken)
+{"type": "about:blank", "title": "Security token missing or invalid", "status": 403,
+ "detail": "CSRF token missing or incorrect.", "code": "csrf_failed", "errors": []}
+```
+
+### Contract changes after publication
+
+Oldest first. Each later change to a published contract is announced here.
+
+| Date | Change | Why |
+|---|---|---|
+| 2026-12-05 | Step 2 staff error: **401** (allauth's "not signed in"), not 403 `staff_code_login_not_allowed` | The 403 was copied from the adapter; allauth headless turns that refusal into its normal 401 (pinned by `test_staff_code_confirm_is_refused_even_with_a_valid_code`). Staff never receive a code anyway |
+| 2026-12-05 | `auth/code/resend`, `auth/phone/verify`, `auth/phone/verify/resend` listed as **404** | Stated explicitly; resend = repeat step 1 |
+| 2026-12-05 | **v0.3.1**: `minimum` on catalogue, zone and store-settings money fields (FB-1); new required `store-settings.has_demo_data` (FB-2) | Phase 4 frontend requests; additive, no field removed or renamed |
+| 2026-12-05 | Step 1 per-number limit is answered by **429 `too_many_requests`** with `Retry-After` (3 per 10 minutes, 10 per day, 30 per minute per IP) before allauth's own limit | Already in the error list; the values are now fixed. allauth's 400 `too_many_login_attempts` remains possible but should not normally appear |
+| 2026-12-05 | After the security review: the 30/min per-IP limit counts only requests that passed Turnstile (a separate 300/min cap applies before Turnstile); when no SMS provider is switched on, step 1 answers **503 `sms_unavailable` for every valid number** (staff and deactivated numbers included). Codes and statuses unchanged | Shared carrier IPs (SEC-P5-5); no way to tell staff numbers apart by status (SEC-P5-2) |
+| 2026-12-05 | `limited_stock.available_quantity` can be **0** on an available line: the product is in stock but earlier lines in the basket use it (lines are served in basket order). Such a line counts 0 in the totals and still shows `price_changed`. `unavailable`/`out_of_stock` now means the shop really has none | Re-review L-2 (totals and warnings agree) |
+| 2026-12-05 | F-32 corrected: changing a quantity does **not** clear `price_changed`; only `POST /basket/review` does | The published text contradicted the code and its tests (adversarial ADV-5; code fixed earlier for review M1) |
+| 2026-12-05 | **v0.3.2**: `basket_merged` warning gains `items_not_merged` (list of slugs, null on other warnings) | Unmerged guest items are named, not just counted (adversarial ADV-10); additive |
+| 2026-12-05 | `auth/reauthenticate/code/request`, `/confirm`, `/resend` → **404** | Not used by SokoFresh; they sent SMS without Turnstile or our limits (adversarial ADV-6) |
+| 2026-12-05 | One address may request at most **50 codes per day** (429 `too_many_requests`) | Its share of the daily SMS budget (adversarial ADV-2) |
+| 2026-12-08 | **v0.3.3** (Stage A BE-3, BE-4): `insufficient_stock.max_quantity` and `limited_stock.available_quantity` give an exact number **only when every product involved is sold out or at/below its low-stock number**; otherwise (including a kit with one part sold out and another plentiful, or stock used up by other lines) `max_quantity` is absent and `available_quantity` is `null` (D-079, same rule as the catalogue's `quantity_left`). `items_not_merged` entries change from slugs to objects `{kind, slug, name_en, name_sw}` (FB-8) | Owner decision D-079 (KI-031); FB-8. **Breaking for `items_not_merged`**: regenerate types (Stage A FE-3) |
+| 2026-12-08 | Guest basket lifetime: **30 days since the last basket change** (D-078). Every successful guest basket write sets the session to end 30 days later (an absolute date, so failed writes and other session changes do not extend it); signing in returns to the normal signed-in lifetime (14 days); `purge_guest_baskets` deletes guest baskets unchanged for 30 days | Owner decision D-078 (Stage A BE-2) |
+| 2026-12-08 | F-31 wording: an inactive zone is "ignored with a warning", not cleared | Architect decision (Stage A BE-12); behaviour unchanged |
+| 2026-12-09 | F-30 merge rule made exact: every combined or moved line is capped at the stock left after the customer's other lines (kits count their items) and at 99; the larger quantity is kept **only when the item is sold out**; `quantity_capped` counts exactly the lines that were lowered. No schema change | Stage B R-1 (a merge could leave a line above stock) |
+| 2026-12-09 | Merge, second round (re-review SB-1): "sold out" means the shop has none at all. When the item is in stock but the customer's other lines use all of it, a combined line keeps the customer's own quantity (never raised) and a guest-only line is not moved and is listed in `items_not_merged` (meaning widened from "basket full" only). No schema change | The basket could still ask for more than stock after a merge (kit overlap: demand 45 at stock 40). **Architect to confirm this definition** |
+| 2026-12-09 | `PATCH /basket/lines/{id}` error examples: 409 is only `insufficient_stock` or `item_unavailable` (above 99 is a 422 validation error, never 409 `quantity_limit`). Examples only, schema unchanged (v0.3.3) | Stage B R-5 (ADV-4) |
+
+### Basket points for the Frontend (F-21 … F-33)
+
+| # | Point | Detail |
+|---|---|---|
+| F-21 | One basket per visitor, kept on the server | Guests: tied to the Django session cookie (HttpOnly, SameSite=Lax, 14 days, question open with the owner whether guests keep it 30 days). Signed in: one basket per customer, kept indefinitely. The browser keeps **no** basket copy except TanStack Query's cache |
+| F-22 | Every endpoint returns the **whole basket** | `Basket` schema. Replace the query data with the response; no extra GET needed after a write |
+| F-23 | Reads never create a basket | `GET /basket` for a visitor without one returns an empty basket (`lines: []`, `updated_at: null`) |
+| F-24 | Writes need CSRF, also for guests | `X-CSRFToken` on POST/PATCH/PUT/DELETE. Missing/wrong → 403 `csrf_failed`. The first guest write creates the session (a `sessionid` cookie appears) |
+| F-25 | Adding | `POST /basket/lines` `{"product": "<slug>"}` or `{"meal_kit": "<slug>"}`, optional `quantity` (1–99, default 1). Adds to the existing line for that item. Unknown and hidden items both → 409 `item_unavailable` |
+| F-26 | Limits | Up to **99** of one item (409 `quantity_limit`, `max_quantity: 99`); never more than stock allows, **counting every line** (a product line and a kit containing that product share stock) → 409 `insufficient_stock`, with `max_quantity` **only when every product involved is sold out (0) or at/below its low-stock number** (D-079, v0.3.3); otherwise no number: show "we don't have that many"; at most **50** different items → 409 `basket_full`. Body validation → 422 |
+| F-27 | Changing / removing | `PATCH /basket/lines/{id}` `{"quantity": n}` (1–99). Lowering always works, even for an unavailable item; raising is checked like adding. `DELETE /basket/lines/{id}` removes. Unknown id → 404 |
+| F-28 | Line state | `is_available` and `warnings[]`: `unavailable` (`reason`: `not_sold` = hidden by the shop, or `out_of_stock`), `limited_stock` (`available_quantity`: the number only at/below the low-stock number, else `null`; D-079, v0.3.3), `price_changed` (`previous_price_kes`, `price_kes`). Lines are **never removed silently**; the customer decides. `counted_quantity` is what the totals use (0 when unavailable, capped at stock when limited; note this, and line totals, reflect what can be bought even when the warning gives no number: accepted residual of D-079, KI-031) |
+| F-29 | Totals come from the backend | `unit_price_kes`, `line_total_kes`, `kit_saving_kes`, `subtotal_kes`, `kit_savings_kes`, `item_count` (badge = sum of quantities), `delivery`, `total_kes`. Show them as given; never add them up yourself |
+| F-30 | Merge at sign-in (D-064) | After step 2 of sign-in the guest basket is **combined** into the customer's basket: same item → quantities added, each combined or moved line capped at the stock left after the customer's other lines (kits count their items) and at 99, keeping the larger quantity only when the shop has none at all (sold out: shown unavailable, not counted). If the item is in stock but the customer's other lines already use all of it, a combined line keeps the customer's own quantity and a guest-only line is **not moved** (listed in `items_not_merged`). Other items move across up to 50 lines; the zone of the most recently changed basket wins. The next `GET /basket` carries one basket warning `basket_merged` with `lines_added`, `lines_combined`, `quantity_capped`, `lines_not_merged` and `items_not_merged` (the guest items not moved: basket full, or no stock left after the customer's other lines; each `{kind, slug, name_en, name_sw}`; v0.3.3). Refetch the basket after sign-in. Sign-out: the customer's basket stays saved; the browser starts a new, empty guest basket |
+| F-31 | Delivery area | `PUT /basket/zone` `{"zone": "<slug>"}` (active zones from `GET /delivery-zones`) or `{"zone": null}`. Then `delivery` = `{fee_kes, standard_fee_kes, free_delivery_threshold_kes, amount_to_free_delivery_kes, is_free}` and `total_kes` = subtotal + fee. **No zone: `zone`, `delivery` and `total_kes` are `null`** (no fee is invented). A zone that the shop later deactivates is **ignored with a warning**: basket warning `zone_unavailable`, `zone` and `delivery` are `null`, no fee is charged, until another is chosen. (The basket keeps the old choice in the database; if the shop re-activates that area, it applies again. Architect decision, Stage A, 2026-12-07.) Replaces the browser-only area choice after sync (F-6 in the plan) |
+| F-32 | Price changes | `POST /basket/review` clears `price_changed` warnings once the customer has seen them. **Only the review step clears them**: adding more or changing a quantity keeps the warning (corrected 2026-12-05, see below) |
+| F-33 | Errors and limits | `basket` limit: 60 writes/min per customer, or per IP for guests (429 `rate_limited`, `Retry-After`). Reads count against the general limits (120/min signed out, 240/min signed in). All basket responses are `Cache-Control: private, no-store` |
+
+**Example (`GET /api/v1/basket`, signed-in customer with a zone):**
+
+```json
+{
+  "lines": [
+    {
+      "id": "3f2c…", "kind": "product",
+      "product": {"slug": "sukuma-wiki", "name_en": "Sukuma wiki bunch", "name_sw": "Sukuma wiki",
+                  "unit_label": "bunch", "image": null, "tile_tone": "green", "is_demo": true},
+      "meal_kit": null, "quantity": 3, "unit_price_kes": 30, "counted_quantity": 3,
+      "line_total_kes": 90, "kit_saving_kes": 0, "is_available": true, "warnings": []
+    }
+  ],
+  "item_count": 3, "subtotal_kes": 90, "kit_savings_kes": 0,
+  "zone": {"slug": "kilimani", "name": "Kilimani"},
+  "delivery": {"fee_kes": 150, "standard_fee_kes": 150, "free_delivery_threshold_kes": 1500,
+               "amount_to_free_delivery_kes": 1410, "is_free": false},
+  "total_kes": 240, "warnings": [], "updated_at": "2026-12-05T20:29:20+03:00"
+}
+```
+

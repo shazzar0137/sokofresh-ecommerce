@@ -74,7 +74,9 @@ def test_flooding_does_not_reset_the_per_phone_code_limit(client):
         client.post(CODE_REQUEST, body, content_type="application/json")
     cache.set_many({f"throttle_anon_spoof_{i}": [1] for i in range(1000)}, 60)
     response = client.post(CODE_REQUEST, body, content_type="application/json")
-    assert response.json()["errors"][0]["code"] == "too_many_login_attempts"
+    # Phase 5: the atomic per-number limit (PostgreSQL) answers before allauth's.
+    assert response.status_code == 429
+    assert response.json()["errors"][0]["code"] == "too_many_requests"
     assert len(sms.outbox) == 3
 
 
@@ -88,11 +90,27 @@ def test_configured_limits():
         "user": "240/min",
         "catalogue": "600/min",  # Phase 4 public reads (KI-022)
         "catalogue_storefront": "6000/min",  # the storefront server's own bucket (D-061)
+        "basket": "60/min",  # Phase 5 basket writes
     }
+    assert settings.REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] == [
+        "apps.core.ratelimit.AnonAtomicThrottle",
+        "apps.core.ratelimit.UserAtomicThrottle",
+    ]
     assert settings.REST_FRAMEWORK["NUM_PROXIES"] == settings.ALLAUTH_TRUSTED_PROXY_COUNT == 0
     assert (
         settings.ACCOUNT_LOGIN_BY_CODE_TIMEOUT == settings.ACCOUNT_PHONE_VERIFICATION_TIMEOUT == 300
     )
     assert settings.ACCOUNT_LOGIN_BY_CODE_MAX_ATTEMPTS == 3
     assert settings.SESSION_COOKIE_AGE == 14 * 24 * 3600
-    assert settings.ACCOUNT_SIGNUP_OPEN is False
+    # Phase 5: accounts are created by the code request (S-1, proposed): on in
+    # tests and development, off in production until the owner approves.
+    assert settings.ACCOUNT_SIGNUP_OPEN is True
+    assert settings.LOGIN_CODE_RATE_LIMITS == {
+        "ip_pre": "300/min",
+        "ip": "30/min",
+        "ip_day": "50/day",
+        "phone_short": "3/600s",
+        "phone_day": "10/day",
+    }
+    assert settings.SMS_DAILY_BUDGET == 500
+    assert settings.UNVERIFIED_ACCOUNT_MAX_AGE_HOURS == 24

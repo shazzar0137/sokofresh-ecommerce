@@ -13,7 +13,8 @@ import { responseSchema, validate } from "../support/openapi-validate";
  */
 const BACKEND = "http://127.0.0.1:8000";
 /** Fixtures that are invalid on purpose (to test that the UI drops them). */
-const DELIBERATELY_INVALID = new Set<string>();
+// Fixtures that break the contract on purpose, to test the mapper's own guards.
+const DELIBERATELY_INVALID = new Set<string>(["tilapia-1kg"]);
 
 async function get(path: string) {
   const response = await fetch(`${BACKEND}${path}`);
@@ -44,11 +45,13 @@ describe("MSW responses match the OpenAPI contract", () => {
     expect(validate(withoutDeliberatelyInvalid(body), responseSchema("/api/v1/products", "get", "200"))).toEqual([]);
   });
 
-  it("the contract allows a negative price, so the frontend mapper is the only guard (noted for the backend)", () => {
+  it("the contract rejects a negative price (FB-1, contract v0.3.1); the mapper still guards too", () => {
     const tilapia = products.find((p) => p.slug === "tilapia-1kg")!;
     expect(tilapia.price_kes).toBeLessThan(0);
     const page = { count: 1, next: null, previous: null, results: [tilapia] };
-    expect(validate(page, responseSchema("/api/v1/products", "get", "200"))).toEqual([]);
+    expect(validate(page, responseSchema("/api/v1/products", "get", "200"))).toEqual([
+      "$.results[0].price_kes: below 1",
+    ]);
   });
 
   it("the validator itself catches drift (missing, extra, wrong-typed and out-of-enum fields)", () => {
