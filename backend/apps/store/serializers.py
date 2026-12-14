@@ -22,6 +22,12 @@ class StoreSettingsSerializer(PublicModelSerializer):
     )
     hero_heading = serializers.SerializerMethodField()
     hero_subheading = serializers.SerializerMethodField()
+    has_demo_data = serializers.SerializerMethodField(
+        help_text=(
+            "True while sample records from the demo seed are on sale (products, meal kits "
+            "or delivery areas). The storefront shows its demo notice when true (FB-2)."
+        )
+    )
 
     class Meta:
         model = StoreSettings
@@ -38,6 +44,7 @@ class StoreSettingsSerializer(PublicModelSerializer):
             "free_delivery_threshold_kes",
             "allow_pay_now",
             "allow_pay_on_delivery",
+            "has_demo_data",
         )
 
     def get_tagline(self, obj) -> str | None:
@@ -65,3 +72,18 @@ class StoreSettingsSerializer(PublicModelSerializer):
 
     def get_hero_subheading(self, obj) -> str | None:
         return _none_if_blank(obj.hero_subheading)
+
+    def get_has_demo_data(self, obj) -> bool:
+        # True only when a visitor can actually see demo data: the same visibility
+        # rules as the public catalogue (a product in a hidden category, or a kit
+        # that is empty or contains a hidden product, does not count). Phase 5
+        # review §18 (Graphify comment on PR #8).
+        from apps.catalogue import selectors
+        from apps.delivery.models import DeliveryZone
+
+        public_products = selectors.product_list(category=None, q=None, ordering="name")
+        return (
+            public_products.filter(is_demo=True).exists()
+            or selectors.meal_kits().filter(is_demo=True).exists()
+            or DeliveryZone.objects.filter(is_demo=True, is_active=True).exists()
+        )

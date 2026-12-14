@@ -69,8 +69,10 @@ def test_purge_expired_cache_command():
     from apps.core.models import RateLimitCounter
 
     now = timezone.now()
-    RateLimitCounter.objects.create(key="old", window_start=now - datetime.timedelta(days=2))
+    RateLimitCounter.objects.create(key="old", window_start=now - datetime.timedelta(days=3))
     RateLimitCounter.objects.create(key="new", window_start=now)
+    # A daily window (SMS budget) that started 20 hours ago is still live.
+    RateLimitCounter.objects.create(key="day", window_start=now - datetime.timedelta(hours=20))
     cache.set("live", 1, 600)
     with connection.cursor() as cursor:
         cursor.execute(
@@ -84,7 +86,7 @@ def test_purge_expired_cache_command():
         "rate limits: 1 old counters deleted",
         "Done: 2 expired rows deleted",
     ]
-    assert list(RateLimitCounter.objects.values_list("key", flat=True)) == ["new"]
+    assert sorted(RateLimitCounter.objects.values_list("key", flat=True)) == ["day", "new"]
     with connection.cursor() as cursor:
         cursor.execute("SELECT cache_key FROM sokofresh_cache WHERE cache_key = ':1:old'")
         assert cursor.fetchall() == []

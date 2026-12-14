@@ -187,10 +187,9 @@ class Command(BaseCommand):
         if row.low_stock_threshold == 0:
             row.low_stock_threshold = demo_data.STORE_SETTINGS["low_stock_threshold"]
             changed.append("low_stock_threshold")
-        if not row.announcement_text:
-            row.announcement_text = demo_data.STORE_SETTINGS["announcement_text"]
-            row.announcement_is_active = True
-            changed += ["announcement_text", "announcement_is_active"]
+        # No announcement: the storefront shows its own demo notice from
+        # store-settings.has_demo_data (FB-2/FB-3). --remove still clears the old
+        # demo announcement left by earlier versions of this command.
         if changed:
             row.save(update_fields=[*changed, "updated_at"])
         self.stdout.write(

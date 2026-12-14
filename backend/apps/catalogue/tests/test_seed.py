@@ -83,7 +83,8 @@ def test_store_settings_only_with_the_flag_and_only_when_empty():
     row.refresh_from_db()
     assert row.free_delivery_threshold_kes == 1500
     assert row.low_stock_threshold == 3  # already set by staff: kept
-    assert "Demo data" in row.announcement_text and row.announcement_is_active
+    # FB-3: no announcement; the storefront uses store-settings.has_demo_data.
+    assert row.announcement_text == "" and not row.announcement_is_active
 
 
 def test_remove_hides_demo_rows_and_undoes_only_demo_settings():
@@ -127,3 +128,16 @@ def test_demo_flag_is_visible_in_the_api(client):
     item = client.get("/api/v1/products").json()["results"][0]
     assert item["is_demo"] is True
     assert client.get("/api/v1/delivery-zones").json()[0]["is_demo"] is True
+
+
+def test_remove_clears_the_announcement_left_by_older_seeds():
+    """FB-3: the seed no longer sets an announcement, but older ones did."""
+    from apps.catalogue import demo_data
+
+    row = StoreSettings.load()
+    row.announcement_text = demo_data.STORE_SETTINGS["announcement_text"]
+    row.announcement_is_active = True
+    row.save()
+    _seed("--remove")
+    row.refresh_from_db()
+    assert row.announcement_text == "" and not row.announcement_is_active

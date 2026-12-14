@@ -235,5 +235,6 @@ ZONES = [
 STORE_SETTINGS = {
     "free_delivery_threshold_kes": 1500,  # shown in the design; owner to confirm
     "low_stock_threshold": 10,
+    # Not set any more (FB-3); kept so --remove can clear it from older seeds.
     "announcement_text": "Demo data: prices and stock are samples.",
 }

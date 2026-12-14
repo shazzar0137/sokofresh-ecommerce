@@ -40,6 +40,12 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   service_unavailable: "SokoFresh is briefly unavailable. Please try again in a few minutes.",
   server_error: "Something went wrong on our side. Please try again.",
   error: "Please try again in a moment.",
+  // Basket codes, contract v0.3.0. Provisional wording added by the backend
+  // session so the build stays green; the frontend owns and may change it.
+  item_unavailable: "This item isn't on sale right now.",
+  insufficient_stock: "We don't have that many in stock right now.",
+  quantity_limit: "You've reached the most you can add of this item.",
+  basket_full: "Your basket is full. Remove an item to add another.",
   network_error: "We couldn't reach SokoFresh. Check your connection and try again.",
   timeout: "This is taking too long. Check your connection and try again.",
   invalid_response: "Something went wrong on our side. Please try again.",
@@ -66,6 +72,10 @@ const SERVER_CODE_TABLE = {
   service_unavailable: true,
   server_error: true,
   error: true,
+  item_unavailable: true,
+  insufficient_stock: true,
+  quantity_limit: true,
+  basket_full: true,
 } satisfies Record<ProblemCode, true>;
 
 function isServerCode(code: string): code is ProblemCode {

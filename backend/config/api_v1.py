@@ -3,6 +3,13 @@
 from django.conf import settings
 from django.urls import path
 
+from apps.basket.views import (
+    BasketLinesView,
+    BasketLineView,
+    BasketReviewView,
+    BasketView,
+    BasketZoneView,
+)
 from apps.catalogue.views import (
     CategoryListView,
     MealKitDetailView,
@@ -26,6 +33,12 @@ urlpatterns = [
     path("meal-kits/<slug:slug>", MealKitDetailView.as_view(), name="meal-kit-detail"),
     path("store-settings", StoreSettingsView.as_view(), name="store-settings"),
     path("delivery-zones", DeliveryZoneListView.as_view(), name="delivery-zone-list"),
+    # Server basket for guests and customers (Phase 5)
+    path("basket", BasketView.as_view(), name="basket"),
+    path("basket/lines", BasketLinesView.as_view(), name="basket-lines"),
+    path("basket/lines/<uuid:line_id>", BasketLineView.as_view(), name="basket-line"),
+    path("basket/zone", BasketZoneView.as_view(), name="basket-zone"),
+    path("basket/review", BasketReviewView.as_view(), name="basket-review"),
 ]
 
 if settings.API_DOCS_ENABLED:
