@@ -1,0 +1,23 @@
+{% extends "admin/login.html" %}
+{% load i18n %}
+
+{% block content %}
+{% if error %}
+<p class="errornote">{{ error }}</p>
+{% endif %}
+<div id="content-main">
+  <p>Open your authenticator app and type the 6-digit code for SokoFresh.
+     If you have lost your phone, type one of your recovery codes instead.</p>
+  <form action="{{ app_path }}" method="post" id="login-form">{% csrf_token %}
+    <div class="form-row">
+      <label class="required" for="id_code">Code:</label>
+      <input type="text" name="code" id="id_code" autocomplete="one-time-code"
+             inputmode="text" maxlength="24" required autofocus>
+    </div>
+    <div class="submit-row">
+      <input type="submit" value="Verify">
+    </div>
+  </form>
+  <p><a href="{% url 'admin:login' %}">Start again</a></p>
+</div>
+{% endblock %}

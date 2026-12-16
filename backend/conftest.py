@@ -96,20 +96,16 @@ def _media_in_tmp(settings, tmp_path):
 
 @pytest.fixture
 def admin_login(client):
-    """Sign a user in the way staff really do: the admin login page with a password.
+    """Sign a user in the way staff really do: admin password, then the
+    authenticator code (Phase 6 WS-1). The user gets an authenticator if needed.
 
     Usage: ``admin_login(user)`` where the user has a usable password
     ``"a-long-staff-password-1"``. Returns the signed-in test client.
     """
-    from django.conf import settings
+    from apps.staff_mfa.tests.helpers import sign_in
 
     def _login(user):
-        response = client.post(
-            f"/{settings.ADMIN_URL}login/",
-            {"username": user.phone, "password": "a-long-staff-password-1"},
-        )
-        assert response.status_code == 302, response.content[:300]
-        return client
+        return sign_in(client, user)
 
     return _login
 

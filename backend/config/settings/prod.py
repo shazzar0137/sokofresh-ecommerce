@@ -86,16 +86,9 @@ if not CSRF_TRUSTED_ORIGINS or not all(map(_is_exact_https_origin, CSRF_TRUSTED_
         "no ':443')."
     )
 
-# D-031 requires MFA for the two admin users. Admin MFA arrives in Phase 5
-# (KI-007); until then the admin login has only a password and an attempt limit.
-# Production refuses to start unless the owner has explicitly accepted that
-# risk for this deployment (finding BSEC-1). Remove this switch with Phase 5.
-if not env.bool("DJANGO_ACCEPT_ADMIN_WITHOUT_MFA", default=False):
-    raise ImproperlyConfigured(
-        "Admin two-step sign-in (MFA, D-031) is not built yet (Phase 5). Set "
-        "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA=true only if the owner accepts password-only "
-        "admin sign-in for this deployment (see KI-007)."
-    )
+# D-031: staff MFA is built (apps/staff_mfa, Phase 6 WS-1); admin needs a
+# password and an authenticator or recovery code. The old
+# DJANGO_ACCEPT_ADMIN_WITHOUT_MFA switch was removed.
 
 # Same rules as Django's security.W009 check, enforced at start-up.
 if (

@@ -57,6 +57,10 @@ INSTALLED_APPS = [
     "allauth.headless",
     "django_tasks_db",
     # SokoFresh apps (ADR-0011 item 4: ten apps, one modular monolith)
+    # Staff two-step sign-in on the admin (D-031, D-081): django-otp TOTP;
+    # apps.staff_mfa removes its admin page and adds hashed recovery codes.
+    "django_otp",
+    "django_otp.plugins.otp_totp",
     "apps.core",
     "apps.accounts",
     "apps.catalogue",
@@ -67,6 +71,7 @@ INSTALLED_APPS = [
     "apps.delivery",
     "apps.notifications",
     "apps.store",
+    "apps.staff_mfa",
 ]
 
 MIDDLEWARE = [
@@ -78,6 +83,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Marks request.user as verified after the admin code step (django-otp).
+    "django_otp.middleware.OTPMiddleware",
     # Records which staff user made each audited change (admin pages only).
     "apps.core.middleware.AdminAuditActorMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -207,6 +214,10 @@ ACCOUNT_RATE_LIMITS = {
     # need far fewer than this.
     "admin_login_account": "5/15m/key",
     "admin_login_ip": "10/m/ip,30/h/ip",
+    # Admin second-step codes (authenticator or recovery): one counter per
+    # waiting staff account for both kinds, plus per IP (WS-1 review M-4).
+    "admin_mfa_account": "5/15m/key",
+    "admin_mfa_ip": "10/m/ip,30/h/ip",
 }
 HEADLESS_ONLY = True
 HEADLESS_CLIENTS = ("browser",)
@@ -439,3 +450,6 @@ LOGGING = {
         "httpcore": {"handlers": ["console"], "level": "WARNING", "propagate": False},
     },
 }
+
+# Staff two-step sign-in (apps/staff_mfa, django-otp).
+OTP_TOTP_ISSUER = "SokoFresh"

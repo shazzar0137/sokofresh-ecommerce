@@ -231,14 +231,17 @@ def test_staff_can_still_sign_in_to_admin_with_password(client):
     from django.conf import settings
 
     from apps.accounts.models import User
+    from apps.staff_mfa.tests.helpers import current_code, enrol
 
-    User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
+    device = enrol(User.objects.create_superuser("0712345678", password="a-long-staff-password-1"))
     admin = "/" + settings.ADMIN_URL
     response = client.post(
         f"{admin}login/",
         {"username": "0712 345 678", "password": "a-long-staff-password-1", "next": admin},
     )
     assert response.status_code == 302  # DB-6: local number format accepted
+    response = client.post(response["Location"], {"code": current_code(device)})
+    assert response.status_code == 302
     assert client.get(admin).status_code == 200
 
 

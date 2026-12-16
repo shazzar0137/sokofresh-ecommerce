@@ -10,7 +10,7 @@ from django.conf import settings
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
-TEN_APPS = [
+PROJECT_APPS = [
     "apps.core",
     "apps.accounts",
     "apps.catalogue",
@@ -21,6 +21,9 @@ TEN_APPS = [
     "apps.delivery",
     "apps.notifications",
     "apps.store",
+    # Phase 6 WS-1: staff two-step sign-in (after apps.store so it loads after
+    # django-otp and can remove django-otp's admin page).
+    "apps.staff_mfa",
 ]
 
 # A complete, valid production configuration (fake values; nothing real).
@@ -33,7 +36,6 @@ PROD_ENV = {
     "DATABASE_URL": "postgres://u:p@localhost:5432/unused",
     "DJANGO_TRUSTED_PROXY_COUNT": "1",
     "DJANGO_CSRF_TRUSTED_ORIGINS": "https://www.sokofresh.example",
-    "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA": "true",
     "DJANGO_STOREFRONT_SERVER_KEY": "s" * 10 + "storefront-server-key-not-real" + "t" * 10,
     "DJANGO_MEDIA_URL": "https://media.sokofresh.example/",
     # Not real keys: shaped like production ones (not Cloudflare's test keys).
@@ -59,9 +61,9 @@ def run_manage(*args: str, env_overrides: dict[str, str]) -> subprocess.Complete
     )
 
 
-def test_the_ten_apps_are_installed_in_order():
+def test_the_project_apps_are_installed_in_order():
     installed = [a for a in settings.INSTALLED_APPS if a.startswith("apps.") and a.count(".") == 1]
-    assert installed == TEN_APPS
+    assert installed == PROJECT_APPS
 
 
 def test_core_security_defaults():
@@ -268,9 +270,6 @@ def test_production_settings_pass_the_deploy_checklist():
             {"DJANGO_ALLOWED_HOSTS": "*.sokofresh.example"},
             "DJANGO_ALLOWED_HOSTS must list exact host names",
         ),
-        # BSEC-1: no password-only admin unless the owner accepts it.
-        ({"DJANGO_ACCEPT_ADMIN_WITHOUT_MFA": "false"}, "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA"),
-        ({"DJANGO_ACCEPT_ADMIN_WITHOUT_MFA": ""}, "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA"),
     ],
 )
 def test_production_refuses_unsafe_configuration(override, message):
@@ -306,11 +305,11 @@ def test_production_accepts_valid_storefront_origins(origins):
     assert result.returncode == 0, result.stderr
 
 
-def test_production_requires_the_admin_mfa_risk_acceptance():
-    env = {k: v for k, v in PROD_ENV.items() if k != "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA"}
-    result = run_manage("check", env_overrides=env)
-    assert result.returncode != 0
-    assert "MFA, D-031" in result.stderr
+def test_production_starts_without_the_old_admin_mfa_switch():
+    """WS-1 (D-081): staff MFA is built, so the risk-acceptance switch is gone.
+    The admin's second step is proven by apps/staff_mfa/tests (review L-2)."""
+    result = run_manage("check", env_overrides=PROD_ENV)
+    assert result.returncode == 0, result.stderr
 
 
 def test_production_refuses_to_start_without_a_secret_key():

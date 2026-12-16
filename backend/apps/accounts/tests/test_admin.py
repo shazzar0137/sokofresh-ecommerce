@@ -12,13 +12,12 @@ ADMIN = "/" + settings.ADMIN_URL
 
 @pytest.fixture
 def admin_client(client):
-    """Signed in the way staff really sign in: the admin login page with a password."""
-    User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
-    response = client.post(
-        f"{ADMIN}login/", {"username": "0712345678", "password": "a-long-staff-password-1"}
+    """Signed in the way staff really sign in: admin password, then the code."""
+    from apps.staff_mfa.tests.helpers import sign_in
+
+    return sign_in(
+        client, User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
     )
-    assert response.status_code == 302
-    return client
 
 
 def test_user_list_and_add_pages_load(admin_client):
@@ -105,6 +104,15 @@ def test_headless_password_login_is_not_available(client):
     assert client.get(f"{ADMIN}accounts/user/").status_code == 302
 
 
+def _enrolled_superuser():
+    """A superuser with an authenticator, so a correct password goes on to the code step."""
+    from apps.staff_mfa.tests.helpers import enrol
+
+    user = User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
+    enrol(user)
+    return user
+
+
 def _admin_login(client, phone="0712345678", password="wrong-password-0000", **extra):  # noqa: S107 - test value
     return client.post(f"{ADMIN}login/", {"username": phone, "password": password}, **extra)
 
@@ -121,7 +129,7 @@ def test_admin_login_blocks_a_phone_after_five_failed_passwords(client):
 
 
 def test_admin_login_blocks_an_ip_guessing_across_many_phones(client):
-    User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
+    _enrolled_superuser()
     statuses = [_admin_login(client, phone=f"07120000{i:02d}").status_code for i in range(11)]
     assert statuses == [200] * 10 + [429]
     # A different address is not affected by that IP's block.
@@ -130,12 +138,13 @@ def test_admin_login_blocks_an_ip_guessing_across_many_phones(client):
 
 
 def test_admin_login_still_works_after_a_few_typos(client):
-    User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
+    _enrolled_superuser()
     for _ in range(4):
         assert _admin_login(client).status_code == 200
     response = _admin_login(client, password="a-long-staff-password-1")
-    assert response.status_code == 302
-    assert client.session["sokofresh_admin_password_login"] is True
+    assert response.status_code == 302  # on to the code step (Phase 6 WS-1)
+    assert "sokofresh_admin_password_login" not in client.session  # not in yet
+    assert "sokofresh_admin_pending_mfa" in client.session
 
 
 @pytest.mark.parametrize(
@@ -190,7 +199,7 @@ def test_the_attempt_is_recorded_before_the_password_is_checked(client, monkeypa
 
 
 def test_a_successful_login_clears_earlier_typos(client):
-    User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
+    _enrolled_superuser()
     for _ in range(4):
         _admin_login(client)
     assert _admin_login(client, password="a-long-staff-password-1").status_code == 302
@@ -200,7 +209,7 @@ def test_a_successful_login_clears_earlier_typos(client):
 
 def test_a_successful_login_does_not_reset_the_ip_counter(client):
     """RR-11: one valid password must not buy an address unlimited guesses."""
-    User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
+    _enrolled_superuser()
     for i in range(9):
         assert _admin_login(client, phone=f"07120000{i:02d}").status_code == 200
     assert _admin_login(client, password="a-long-staff-password-1").status_code == 302
@@ -219,7 +228,7 @@ def test_refusals_for_one_account_do_not_use_up_the_ip_allowance(client):
 
 
 def test_successful_admin_logins_are_not_counted_against_the_account(client):
-    User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
+    _enrolled_superuser()
     for _ in range(8):
         assert _admin_login(client, password="a-long-staff-password-1").status_code == 302
         client.logout()

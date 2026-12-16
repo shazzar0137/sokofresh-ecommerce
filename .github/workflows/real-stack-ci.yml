@@ -50,7 +50,6 @@ jobs:
       DJANGO_ADMIN_URL: staff-ci-only/
       DJANGO_TRUSTED_PROXY_COUNT: "0"
       DJANGO_CSRF_TRUSTED_ORIGINS: https://www.sokofresh.example
-      DJANGO_ACCEPT_ADMIN_WITHOUT_MFA: "true"
       # No Cloudflare account in CI: Cloudflare's public always-pass test keys,
       # which production refuses without this CI-only flag (Phase 5, B-8).
       DJANGO_ALLOW_TURNSTILE_TEST_KEYS: "true"

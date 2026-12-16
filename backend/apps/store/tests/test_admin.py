@@ -544,11 +544,9 @@ def test_staff_cannot_mark_zones_as_real_and_changes_are_logged(staff_user, admi
     from apps.delivery.models import DeliveryZone
 
     def login(user):
-        client = Client()
-        client.post(
-            f"{ADMIN}login/", {"username": user.phone, "password": "a-long-staff-password-1"}
-        )
-        return client
+        from apps.staff_mfa.tests.helpers import sign_in
+
+        return sign_in(Client(), user)
 
     staff, boss = login(staff_user), login(admin_role_user)
 
