@@ -586,4 +586,51 @@ describe("KI-036: basket reads wait while a sign-in code is confirmed", () => {
     expect(await screen.findByText(/reader: \d+/)).toBeInTheDocument();
     expect(reads).toHaveLength(1);
   });
+
+  it("a slow read at submit does not use up the hold: it still covers the whole confirmation (review)", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    const start = new Date("2026-12-16T10:00:00Z").getTime();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(start);
+    try {
+      let answerRead!: () => void;
+      let answerConfirm!: () => void;
+      let held = false;
+      let confirmReceived = false;
+      server.use(
+        http.get("*/api/v1/basket", async () => {
+          if (held) return undefined;
+          held = true;
+          await new Promise<void>((resolve) => (answerRead = resolve));
+          return undefined;
+        }),
+        http.post("*/_allauth/browser/v1/auth/code/confirm", async () => {
+          confirmReceived = true;
+          await new Promise<void>((resolve) => (answerConfirm = resolve));
+          return undefined;
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithQuery(
+        <>
+          <SignInForm />
+          <Reader />
+        </>,
+      );
+      await waitFor(() => expect(held).toBe(true));
+      await enterPhone(user);
+      await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+      await user.click(screen.getByRole("button", { name: "Sign in" }));
+      vi.setSystemTime(start + 14_000); // the read in flight answers after 14 s
+      answerRead();
+      await waitFor(() => expect(confirmReceived).toBe(true));
+      vi.setSystemTime(start + 30_000); // the confirmation takes another 16 s
+      expect(hold.isSignInHeld()).toBe(true);
+      answerConfirm();
+      await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalled());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
+

@@ -190,9 +190,11 @@ export function SignInForm() {
     startSignInHold();
     try {
       // A basket read already on its way carries the guest cookie; let it come
-      // back first, so its answer cannot replace the signed-in cookie (KI-036).
-      // New reads wait for the hold (basket-query.ts).
+      // back first, so its answer cannot delete the signed-in cookie (KI-036).
+      // New reads wait for the hold (basket-query.ts). The hold is renewed
+      // after the wait, so a whole confirmation still fits in it.
       await basketReadsSettled();
+      startSignInHold();
       const user = await confirmCode(code);
       startSignInHold(); // renewed for the basket read below (re-review SAF-2)
       setFinishing(true);

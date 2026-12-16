@@ -1,18 +1,19 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense } from "react";
+import { createElement, useEffect, useState } from "react";
 
-import { BASKET_QUERY_KEY, findLine, type Basket } from "@/features/cart/basket-query";
-import { PlainAddButton, type AddButtonProps } from "@/features/cart/plain-add-button";
-
-// If the chunk cannot load (patchy data, or a new deploy while the tab was open),
-// the plain button stays: it still adds (review ARC-1).
-// The API client is requested together with it (one round trip less, review PERF-3).
-const BasketControl = lazy(() => {
-  void import("@/features/cart/basket-api").catch(() => undefined);
-  return import("@/features/cart/basket-control").catch(() => ({ default: PlainAddButton }));
-});
+import {
+  BASKET_QUERY_KEY,
+  findLine,
+  type Basket,
+} from "@/features/cart/basket-query";
+import { itemKey, requestFocus } from "@/features/cart/focus-intent";
+import {
+  PlainAddButton,
+  type AddButtonProps,
+} from "@/features/cart/plain-add-button";
+import { loadedStepper, loadStepper } from "@/features/cart/stepper-loader";
 
 /**
  * The "Add" / "Add whole kit" control, connected to the server basket (F-3).
@@ -29,9 +30,12 @@ const BasketControl = lazy(() => {
  *
  * JS budget (Phase 6 §7, O-13 Option B): the plain button already adds, so the
  * stepper code (basket-control.tsx) loads only when this item is in the basket
- * the header has read, or once it has been added, never just because the page
- * opened. A visitor with an empty basket downloads it only by adding something.
- * The server and hydration render the plain button (reviews PERF-2, ARC-6).
+ * the header has read, or on intent (hover, focus, touch), never just because
+ * the page opened. Until it is here, the same plain button stays, busy, so focus
+ * stays on it and a second press cannot add again (review: a remount lost focus
+ * and the busy state). If the code cannot be downloaded the plain button works
+ * as before and the next intent tries again. The server and hydration render
+ * the plain button (reviews PERF-2, ARC-6).
  */
 export function AddToBasketButton(props: AddButtonProps) {
   const kind = props.kind === "meal-kit" ? "meal_kit" : "product";
@@ -40,12 +44,47 @@ export function AddToBasketButton(props: AddButtonProps) {
   const { data: inBasket = false } = useQuery({
     queryKey: BASKET_QUERY_KEY,
     enabled: false,
-    select: (basket: Basket) => findLine(basket, kind, props.slug) !== undefined,
+    select: (basket: Basket) =>
+      findLine(basket, kind, props.slug) !== undefined,
   });
-  if (!inBasket) return <PlainAddButton {...props} />;
+  const [, setReady] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const stepperReady = inBasket && loadedStepper() !== null;
+
+  useEffect(() => {
+    if (!inBasket || stepperReady || failed) return;
+    let live = true;
+    void loadStepper().then((loaded) => {
+      if (!live) return;
+      if (!loaded) return setFailed(true);
+      // Focus is still on this card's Add button (a slow download): ask the
+      // stepper to take it, whatever time has passed (WCAG 2.4.3).
+      const active = document.activeElement;
+      if (
+        active?.getAttribute("data-item-slug") === props.slug &&
+        active.getAttribute("data-item-kind") === props.kind
+      ) {
+        requestFocus(itemKey(props.kind, props.slug), "increase");
+      }
+      setReady((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [inBasket, stepperReady, failed, props.slug, props.kind]);
+
+  if (stepperReady) return createElement(LoadedStepper, props);
   return (
-    <Suspense fallback={<PlainAddButton {...props} />}>
-      <BasketControl {...props} />
-    </Suspense>
+    <PlainAddButton
+      {...props}
+      waiting={inBasket && !failed}
+      onIntent={failed ? () => setFailed(false) : undefined}
+    />
   );
+}
+
+/** The stepper, once its code is here (one stable component, defined outside render). */
+function LoadedStepper(props: AddButtonProps) {
+  const stepper = loadedStepper();
+  return stepper ? createElement(stepper, props) : <PlainAddButton {...props} />;
 }

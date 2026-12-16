@@ -21,8 +21,12 @@ import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import { chromium } from "@playwright/test";
 
 export const IDLE_MS = 3000;
+/** A page that never goes idle (streaming, polling) fails loudly instead of hanging CI. */
+export const PAGE_LIMIT_MS = 60_000;
 export const VIEWPORT = { width: 360, height: 800 };
 const kb = (bytes) => Math.round(bytes / 100) / 10;
+/** Two decimals, for a figure compared with the ceiling (170,040 bytes is not "170.0 kB"). */
+export const kb2 = (bytes) => (bytes / 1000).toFixed(2);
 
 export function compressedSizes(body) {
   const brotli = (quality) =>
@@ -33,17 +37,29 @@ export function compressedSizes(body) {
         [constants.BROTLI_PARAM_SIZE_HINT]: body.length,
       },
     }).length;
-  return { raw: body.length, gzip9: gzipSync(body, { level: 9 }).length, brotli11: brotli(11), brotli5: brotli(5) };
+  return {
+    raw: body.length,
+    gzip9: gzipSync(body, { level: 9 }).length,
+    brotli11: brotli(11),
+    brotli5: brotli(5),
+  };
 }
 
 function isPrefetch(request) {
   const h = request.headers();
-  return h["next-router-prefetch"] !== undefined || h["purpose"] === "prefetch" || h["sec-purpose"]?.includes("prefetch");
+  return (
+    h["next-router-prefetch"] !== undefined ||
+    h["purpose"] === "prefetch" ||
+    h["sec-purpose"]?.includes("prefetch")
+  );
 }
 
 /** Loads one page with no interaction and returns its first-view scripts. */
 async function measurePage(browser, baseUrl, path) {
-  const context = await browser.newContext({ viewport: VIEWPORT, serviceWorkers: "block" });
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    serviceWorkers: "block",
+  });
   const page = await context.newPage();
   const origin = new URL(baseUrl).origin;
   const scripts = new Map(); // url → { body, afterLoad }
@@ -56,9 +72,10 @@ async function measurePage(browser, baseUrl, path) {
   page.on("request", (request) => {
     inFlight += 1;
     lastActivity = Date.now();
-    if (request.resourceType() === "script" && new URL(request.url()).origin === origin && isPrefetch(request)) {
+    // Reported whatever their type (App Router prefetches are fetch requests);
+    // chunks they pull in arrive as ordinary script requests and are counted.
+    if (new URL(request.url()).origin === origin && isPrefetch(request))
       prefetches.push(request.url());
-    }
   });
   const settle = () => {
     inFlight = Math.max(0, inFlight - 1);
@@ -73,7 +90,7 @@ async function measurePage(browser, baseUrl, path) {
     const afterLoad = loaded;
     pending.push(
       request.response().then(async (response) => {
-        if (!response || !scripts.has(url.href)) {
+        if (response && !scripts.has(url.href)) {
           scripts.set(url.href, { body: await response.body(), afterLoad });
         }
       }),
@@ -83,9 +100,19 @@ async function measurePage(browser, baseUrl, path) {
     loaded = true;
   });
 
-  await page.goto(new URL(path, baseUrl).href, { waitUntil: "load" });
+  const started = Date.now();
+  const response = await page.goto(new URL(path, baseUrl).href, {
+    waitUntil: "load",
+  });
+  const html = response ? await response.text() : "";
   // Network idle for IDLE_MS: no request in flight and none started or finished.
   while (inFlight > 0 || Date.now() - lastActivity < IDLE_MS) {
+    if (Date.now() - started > PAGE_LIMIT_MS) {
+      await context.close();
+      throw new Error(
+        `${path}: the network did not go idle within ${PAGE_LIMIT_MS / 1000} s`,
+      );
+    }
     await page.waitForTimeout(100);
   }
   await Promise.all(pending);
@@ -100,23 +127,35 @@ async function measurePage(browser, baseUrl, path) {
   const beforeLoadFiles = files.filter((f) => !f.afterLoad);
   return {
     path,
+    status: response?.status() ?? 0,
+    /** Product or kit Add buttons in the HTML: the page rendered its real list, not an error state. */
+    addButtons: (html.match(/data-item-slug=/g) ?? []).length,
     files: files.length,
     raw: sum(files, "raw"),
     gzip9: sum(files, "gzip9"),
     brotli11: sum(files, "brotli11"),
     brotli5: sum(files, "brotli5"),
-    beforeLoad: { files: beforeLoadFiles.length, brotli11: sum(beforeLoadFiles, "brotli11") },
-    afterLoad: { files: files.length - beforeLoadFiles.length, brotli11: sum(files, "brotli11") - sum(beforeLoadFiles, "brotli11") },
+    beforeLoad: {
+      files: beforeLoadFiles.length,
+      brotli11: sum(beforeLoadFiles, "brotli11"),
+    },
+    afterLoad: {
+      files: files.length - beforeLoadFiles.length,
+      brotli11: sum(files, "brotli11") - sum(beforeLoadFiles, "brotli11"),
+    },
     prefetches,
     detail: files.sort((a, b) => b.brotli11 - a.brotli11),
   };
 }
 
 export async function measureFirstView(baseUrl, paths) {
-  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
+  const browser = await chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+  });
   try {
     const results = [];
-    for (const path of paths) results.push(await measurePage(browser, baseUrl, path));
+    for (const path of paths)
+      results.push(await measurePage(browser, baseUrl, path));
     return results;
   } finally {
     await browser.close();
@@ -138,6 +177,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const results = await measureFirstView(baseUrl, paths.length ? paths : ["/"]);
   for (const r of results) {
     console.log(formatRow(r));
-    if (process.env.DETAIL) for (const f of r.detail) console.log(`   ${f.afterLoad ? "after " : "before"} ${kb(f.brotli11).toFixed(1).padStart(6)} kB  ${f.file}`);
+    if (process.env.DETAIL)
+      for (const f of r.detail)
+        console.log(
+          `   ${f.afterLoad ? "after " : "before"} ${kb(f.brotli11).toFixed(1).padStart(6)} kB  ${f.file}`,
+        );
   }
 }

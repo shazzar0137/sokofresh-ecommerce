@@ -31,25 +31,53 @@ beforeEach(() => {
 
 describe("Add button: stepper code loads only when needed (budget, O-13)", () => {
   it("item not in the basket: the plain Add button only, the stepper code is never requested", async () => {
-    const { client } = renderWithQuery(<AddToBasketButton slug="sukuma-wiki" kind="product" itemName="Sukuma wiki bunch" />);
+    const { client } = renderWithQuery(
+      <AddToBasketButton
+        slug="sukuma-wiki"
+        kind="product"
+        itemName="Sukuma wiki bunch"
+      />,
+    );
     client.setQueryData(BASKET_QUERY_KEY, await getBasket()); // the header has read an empty basket
     await settle(300);
-    expect(screen.getByRole("button", { name: "Add Sukuma wiki bunch to basket" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add Sukuma wiki bunch to basket" }),
+    ).toBeInTheDocument();
     expect(loaded.count).toBe(0);
   });
 
   it("a touch on Add starts the stepper download (intent), before the API answers", async () => {
-    renderWithQuery(<AddToBasketButton slug="tomatoes-1kg" kind="product" itemName="Tomatoes 1kg" />);
+    renderWithQuery(
+      <AddToBasketButton
+        slug="tomatoes-1kg"
+        kind="product"
+        itemName="Tomatoes 1kg"
+      />,
+    );
     await settle();
     expect(loaded.count).toBe(0);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Add Tomatoes 1kg to basket" }));
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Add Tomatoes 1kg to basket" }),
+    );
     await vi.waitFor(() => expect(loaded.count).toBe(1));
   });
 
   it("item already in the basket: the stepper loads and shows its quantity", async () => {
     await addLine("product", "sukuma-wiki");
-    const { client } = renderWithQuery(<AddToBasketButton slug="sukuma-wiki" kind="product" itemName="Sukuma wiki bunch" />);
+    const { client } = renderWithQuery(
+      <AddToBasketButton
+        slug="sukuma-wiki"
+        kind="product"
+        itemName="Sukuma wiki bunch"
+      />,
+    );
     client.setQueryData(BASKET_QUERY_KEY, await getBasket());
-    expect(await screen.findByRole("button", { name: "One more Sukuma wiki bunch" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(
+      await screen.findByRole(
+        "button",
+        { name: "One more Sukuma wiki bunch" },
+        { timeout: 5000 },
+      ),
+    ).toBeInTheDocument();
   });
 });
