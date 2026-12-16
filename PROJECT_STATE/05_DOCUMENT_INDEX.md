@@ -45,6 +45,10 @@ Paths are relative to the project root. Update this index whenever a document is
 | `backend/documentation/database/DATABASE.md` | Database configuration, tables, custom user model, migrations |
 | `backend/documentation/security/SECURITY.md` | Backend security controls with their tests, and known gaps |
 | `docs/PHASE_5_PLAN.md` | Phase 5 (Accounts & basket) brief: goal, exit criteria, settled decisions, backend and frontend itineraries, coordination rules, tests, risks, Architect end check |
+| `docs/PHASE_5_COMPLETION_REPORT.md` | Phase 5 closure (Architect, 2026-12-16): merge record, delivered scope, quality-gate evidence, scope moved by the owner, carry-forward register with timings, lessons |
+| `docs/PHASE_6_ITINERARY_PROPOSAL.md` | Phase 6 (Checkout & orders) itinerary: Stage 0 (open Phase 5 items Phase 6 depends on), work in dependency order, what is excluded, owner questions Q-1…Q-6 |
+| `docs/reviews/PHASE_5_STAGE_A_COORDINATION.md` | Phase 5 Stage A (historical): audit, owner decision register (O-1…O-12), remediation register |
+| `docs/reviews/PHASE_5_INTEGRATION_REVIEW.md` | Phase 5 Stage B release gate (historical): §1–14 round 1, §15 round 2, §16–18 later findings and final heads, §19 merge record |
 | `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md` | Phase 4 integration and quality gate (Architect): architecture checks, real-stack E2E, test evidence, 7 independent reviews + re-review, findings and corrections, CI, risks, recommendation |
 | `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md` | Phase 3 integration review (Architect): agents, findings, test results, corrections, risks, approval status |
 | `backend/documentation/quality/BACKEND_REVIEW_REPORT.md` | Independent post-implementation review of the Phase 3 backend: agents, findings, tests, coverage, corrections, outstanding issues, assessment |

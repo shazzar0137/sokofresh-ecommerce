@@ -1,6 +1,8 @@
 # 00 Handover
 
-_Last updated: 2026-12-09 (Stage B round 1: backend R-1…R-5 on PR #8, frontend R-5…R-13 on PR #9, neither merged; `main` still `12c8883`)_
+_Last updated: 2026-12-16 (Phase 5 closed; Phase 6 started; `main` = `5487b34`; Phase 6 itinerary waiting for the owner's answers Q-1…Q-6)_
+
+> **2026-12-16, Phase 5 closed (owner).** Merged by the owner on 2026-12-14: PR #8 backend (`0136a3a`), PR #11 frontend (`1eda75e`; PR #9 had landed in the backend branch), PR #10 reviews (`5487b34`). Report: `docs/PHASE_5_COMPLETION_REPORT.md` (carry-forward register §7). Final results: pytest 944, Vitest 801, Playwright 184 / 44 skipped, real-backend 10, budget 169.8 / 170 KB. Real-stack CI on `1eda75e` failed once on a flaky sign-in test (KI-036), green on `5487b34`. **Phase 6 started (owner, 2026-12-16).** Open Phase 5 items Phase 6 depends on are Phase 6 Stage 0 work: staff MFA (D-081), O-13, KI-036; RB-1/RB-2 is the first backend task. **Next:** owner answers Q-1…Q-6 in `docs/PHASE_6_ITINERARY_PROPOSAL.md`; then the Phase 6 plan and session prompts. **Not deployable; no live SMS** (report §7). Claude writes only to feature branches; `main` is read-only for Claude (owner, 2026-12-14).
 
 > **2026-12-10, integration review §16 (frontend, PR #9):** X-1 generated types keep defaulted fields optional (`--default-non-nullable=false`, type test); X-2 mock-store merge = backend `merge_guest_basket` (13 tests, 4 fail on the old merge). Commits `bbdd65f`, `4088215`; both PR comments answered. **Next:** Architect checks the new head.
 
@@ -44,7 +46,7 @@ Goal: a complete, secure, maintainable, production-ready application.
 
 ## Current phase
 
-Phases 1–3 complete (PR #1, #2). **Phase 4 (catalogue slice):** backend merged (PR #4); storefront in PR #5 with integration corrections in PR #6; integration gate passed for development; awaiting the owner's merges. Phase 5 not started.
+Phases 1–5 complete for development. Phase 3: PR #1, #2. Phase 4: PR #4, #5, #6. **Phase 5 (accounts and basket): closed 2026-12-16**, merged via PR #8, #11 and #10 (`docs/PHASE_5_COMPLETION_REPORT.md`). **Phase 6 (checkout and orders): started 2026-12-16** (`docs/PHASE_6_ITINERARY_PROPOSAL.md`); Stage 0: staff MFA PR (D-081), O-13, KI-036; then RB-1/RB-2.
 
 ## Approved architecture (summary)
 
@@ -70,11 +72,14 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 - Phase 3 integration review (2026-11-27, PR #2, merged): 6 independent reviewers + re-review; fixes for production CSRF behind the rewrite, admin login attempt limits and MFA start-up gate, extra password routes, settings validation, CI path filters, a real-stack CI job, contract and coverage gaps. Latest results: backend 272 tests, 96% coverage; frontend 360 Vitest + 53 Playwright; real-stack smoke all checks passing; all four workflows green on GitHub.
 - ADR-0014 and D-046 confirmed by the owner (2026-11-27, D-052).
 - KI-011 decided by the owner (2026-11-27, D-055) and implemented (2026-11-30, D-057).
-- **Phase 4 backend (2026-11-30, branch, not merged):** catalogue (categories, farms/suppliers, products with English/Swahili names, integer KES and was-price, images, meal kits), inventory (stock levels, append-only history with DB trigger, locked set/adjust services), store settings (single row), delivery zones, Django admin with audit log, 7 public read endpoints (search en/sw with typo tolerance), demo seed command; contract v0.2.0 and frontend types regenerated; 633 tests, 97% coverage; independent reviews and re-review done.
+- **Phase 4 backend (2026-11-30, merged in PR #4):** catalogue (categories, farms/suppliers, products with English/Swahili names, integer KES and was-price, images, meal kits), inventory (stock levels, append-only history with DB trigger, locked set/adjust services), store settings (single row), delivery zones, Django admin with audit log, 7 public read endpoints (search en/sw with typo tolerance), demo seed command; contract v0.2.0 and frontend types regenerated; 633 tests, 97% coverage; independent reviews and re-review done.
+
+- Phase 4 storefront and integration corrections (PR #5, #6, merged 2026-12-04; `docs/reviews/PHASE_4_INTEGRATION_REVIEW.md`).
+- **Phase 5 accounts and basket (merged 2026-12-14 via PR #8, #11, #10; closed 2026-12-16):** server basket with merge on sign-in, phone + code sign-in with Turnstile and SMS limits (SMS not live), real-stack sign-in test under production settings; `docs/PHASE_5_COMPLETION_REPORT.md`.
 
 ## Outstanding
 
-- **Owner:** review and merge the Phase 4 backend PR; confirm D-056; decide KI-013 and KI-023 (D-058); set business values in admin (free-delivery threshold, low-stock number, zone fees, dispatch point); add the seven remaining required checks to the "Protect main" ruleset (KI-020); create the Neon development project; KRA PIN and ODPC registration (coming soon); real dispatch point; choose the delivery partner; Google Cloud billing account for Maps; slot times and cut-offs for slot areas. Accountant check of retention: future update.
+- **Owner:** review the Phase 6 itinerary (Q-1…Q-6); decide KI-013 and KI-023 (D-058) before Phase 8; set business values in admin (free-delivery threshold, low-stock number, zone fees, dispatch point); add the seven remaining required checks to the "Protect main" ruleset (KI-020); create the Neon development project; KRA PIN and ODPC registration (coming soon); real dispatch point; choose the delivery partner; Google Cloud billing account for Maps; slot times and cut-offs for slot areas. Accountant check of retention: future update.
 - Open known issues: see `04_KNOWN_ISSUES.md`; **KI-007 (admin MFA), KI-013 (admin static files), KI-014 (client IP through the rewrite) and KI-023 (media storage) block any deployment**.
 
 ## Architectural constraints
@@ -88,7 +93,8 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 
 ## Next action
 
-1. **Phase 5 backend is on PR #8 (not merged); Stage B round 1 fixes R-1…R-5 done.** S-0, S-1 and the guest lifetime are decided (D-076, D-077, D-078). Architect: confirm the merge rule from re-review SB-1 (CONTRACTS.md log, 2026-12-09) and verify per Stage B §10. Owner: O-13 (JS budget, before Phase 6), O-4 (production SMS budget, Phase 8), optional sandbox SMS check (`backend/documentation/integrations/AFRICAS_TALKING.md`). **Frontend session:** R-6…R-13, R-5 and SB-3 done (2026-12-09, `c7007d9`); after PR #8 merges: merge `main` and rerun the real-backend checks; integration guide = `shared/documentation/CONTRACTS.md` Phase 5 section + `openapi.yaml` v0.3.3. Owner: add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016).
-2. Owner: decide KI-013 (recommended WhiteNoise) and KI-023 (Cloudflare R2) before Phase 8; KI-014 and KI-027 (edge per-visitor limit, private backend hop) in Phase 8. Production needs `DJANGO_STOREFRONT_SERVER_KEY` / `STOREFRONT_SERVER_KEY` and an https `DJANGO_MEDIA_URL`.
-3. Done on PR #8: FB-1 to FB-5 answered in CONTRACTS.md.
-4. **Phase 5 frontend is on its own PR (not merged)**, built on contract v0.3.2. Architect: verify both PRs per plan §9. Backend: answer FB-6, FB-7, FB-8 (CONTRACTS.md "Frontend response (2026-12-06)"). Owner: privacy notice wording for sign-in (UX-6); product detail page scope; P5-DEL before F-11.
+1. **Owner:** review `docs/PHASE_6_ITINERARY_PROPOSAL.md` and answer Q-1…Q-6 (O-13 budget option; live-SMS hardening as its own PR; O-14 timing; Google Maps development key; stock-hold time; demo values). Then the Architect writes `docs/PHASE_6_PLAN.md` and the session prompts.
+2. **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007); O-13; KI-036 flaky test fix.
+3. **First Phase 6 backend task:** RB-1 + RB-2 (before checkout relies on counted quantities).
+4. Timed carry-forward items (do not pull earlier): O-14 before go-live; D-082 Phase 7; O-4 Phase 8; D-085, D-086, KI-034/SEC-4, SEC-2, ADV-3 before live SMS; KI-007, KI-014 + PERF-2/ADV-2, KI-013, KI-023, KI-027 before deployment. Register: `docs/PHASE_5_COMPLETION_REPORT.md` §7.
+5. Owner housekeeping still open: add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016); privacy policy page + ODPC before go-live (D-080).
