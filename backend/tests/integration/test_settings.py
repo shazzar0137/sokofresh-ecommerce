@@ -288,6 +288,13 @@ def test_production_settings_pass_the_deploy_checklist():
             "DJANGO_DEFAULT_FROM_EMAIL",
         ),
         ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply"}, "DJANGO_DEFAULT_FROM_EMAIL"),
+        # SEC-006: the sender must be on the site's own domain.
+        ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply@example.com"}, "DJANGO_DEFAULT_FROM_EMAIL"),
+        ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply@127.0.0.1"}, "DJANGO_DEFAULT_FROM_EMAIL"),
+        (
+            {"DJANGO_DEFAULT_FROM_EMAIL": "SokoFresh <a@evil-sokofresh.example>"},
+            "DJANGO_DEFAULT_FROM_EMAIL",
+        ),
     ],
 )
 def test_production_refuses_unsafe_configuration(override, message):

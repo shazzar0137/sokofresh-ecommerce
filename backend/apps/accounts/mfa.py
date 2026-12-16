@@ -63,11 +63,10 @@ def _require_staff(user: User) -> None:
 def new_recovery_codes(user: User) -> list[str]:
     """Replace the user's recovery codes with a new set and return them (shown once)."""
     _require_staff(user)
-    device, _ = RecoveryCodeDevice.objects.get_or_create(
-        user=user, defaults={"name": RECOVERY_DEVICE_NAME, "confirmed": True}
-    )
-    device.codes.all().delete()
-    device.throttle_reset(commit=True)
+    # A new device (new id) every time: a session that signed in with an old
+    # recovery code is verified by the old device, so it ends here too (SEC-002).
+    RecoveryCodeDevice.objects.filter(user=user).delete()
+    device = RecoveryCodeDevice.objects.create(user=user, name=RECOVERY_DEVICE_NAME, confirmed=True)
     codes = []
     for _ in range(RECOVERY_CODE_COUNT):
         raw = "".join(secrets.choice(_ALPHABET) for _ in range(_CODE_LENGTH))

@@ -36,7 +36,14 @@ class StaffSignInForm(OTPAdminAuthenticationForm):
     def _chosen_device(self, user):
         device = super()._chosen_device(user)  # refuses another user's or unconfirmed devices
         if device is None:
-            device = EmailDevice.objects.filter(user=user, confirmed=True).first()
+            # Locked like django-otp's own for_verify lookup, so two requests with
+            # the same code cannot both pass (called inside clean_otp's transaction).
+            device = (
+                EmailDevice.objects.select_for_update()
+                .filter(user=user, confirmed=True)
+                .order_by("pk")
+                .first()
+            )
         return device
 
     def _handle_challenge(self, device):
@@ -50,16 +57,23 @@ class StaffSignInForm(OTPAdminAuthenticationForm):
                     ),
                     code="challenge_cooldown",
                 )
-        return super()._handle_challenge(device)
+        try:
+            return super()._handle_challenge(device)
+        except ValidationError as error:
+            if isinstance(device, EmailDevice) and error.code == "challenge_exception":
+                # The email was not sent: drop the unsent code and the one-minute
+                # pause, so "Send a new code" works straight away.
+                EmailDevice.objects.filter(pk=device.pk).update(
+                    token=None, last_generated_timestamp=None
+                )
+            raise
 
     def clean_otp(self, user) -> None:
         if user is None:
             return
-        if self._chosen_device(user) is None:
-            # No email device: either not enrolled at all, or only recovery codes left.
-            if not any(True for _ in devices_for_user(user)):
-                self._update_form(user)
-                raise ValidationError(self.otp_error_messages["not_set_up"], code="not_set_up")
+        if not any(True for _ in devices_for_user(user)):
+            self._update_form(user)
+            raise ValidationError(self.otp_error_messages["not_set_up"], code="not_set_up")
         if not self.cleaned_data.get("otp_token") and not self.cleaned_data.get("otp_device"):
             self.cleaned_data["otp_challenge"] = "send"
         super().clean_otp(user)

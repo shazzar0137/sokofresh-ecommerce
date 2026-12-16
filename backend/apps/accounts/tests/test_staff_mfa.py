@@ -172,6 +172,21 @@ def test_a_mail_failure_shows_a_plain_message_without_server_details(client, cod
     assert client.get(PAGE).status_code == 302
 
 
+def test_after_a_mail_failure_a_new_code_can_be_sent_straight_away(client, codes, monkeypatch):
+    original = EmailDevice.send_mail
+
+    def broken(self, body, **kwargs):
+        raise smtplib.SMTPException("temporary failure")
+
+    monkeypatch.setattr(EmailDevice, "send_mail", broken)
+    _password(client)
+    monkeypatch.setattr(EmailDevice, "send_mail", original)
+    response = _password(client)
+    assert "We have emailed you a 6-digit code" in response.content.decode()
+    assert len(mail.outbox) == 1
+    assert _code(client, _emailed_code()).status_code == 302
+
+
 def test_the_code_is_not_logged(client, codes, caplog):
     caplog.set_level("DEBUG")
     _password(client)
@@ -225,6 +240,39 @@ def test_a_reset_signs_the_user_out_of_admin_everywhere(admin_login, staff_user)
     assert "not set up" in response.content.decode()
 
 
+def test_the_staff_session_ends_12_hours_after_sign_in_even_if_used(admin_login, staff_user):
+    """SEC-005: saving the session again does not extend the 12 hours."""
+    import time
+
+    from apps.core.admin_site import ADMIN_SIGNED_IN_AT_SESSION_KEY
+
+    client = admin_login(staff_user)
+    session = client.session
+    session[ADMIN_SIGNED_IN_AT_SESSION_KEY] = int(time.time()) - 12 * 60 * 60 - 5
+    session.save()
+    assert client.get(f"{ADMIN}catalogue/product/").status_code == 302
+
+
+def test_a_session_without_a_sign_in_time_is_refused(admin_login, staff_user):
+    from apps.core.admin_site import ADMIN_SIGNED_IN_AT_SESSION_KEY
+
+    client = admin_login(staff_user)
+    session = client.session
+    del session[ADMIN_SIGNED_IN_AT_SESSION_KEY]
+    session.save()
+    assert client.get(f"{ADMIN}catalogue/product/").status_code == 302
+
+
+def test_django_otp_device_pages_are_not_in_admin(admin_login, superuser):
+    """SEC-003: second-step devices are managed only with staff_mfa."""
+    from django.contrib import admin
+
+    assert not admin.site.is_registered(EmailDevice)
+    assert not admin.site.is_registered(RecoveryCodeDevice)
+    client = admin_login(superuser)
+    assert client.get(f"{ADMIN}otp_email/emaildevice/").status_code == 404
+
+
 def test_removing_staff_status_closes_admin(admin_login, staff_user):
     client = admin_login(staff_user)
     User.objects.filter(pk=staff_user.pk).update(is_staff=False)
@@ -244,6 +292,26 @@ def test_a_recovery_code_works_once(client, codes, boss):
     assert _code(other, codes[0], device=device).status_code == 200
     assert other.get(PAGE).status_code == 302
     assert device.codes.count() == 9
+
+
+def test_new_recovery_codes_end_sessions_signed_in_with_an_old_one(client, codes, boss):
+    """SEC-002: after a leak the owner runs new-codes; that must end the session."""
+    device = RecoveryCodeDevice.objects.get(user=boss)
+    assert _code(client, codes[0], device=device).status_code == 302
+    assert client.get(PAGE).status_code == 200
+    mfa.new_recovery_codes(boss)
+    assert client.get(PAGE).status_code == 302
+
+
+def test_the_recovery_code_wait_is_capped(codes, boss):
+    """SEC-004: many wrong recovery codes give at most about 8.5 minutes' wait."""
+    device = RecoveryCodeDevice.objects.get(user=boss)
+    for _ in range(30):
+        device.throttle_increment()
+    device.refresh_from_db()
+    assert device.throttling_failure_count == 10
+    device.throttling_failure_timestamp = timezone.now() - timedelta(seconds=2**9 + 1)
+    assert device.verify_is_allowed()[0] is True
 
 
 def test_recovery_codes_accept_lower_case_and_spaces(client, codes, boss):
@@ -347,3 +415,56 @@ def test_reset_and_status(codes, boss):
 def test_unknown_phone_is_a_clear_error(boss):
     with pytest.raises(CommandError, match="No account"):
         _run("reset", "--phone", "0799999999", "--by", "0712345678")
+
+
+# --- One code, two requests at the same moment ---------------------------------
+
+
+@pytest.mark.django_db(transaction=True)
+def test_one_emailed_code_cannot_be_used_by_two_requests_at_once(monkeypatch):
+    """The first request checks the code while holding the device row; the second
+    must wait for it and then find the code already used. Without the row lock the
+    second request would check the same unused code and also sign in."""
+    import threading
+
+    from django.db import connections
+
+    user = User.objects.create_superuser("0712345678", password=PASSWORD)
+    mfa.enrol(user, "boss@example.com", actor="test")
+    device = EmailDevice.objects.get(user=user)
+    device.generate_token(valid_secs=300)
+    code = device.token
+
+    inside = threading.Event()
+    release = threading.Event()
+    entered = []
+    original = EmailDevice.verify_token
+
+    def slow_verify(self, token):
+        entered.append(threading.current_thread().name)
+        if len(entered) == 1:
+            inside.set()
+            release.wait(5)
+        return original(self, token)
+
+    monkeypatch.setattr(EmailDevice, "verify_token", slow_verify)
+    results = {}
+
+    def attempt(name):
+        try:
+            results[name] = _code(Client(enforce_csrf_checks=False), code).status_code
+        finally:
+            connections.close_all()
+
+    first = threading.Thread(target=attempt, args=("first",), name="first")
+    first.start()
+    assert inside.wait(5)
+    second = threading.Thread(target=attempt, args=("second",), name="second")
+    second.start()
+    second.join(1.0)
+    # The second request is still waiting for the lock, not checking the code.
+    assert entered == ["first"]
+    release.set()
+    first.join(10)
+    second.join(10)
+    assert sorted(results.values()) == [200, 302]

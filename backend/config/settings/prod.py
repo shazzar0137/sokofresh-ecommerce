@@ -108,7 +108,16 @@ if not _mail_options.get("host") or bool(_mail_options.get("use_tls")) == bool(
         "DJANGO_EMAIL_HOST must be set, with exactly one of DJANGO_EMAIL_USE_TLS / "
         "DJANGO_EMAIL_USE_SSL switched on, so staff sign-in codes can be emailed securely."
     )
-if "localhost" in DEFAULT_FROM_EMAIL or "@" not in DEFAULT_FROM_EMAIL:
+_sender_domain = DEFAULT_FROM_EMAIL.rsplit("@", 1)[-1].strip().rstrip(">").lower()
+_site_hosts = {h.lower() for h in ALLOWED_HOSTS} | {
+    (urlsplit(o).hostname or "").lower() for o in CSRF_TRUSTED_ORIGINS
+}
+if "@" not in DEFAULT_FROM_EMAIL or not any(
+    "." in _sender_domain
+    and any(ch.isalpha() for ch in _sender_domain)
+    and (host == _sender_domain or host.endswith("." + _sender_domain))
+    for host in _site_hosts
+):
     raise ImproperlyConfigured(
         "DJANGO_DEFAULT_FROM_EMAIL must be a real sender address on the site's domain, "
         "e.g. 'SokoFresh <no-reply@sokofresh.co.ke>'."

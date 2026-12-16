@@ -44,7 +44,7 @@ _Updated 2026-11-30 (Phase 4 catalogue slice and its independent review: `../qua
 
 | Gap | Plan |
 |---|---|
-| **Django admin has no MFA yet** (the password is the only factor; attempts are now limited, see above). allauth's MFA needs allauth's HTML views, which `HEADLESS_ONLY = True` turns off. Production refuses to start unless `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA=true` records the owner's acceptance | Phase 5: MFA (TOTP) for staff (D-031); then remove the switch. **Do not deploy before this is done**, unless the owner explicitly accepts the risk |
+| ~~Django admin has no MFA yet~~ | **Done in Phase 6 WS-1 (ADR-0015):** password + emailed 6-digit code (django-otp), hashed one-time recovery codes, `manage.py staff_mfa` setup/reset, 12-hour staff sessions; `has_permission` requires a verified second step. `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA` removed. **Before deployment:** a real SMTP provider (Resend) must be configured, or production will not start |
 | Admin static files (CSS/JS) not served in production (KI-013) — now more important: Phase 4 admin relies on admin JavaScript | **Owner decision needed** before deployment (recommended: WhiteNoise) |
 | Uploaded images need object storage in production (KI-023): serve from a separate cookieless host with fixed `Content-Type` and `nosniff` | Phase 8, Cloudflare R2 via django-storages (ADR-0007/0010); owner account needed |
 | ~~Anonymous/user/sign-in throttles use DRF's cache throttle (KI-024)~~ | **Done in Phase 5**: anonymous, user, basket and code-request limits use the atomic PostgreSQL counter (`apps/core/ratelimit.py`). allauth's own limits (code confirm, admin login) still use the cache, behind ours |

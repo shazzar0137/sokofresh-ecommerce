@@ -226,6 +226,15 @@ class RecoveryCodeDevice(ThrottlingMixin, Device):
     def get_throttle_factor(self) -> int:
         return 1
 
+    def throttle_increment(self, commit=True) -> None:
+        # Cap the wait at 2**9 s (about 8.5 minutes) so someone with the password
+        # cannot lock the owner out of their recovery codes for days (SEC-004).
+        # Safe: the codes have about 80 random bits.
+        super().throttle_increment(commit=False)
+        self.throttling_failure_count = min(self.throttling_failure_count, 10)
+        if commit:
+            self.save()
+
 
 class RecoveryCode(models.Model):
     device = models.ForeignKey(RecoveryCodeDevice, on_delete=models.CASCADE, related_name="codes")

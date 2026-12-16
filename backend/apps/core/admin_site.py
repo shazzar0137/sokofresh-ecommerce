@@ -18,6 +18,8 @@ A successful staff sign-in lasts STAFF_SESSION_SECONDS (12 hours), not the
 customer session length.
 """
 
+import time
+
 from allauth.core import ratelimit
 from django.conf import settings
 from django.contrib import admin
@@ -30,6 +32,9 @@ from django.urls import NoReverseMatch, reverse
 from apps.core.phone import InvalidPhoneNumber, normalize_kenyan_mobile
 
 ADMIN_LOGIN_SESSION_KEY = "sokofresh_admin_password_login"
+# Unix time of the complete admin sign-in: the 12-hour limit is fixed from here,
+# not renewed when the session is saved again (SEC-005).
+ADMIN_SIGNED_IN_AT_SESSION_KEY = "sokofresh_admin_signed_in_at"
 # Rates live in ACCOUNT_RATE_LIMITS (config/settings/base.py) under these names.
 # Two actions, so a successful login can clear the account's counter without
 # also resetting its IP address's counter (re-review RR-11).
@@ -58,6 +63,7 @@ class SokoFreshAdminSite(admin.AdminSite):
             and bool(request.session.get(ADMIN_LOGIN_SESSION_KEY))
             and callable(getattr(user, "is_verified", None))
             and user.is_verified()
+            and _within_staff_session(request)
         )
 
     def login(self, request: HttpRequest, extra_context=None) -> HttpResponse:
@@ -88,7 +94,15 @@ class SokoFreshAdminSite(admin.AdminSite):
             # form calls login() only once the code is verified.
             ratelimit.clear(request, **account)
             request.session.set_expiry(settings.STAFF_SESSION_SECONDS)
+            request.session[ADMIN_SIGNED_IN_AT_SESSION_KEY] = int(time.time())
         return response
+
+
+def _within_staff_session(request: HttpRequest) -> bool:
+    signed_in_at = request.session.get(ADMIN_SIGNED_IN_AT_SESSION_KEY)
+    if not isinstance(signed_in_at, int):
+        return False
+    return 0 <= time.time() - signed_in_at <= settings.STAFF_SESSION_SECONDS
 
 
 def _login_key(request: HttpRequest) -> str:
@@ -116,3 +130,4 @@ def mark_admin_password_login(sender, request: HttpRequest | None, user, **kwarg
         request.session[ADMIN_LOGIN_SESSION_KEY] = True
     else:
         request.session.pop(ADMIN_LOGIN_SESSION_KEY, None)
+        request.session.pop(ADMIN_SIGNED_IN_AT_SESSION_KEY, None)

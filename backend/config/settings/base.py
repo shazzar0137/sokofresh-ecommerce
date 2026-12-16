@@ -56,7 +56,7 @@ INSTALLED_APPS = [
     "auditlog",
     "allauth.headless",
     "django_tasks_db",
-    # Staff two-step sign-in for Django admin: emailed codes (D-031, D-081, ADR-0016).
+    # Staff two-step sign-in for Django admin: emailed codes (D-031, D-081, ADR-0015).
     "django_otp",
     "django_otp.plugins.otp_email",
     # SokoFresh apps (ADR-0011 item 4: ten apps, one modular monolith)
