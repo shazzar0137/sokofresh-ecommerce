@@ -1,6 +1,6 @@
 # 01 Current State
 
-_Last verified: 2026-12-09 (`origin/main` = `12c8883`: Phase 4 merged and the Phase 5 plan, PR #7. Open: PR #8 Phase 5 backend, PR #9 Phase 5 frontend; neither merged)_
+_Last verified: 2026-12-16 (`origin/main` = `5487b34`: Phase 5 merged by the owner on 2026-12-14 via PR #8, #11, #10; Phase 5 closed 2026-12-16. Report: `docs/PHASE_5_COMPLETION_REPORT.md`)_
 
 ## Verified on disk
 
@@ -16,9 +16,9 @@ _Last verified: 2026-12-09 (`origin/main` = `12c8883`: Phase 4 merged and the Ph
 | Backend design | `backend/documentation/architecture/BACKEND_ANALYSIS_2026-11.md` (accepted, amendments B-1 to B-16) |
 | Testing | `docs/testing/TESTING_STRATEGY.md` (approved) |
 | Roadmap | `docs/IMPLEMENTATION_ROADMAP.md` (approved) |
-| Git | `origin/main` = `12c8883` (PR #1–#7 merged: Phase 3, Phase 4, Phase 5 plan). Open: **PR #8** (`feature/phase-5-backend`) and **PR #9** (`feature/phase-5-frontend`), not merged. Merge order: Stage B §14 |
+| Git | `origin/main` = `5487b34`. Merged: PR #1–#8, #10, #11 (Phase 3, Phase 4, Phase 5 plan, Phase 5 backend, frontend and reviews). PR #9 was merged into `feature/phase-5-backend`; its reviewed head reached `main` through PR #11 (review §19). CI on `5487b34`: Real-stack and Secret scan green; Real-stack on `1eda75e` failed once on a flaky test (KI-036) |
 
-## Phase 5 frontend (branch `feature/phase-5-frontend`, PR open, not merged; report `frontend/documentation/quality/PHASE_5_FRONTEND_COMPLETION_REPORT.md`)
+## Phase 5 frontend (merged to `main` via PR #11, 2026-12-14; head `bfc4e5c`; report `frontend/documentation/quality/PHASE_5_FRONTEND_COMPLETION_REPORT.md`)
 
 | Area | State (verified by tests on the branch, 2026-12-06/07) |
 |---|---|
@@ -27,10 +27,10 @@ _Last verified: 2026-12-09 (`origin/main` = `12c8883`: Phase 4 merged and the Ph
 | Performance | First load 169.8 KB gzip (budget 170, D-072; 0.2 KB left; Stage B round 1); stale-while-revalidate catalogue cache (D-073) |
 | Security | CSP widened for Turnstile on `/sign-in` only (D-070); SEC-1 open redirect fixed |
 | Stage A (2026-12-08) | Backend branch merged in; sign-in tested against production-settings Django in Real-stack CI (FE-1); sign-in hold in all tabs (FE-2); contract v0.3.3 (FE-3); privacy notice on sign-in (FE-4) |
-| Tests | 799 Vitest (review §16 X-1/X-2); Stage B round 1: 785; Stage A: 779; Playwright 193 passed / 35 skipped (opt-in); real-backend spec 20/20 three times locally (R-10), incl. a release-gate test at 360–1440 px; Frontend CI and Secret scan green |
-| Not built | Account deletion (F-11, waits for P5-DEL), product detail page, checkout |
+| Tests | Final head `bfc4e5c` (fresh CI): **801 Vitest**, Playwright **184 passed / 44 skipped** (opt-in), Real-stack real-backend **10 passed**, budget 169.8 / 170 KB. History: 799 (§16), 785 (Stage B round 1), 779 (Stage A) |
+| Not built | Account deletion (Phase 7, D-082), product detail page (Phase 6, D-084), checkout (Phase 6) |
 
-## Phase 5 backend (branch `feature/phase-5-backend`, PR open, not merged; report `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`)
+## Phase 5 backend (merged to `main` via PR #8, 2026-12-14; head `b730a88`; report `backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`)
 
 | Area | State (verified by tests on the branch) |
 |---|---|
@@ -38,8 +38,8 @@ _Last verified: 2026-12-09 (`origin/main` = `12c8883`: Phase 4 merged and the Ph
 | Sign-in | Code-request wrapper: 300/min IP cap → Turnstile → 30/min IP → 3/10 min and 10/day per number → SMS provider + daily budget → pending account (S-1, approved D-077; off in production until live SMS, enforced by `prod.py`) → allauth. allauth sign-up/verify/resend 404. `purge_unverified_accounts` |
 | SMS | `AfricasTalkingSmsBackend` (httpx, sandbox/live by env, no double send), daily budget (Nairobi day), `send_test_sms`. Not live: production default is still `DisabledSmsBackend` |
 | Contract | **v0.3.3** (basket; FB-1 minimums; FB-2 `has_demo_data`; D-079 stock numbers; `items_not_merged` with names); sign-in flow in CONTRACTS.md |
-| Tests | Backend **940 passed** (2026-12-09, Stage B round 1); Real-stack CI signs in, merges and signs out under production settings (CI-only simulated SMS) |
-| Base | `main` is still `12c8883` (PR #7); PR #8 (backend) and PR #9 (frontend) open, not merged |
+| Tests | Backend **944 passed** on the final head `b730a88` (fresh CI); Real-stack CI signs in, merges and signs out under production settings (CI-only simulated SMS). Django **6.1.4** (security release, review §18 Z-1) |
+| Base | On `main` since `0136a3a` (PR #8) |
 | Defaults | Account creation on first code (S-1, D-077) **off in production until live SMS**; `prod.py` refuses it without Africa's Talking (live) or the CI simulated backend; on in dev/tests. SMS backend still `DisabledSmsBackend` |
 
 ## Phase 3 as merged to `main` (PR #1; integration review: `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`)
@@ -86,10 +86,10 @@ _Last verified: 2026-12-09 (`origin/main` = `12c8883`: Phase 4 merged and the Ph
 
 ## Not implemented (nothing below exists)
 
-- Frontend storefront features still to build: product detail page, basket (Phase 5; Add buttons say ordering opens soon), sign-in, checkout and address picker (Maps), tracking, rider screens.
-- Orders, payments, delivery slots/quote and riders (Phase 5 onward); farm profile endpoint `/sources/{slug}`.
+- Frontend storefront features still to build: product detail page, checkout and address picker (Maps), order confirmation and tracking (Phase 6); rider screens (Phase 7). Basket and sign-in exist (Phase 5).
+- Orders, delivery slots/quote, `GeoService` (Phase 6); payments and riders (Phase 7); farm profile endpoint `/sources/{slug}`.
 - Production static/media serving (KI-013, KI-023).
-- Live SMS (backend exists on the Phase 5 branch; owner decision), staff MFA and account deletion request (P5-MFA, P5-DEL: not confirmed by the owner).
+- Live SMS (backend on `main`, not switched on; needs the live-SMS hardening items and O-4), staff MFA (D-081, own PR before Phase 6 proceeds), account deletion request (D-082, Phase 7).
 - Any hosting, Neon database, or third-party account set up by Claude.
 
 ## Pre-existing content
