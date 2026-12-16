@@ -58,6 +58,7 @@ Accepted, documented: whoever controls a staff mailbox controls that person's se
 | 5 | code-modernization: security-auditor | Adversarial security review of `029b92b` | Read-only, ran tests | Branch diff | 0 High; SEC-001…SEC-006; fixed in `bf172da` |
 | 6 | code-modernization: security-auditor | Re-review of the fixes in `bf172da` | Read-only | Fix commit | See §6 |
 | — | Claude Security "scan changes" | — | — | — | **Not available** in this session (its Workflow tool is missing); covered by rows 5 and 6 |
+| — | Graphify, engineering:architecture, superpowers skills | — | — | — | Not used: discovery was done by direct code reading and the code-explorer agent; the ADR was written directly; test-first and verification were followed manually (each review fix's test was run without the fix to see it fail) |
 
 The implementing session (Backend Engineer) wrote all code; no reviewer edited files.
 
@@ -77,7 +78,14 @@ Security auditor, read-only, on `bf172da` (ran `test_staff_mfa.py` and `test_set
 
 New, all Low/Info, fixed in the next commit with tests: (1) the sender check now refuses public Kenyan second-level names and requires the site's host or its parent (`no-reply@co.ke` refused, `no-reply@sokofresh.co.ke` accepted); (2) the email device is locked only when a typed code is checked, so a slow mail server never holds the row; (3) a 60-second clock tolerance on the 12-hour check. Final run: **999 passed**, ruff clean.
 
-## 7. Owner actions
+## 7. Migration, rollback and recovery
+
+- **Migration `accounts.0008_staff_recovery_codes`** adds two tables (recovery-code device and codes); django-otp's own migrations add the email-device table. No existing table changes, so applying it is safe on a live database.
+- **After deploying, nobody can open admin until enrolled.** Run `manage.py staff_mfa enrol` for the owner first (shell access is the authority), then for each staff member.
+- **Rollback of the code** (redeploying the previous release): the new tables stay and are simply unused; the previous release still needs `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA=true` to start, which re-opens password-only admin, so roll back only as an emergency and record it. To remove the tables as well: `manage.py migrate accounts 0007` (drops the recovery codes) and `manage.py migrate otp_email zero` before deploying the old code.
+- **Recovery** if email fails for everyone: staff use recovery codes; if those are gone too, the owner runs `staff_mfa reset` then `enrol` on the server (break-glass, logged).
+
+## 8. Owner actions
 
 1. Merge PR #13 (Phase 6 plan) first, then this PR, both with **Create a merge commit**.
 2. Before any deployment (Phase 8): create the Resend account and verify the sending domain, set `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD` (secret) and `DJANGO_DEFAULT_FROM_EMAIL` on the host (KI-037).
