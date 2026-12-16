@@ -95,9 +95,11 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [ ] **Before deployment:** KI-007, KI-014 + PERF-2 / ADV-2, KI-013, KI-023, KI-027.
 
 ## Phase 6: Checkout & orders (started 2026-12-16)
-- [ ] **Owner:** review `docs/PHASE_6_ITINERARY_PROPOSAL.md`, answer Q-1…Q-6.
-- [ ] Architect: write `docs/PHASE_6_PLAN.md` and session prompts after the owner's answers.
-- [ ] Owner (long lead): Google Cloud project, billing account and a restricted development Maps key (needed before the checkout address step).
+- [x] **Owner:** itinerary reviewed, Q-1…Q-6 answered (D-091, 2026-12-16).
+- [x] Architect: `docs/PHASE_6_PLAN.md` and `docs/PHASE_6_SESSION_PROMPTS.md` written (2026-12-16); O-13 baseline measured (172.7 KB Brotli-11).
+- [x] **Owner:** A-1…A-7 approved with conditions (D-093, 2026-12-16); implementation may proceed.
+- [ ] WS-1 staff MFA · WS-2 frontend Stage 0 (budget + KI-036) · WS-3 backend checkout and orders (RB-1/RB-2 first; race test = exit criterion) · WS-4 frontend product page and checkout (after contract v0.4.0) · WS-5 Architect contract review + Stage 4 integration review.
+- [ ] Owner (Q-4, start now): Google Cloud project, billing, budget alert, browser and server development keys (plan Appendix A).
 
 ## Later phases
 See `docs/IMPLEMENTATION_ROADMAP.md` (Phases 4–10): catalogue slice; accounts and basket; checkout and orders; Pochi manual payments + payment-timing switch + rider + notifications (Daraja sandbox adapter for development); hardening and staging (choose production host); go-live; future updates (Pesapal, WhatsApp, Swahili UI, live tracking).
