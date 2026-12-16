@@ -38,7 +38,7 @@ npx playwright test visual --update-snapshots   # after an intended visual chang
 
 Playwright reuses a server already running on port 3100 when not in CI; stop old servers first if results look stale. `PLAYWRIGHT_CHROMIUM_EXECUTABLE` can point at an installed Chromium on machines that cannot download browsers.
 
-## JavaScript budget (Phase 6, D-093)
+## JavaScript budget (Phase 6, D-094)
 
 `npm run check:production` (after `npm run build`) measures first-view JavaScript with `scripts/measure-first-view.mjs`. It follows plan §7:
 - every same-origin script loaded without interaction until the network has been idle for 3 s, at 360 px;

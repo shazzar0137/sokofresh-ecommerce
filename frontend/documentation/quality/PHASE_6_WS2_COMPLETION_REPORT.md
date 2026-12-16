@@ -1,6 +1,6 @@
 # Phase 6 WS-2 — Frontend Stage 0: Completion Report
 
-_Branch `feature/phase-6-frontend-stage-0` (from `main` `45c21cc`), PR to `main`. Written 2026-12-16. Plan: `docs/PHASE_6_PLAN.md` §§4, 7 (in PR #13, not yet merged), gates G-2 and G-3. Decision D-093._
+_Branch `feature/phase-6-frontend-stage-0` (from `main` `45c21cc`), PR to `main`. Written 2026-12-16. Plan: `docs/PHASE_6_PLAN.md` §§4, 7 (in PR #13, not yet merged), gates G-2 and G-3. Decision D-094._
 
 **Status: quality gate run; PR open, not merged.**
 
@@ -8,7 +8,7 @@ _Branch `feature/phase-6-frontend-stage-0` (from `main` `45c21cc`), PR to `main`
 
 | Gate | Result |
 |---|---|
-| **G-2 Part A**: reproduce the baseline | `scripts/measure-first-view.mjs` implements plan §7 (same-origin scripts without interaction until 3 s network idle, 360 px; after-load and idle chunks count; prefetches excluded; Brotli-11 per file). On `main` it gives **exactly** the plan's figures: 172.7 / 176.0 / 209.6 kB, the same 18 files. The plan's unit is **1 kB = 1000 bytes** (the old CI check divided by 1024, so the same bytes read 168.7). Recorded in D-093 |
+| **G-2 Part A**: reproduce the baseline | `scripts/measure-first-view.mjs` implements plan §7 (same-origin scripts without interaction until 3 s network idle, 360 px; after-load and idle chunks count; prefetches excluded; Brotli-11 per file). On `main` it gives **exactly** the plan's figures: 172.7 / 176.0 / 209.6 kB, the same 18 files. The plan's unit is **1 kB = 1000 bytes** (the old CI check divided by 1024, so the same bytes read 168.7). Recorded in D-094 |
 | **G-2 Part B**: CI measures the agreed metric | `check-production-build.mjs` fails above **170 kB Brotli-11** on `/`, `/shop`, `/meal-kits`; reports `/basket` and `/sign-in`; per-route raw, gzip-9, Brotli-11, Brotli-5, file count, before/after-load split, prefetches; the old figure printed as "legacy … not the budget". It starts the stub backend when nothing answers at `BACKEND_ORIGIN`, fails if no backend comes up, and refuses to measure a budget page without its product Add buttons (no error-state measurement). Frontend CI installs Chromium for it |
 | **G-2 reduction** | The − n + stepper (`basket-control.tsx`) and its idle preload of the change code used to load on page open for every card. Now they load only when the item is in the basket the header has read, or on intent (hover, focus, touch). Storefront **172.7 → 164.4 kB** (target 165, ceiling 170) |
 | **G-3** KI-036 | Root cause found and fixed (§2). Real-backend spec **5 runs in a row, 10/10 each**, locally under production settings |

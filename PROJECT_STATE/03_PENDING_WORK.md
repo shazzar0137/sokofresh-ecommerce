@@ -87,7 +87,7 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 
 ## Phase 5 carry-forward (register: `docs/PHASE_5_COMPLETION_REPORT.md` §7; keep each at its own timing)
 - [ ] **Phase 6, first backend task:** RB-1 (moved kit with a sold-out part can take the customer's stock) + RB-2 (stock + 1 test).
-- [ ] **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007). **WS-2 done on its branch (2026-12-16, D-093), PR to `main` waiting for the owner:** O-13 Option B measured as agreed, storefront 164.4 kB (ceiling 170); KI-036 fixed. Owner to confirm the measured basket state and the touch first-tap trade-off (WS-2 report §6).
+- [ ] **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007). **WS-2 done on its branch (2026-12-16, D-094), PR to `main` waiting for the owner:** O-13 Option B measured as agreed, storefront 164.4 kB (ceiling 170); KI-036 fixed. Owner to confirm the measured basket state and the touch first-tap trade-off (WS-2 report §6).
 - [ ] **Before go-live:** O-14 (quantities in the not-merged notice; additive contract change).
 - [ ] **Phase 7:** D-082 account deletion request.
 - [ ] **Phase 8:** O-4 production SMS budget.
