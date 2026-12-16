@@ -97,7 +97,7 @@ Live-SMS hardening is **not** part of G-1 (Q-2).
 
 **Lifecycle:**
 1. **Reserve.** One transaction during order placement, after lazy expiry (step 3) and after the idempotency check (§5.3):
-   - lock the `StockLevel` rows in product-ID order, so that two transactions never wait on each other (no deadlock). A missing `StockLevel` row counts as 0; placement never creates one;
+   - lock the `StockLevel` rows in product-ID order. Two transactions may wait for each other, but because every path locks in the same order they can never deadlock. A missing `StockLevel` row counts as 0; placement never creates one;
    - re-check availability **from the locked rows only**, never from values loaded before the lock; kits are counted by their parts;
    - if any requested quantity is more than what is available, the whole order is refused with 409 `out_of_stock`. **A line is never shrunk silently** (the basket view may show a lower counted quantity; placement does not accept one);
    - subtract the quantity and write `order_reserved` movements;
