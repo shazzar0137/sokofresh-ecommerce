@@ -1,4 +1,5 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +8,7 @@ import { AccountButton } from "@/features/authentication/account-button";
 import { SignInForm } from "@/features/authentication/sign-in-form";
 import { type TurnstileApi } from "@/features/authentication/turnstile";
 import { BasketNoticeRegion } from "@/features/cart/basket-notice";
-import { BASKET_QUERY_KEY } from "@/features/cart/basket-query";
+import { BASKET_QUERY_KEY, useBasket } from "@/features/cart/basket-query";
 import { MOCK_NUMBERS, MOCK_SMS_CODE } from "@/mocks/fixtures/store";
 import { server } from "@/mocks/node";
 
@@ -472,5 +473,117 @@ describe("Integration review R-11: the sign-in hold is renewed after a slow conf
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("KI-036: basket reads wait while a sign-in code is confirmed", () => {
+  // A read sent with the old guest cookie while the code is confirmed can come
+  // back after it and replace the new signed-in cookie (the customer is signed
+  // out again: header count 0); a read just after it can take the one-time
+  // "baskets combined" result before the sign-in form reads it.
+  function Reader() {
+    const { data } = useBasket();
+    return <p>reader: {data ? data.item_count : "…"}</p>;
+  }
+
+  async function guestItem() {
+    await fetch(new URL("/api/v1/basket/lines", document.baseURI), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRFToken": "t" },
+      body: JSON.stringify({ product: "sukuma-wiki" }),
+    });
+  }
+
+  it("a basket reader that starts during the confirmation sends nothing until the sign-in is settled; the form keeps the result", async () => {
+    await guestItem();
+    let answerConfirm!: () => void;
+    let confirming = false;
+    const reads: string[] = [];
+    server.use(
+      http.post("*/_allauth/browser/v1/auth/code/confirm", async () => {
+        confirming = true;
+        await new Promise<void>((resolve) => (answerConfirm = resolve));
+        confirming = false;
+        return undefined;
+      }),
+      http.get("*/api/v1/basket", () => {
+        reads.push(confirming ? "during confirmation" : "after");
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const { client } = renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(confirming).toBe(true));
+    // The header's live part mounts now (its chunk arrived late).
+    render(
+      <QueryClientProvider client={client}>
+        <Reader />
+      </QueryClientProvider>,
+    );
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(reads).toEqual([]);
+    answerConfirm();
+    await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalled());
+    expect(JSON.parse(window.sessionStorage.getItem("sokofresh:basket-merged")!)).toMatchObject({ code: "basket_merged", lines_added: 1 });
+    expect(reads[0]).toBe("after"); // the form's own read, which took the result
+    expect(reads).not.toContain("during confirmation");
+  });
+
+  it("a read already on its way when Sign in is pressed finishes before the code is sent", async () => {
+    let answerRead!: () => void;
+    let held = false;
+    let readInFlight = false;
+    let confirmedWhileRead = false;
+    server.use(
+      http.get("*/api/v1/basket", async () => {
+        if (held) return undefined; // only the first read is held
+        held = true;
+        readInFlight = true;
+        await new Promise<void>((resolve) => (answerRead = resolve));
+        readInFlight = false;
+        return undefined;
+      }),
+      http.post("*/_allauth/browser/v1/auth/code/confirm", () => {
+        if (readInFlight) confirmedWhileRead = true;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithQuery(
+      <>
+        <SignInForm />
+        <Reader />
+      </>,
+    );
+    await waitFor(() => expect(readInFlight).toBe(true));
+    await enterPhone(user);
+    await user.type(await screen.findByLabelText("6-digit code"), MOCK_SMS_CODE);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(confirmedWhileRead).toBe(false);
+    answerRead();
+    await waitFor(() => expect(vi.mocked(navigateFully)).toHaveBeenCalled());
+    expect(confirmedWhileRead).toBe(false);
+  });
+
+  it("another tab's sign-in hold also holds this tab's basket reads, which go out once it ends", async () => {
+    const hold = await import("@/features/cart/sign-in-hold");
+    hold.startSignInHold(); // as set by the sign-in tab (shared localStorage)
+    const reads: number[] = [];
+    server.use(
+      http.get("*/api/v1/basket", () => {
+        reads.push(Date.now());
+        return undefined;
+      }),
+    );
+    renderWithQuery(<Reader />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(reads).toHaveLength(0);
+    hold.endSignInHold();
+    expect(await screen.findByText(/reader: \d+/)).toBeInTheDocument();
+    expect(reads).toHaveLength(1);
   });
 });
