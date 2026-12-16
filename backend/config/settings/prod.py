@@ -112,12 +112,22 @@ _sender_domain = DEFAULT_FROM_EMAIL.rsplit("@", 1)[-1].strip().rstrip(">").lower
 _site_hosts = {h.lower() for h in ALLOWED_HOSTS} | {
     (urlsplit(o).hostname or "").lower() for o in CSRF_TRUSTED_ORIGINS
 }
-if "@" not in DEFAULT_FROM_EMAIL or not any(
-    "." in _sender_domain
-    and any(ch.isalpha() for ch in _sender_domain)
-    and (host == _sender_domain or host.endswith("." + _sender_domain))
-    for host in _site_hosts
-):
+# Kenyan second-level names are public suffixes, never a sender's own domain.
+_PUBLIC_SECOND_LEVEL = {"co.ke", "or.ke", "ac.ke", "go.ke", "ne.ke", "sc.ke", "me.ke", "info.ke"}
+
+
+def _sender_domain_ok(domain: str) -> bool:
+    labels = domain.split(".")
+    if len(labels) < 2 or not any(ch.isalpha() for ch in domain) or domain in _PUBLIC_SECOND_LEVEL:
+        return False
+    # The site's own host, or its parent (api.sokofresh.co.ke -> sokofresh.co.ke).
+    return any(
+        host == domain or (host.endswith("." + domain) and len(labels) >= len(host.split(".")) - 1)
+        for host in _site_hosts
+    )
+
+
+if "@" not in DEFAULT_FROM_EMAIL or not _sender_domain_ok(_sender_domain):
     raise ImproperlyConfigured(
         "DJANGO_DEFAULT_FROM_EMAIL must be a real sender address on the site's domain, "
         "e.g. 'SokoFresh <no-reply@sokofresh.co.ke>'."

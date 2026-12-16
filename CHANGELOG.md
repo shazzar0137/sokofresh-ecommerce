@@ -2,6 +2,21 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-1, staff MFA] - 2026-12-16 (`feature/phase-6-staff-mfa`, not merged)
+
+### Added
+- Staff two-step sign-in for Django admin (D-031, D-081, D-094, ADR-0015): password, then a 6-digit code emailed to the staff member (django-otp 1.8.1); works once, for 5 minutes; a new code at most once a minute; slower retries after wrong codes.
+- One-time recovery codes (10 per person, about 80 random bits, stored only as SHA-256 digests).
+- `manage.py staff_mfa enrol | new-codes | reset | status` for the owner on the server (masked phone numbers in the log, names the responsible superuser). A reset or new codes end the person's admin sessions.
+- Email settings through Django 6.1 `MAILERS` (`DJANGO_EMAIL_*`, `DJANGO_DEFAULT_FROM_EMAIL`).
+
+### Changed
+- A staff admin sign-in lasts 12 hours from sign-in (customers unchanged).
+- Production refuses to start unless email is SMTP over TLS/SSL with a sender on the site's own domain.
+
+### Removed
+- `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA` (KI-007 resolved for development; deployment needs an email provider, KI-037).
+
 ## [Phase 5 frontend, integration review §18] - 2026-12-12 (PR #9, not merged)
 
 ### Fixed

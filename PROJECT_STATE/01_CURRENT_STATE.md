@@ -1,5 +1,7 @@
 # 01 Current State
 
+_Branch `feature/phase-6-staff-mfa` (WS-1, not merged, 2026-12-16): staff admin two-step sign-in with emailed codes built and tested (994 backend tests passed); see 00_HANDOVER. Main unchanged below._
+
 _Last verified: 2026-12-16 (`origin/main` = `5487b34`: Phase 5 merged by the owner on 2026-12-14 via PR #8, #11, #10; Phase 5 closed 2026-12-16. Report: `docs/PHASE_5_COMPLETION_REPORT.md`)_
 
 ## Verified on disk
@@ -89,7 +91,7 @@ _Last verified: 2026-12-16 (`origin/main` = `5487b34`: Phase 5 merged by the own
 - Frontend storefront features still to build: product detail page, checkout and address picker (Maps), order confirmation and tracking (Phase 6); rider screens (Phase 7). Basket and sign-in exist (Phase 5).
 - Orders, delivery slots/quote, `GeoService` (Phase 6); payments and riders (Phase 7); farm profile endpoint `/sources/{slug}`.
 - Production static/media serving (KI-013, KI-023).
-- Live SMS (backend on `main`, not switched on; needs the live-SMS hardening items and O-4), staff MFA (D-081, own PR in Phase 6 Stage 0), account deletion request (D-082, Phase 7).
+- Live SMS (backend on `main`, not switched on; needs the live-SMS hardening items and O-4), staff MFA (D-081: built on the WS-1 branch, emailed codes, D-094; needs an email provider before deployment, KI-037), account deletion request (D-082, Phase 7).
 - Any hosting, Neon database, or third-party account set up by Claude.
 
 ## Pre-existing content

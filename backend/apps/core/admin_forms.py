@@ -36,14 +36,13 @@ class StaffSignInForm(OTPAdminAuthenticationForm):
     def _chosen_device(self, user):
         device = super()._chosen_device(user)  # refuses another user's or unconfirmed devices
         if device is None:
-            # Locked like django-otp's own for_verify lookup, so two requests with
-            # the same code cannot both pass (called inside clean_otp's transaction).
-            device = (
-                EmailDevice.objects.select_for_update()
-                .filter(user=user, confirmed=True)
-                .order_by("pk")
-                .first()
-            )
+            devices = EmailDevice.objects.filter(user=user, confirmed=True).order_by("pk")
+            if self.cleaned_data.get("otp_token"):
+                # Checking a code: lock the row, so two requests with the same code
+                # cannot both pass. Sending a code does not lock, so a slow mail
+                # server never holds the row (re-review note).
+                devices = devices.select_for_update()
+            device = devices.first()
         return device
 
     def _handle_challenge(self, device):

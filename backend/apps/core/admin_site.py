@@ -102,7 +102,8 @@ def _within_staff_session(request: HttpRequest) -> bool:
     signed_in_at = request.session.get(ADMIN_SIGNED_IN_AT_SESSION_KEY)
     if not isinstance(signed_in_at, int):
         return False
-    return 0 <= time.time() - signed_in_at <= settings.STAFF_SESSION_SECONDS
+    # -60 s: tolerate a small clock difference between app servers.
+    return -60 <= time.time() - signed_in_at <= settings.STAFF_SESSION_SECONDS
 
 
 def _login_key(request: HttpRequest) -> str:

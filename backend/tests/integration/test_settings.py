@@ -291,6 +291,7 @@ def test_production_settings_pass_the_deploy_checklist():
         # SEC-006: the sender must be on the site's own domain.
         ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply@example.com"}, "DJANGO_DEFAULT_FROM_EMAIL"),
         ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply@127.0.0.1"}, "DJANGO_DEFAULT_FROM_EMAIL"),
+        ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply@example"}, "DJANGO_DEFAULT_FROM_EMAIL"),
         (
             {"DJANGO_DEFAULT_FROM_EMAIL": "SokoFresh <a@evil-sokofresh.example>"},
             "DJANGO_DEFAULT_FROM_EMAIL",
@@ -566,3 +567,23 @@ def test_production_allows_sign_up_with_live_africas_talking():
 def test_ci_simulated_sms_allows_sign_up_in_ci():
     env = {**PROD_ENV, **CI_SMS, "DJANGO_ACCOUNT_SIGNUP_OPEN": "true"}
     assert _prod_setting("ACCOUNT_SIGNUP_OPEN", env) == "True"
+
+
+@pytest.mark.parametrize(
+    ("sender", "starts"),
+    [
+        ("SokoFresh <no-reply@sokofresh.co.ke>", True),
+        ("no-reply@api.sokofresh.co.ke", True),
+        ("no-reply@co.ke", False),  # a public suffix, not the site's domain (re-review)
+        ("no-reply@ke", False),
+    ],
+)
+def test_production_sender_must_be_the_sites_own_kenyan_domain(sender, starts):
+    env = {
+        **PROD_ENV,
+        "DJANGO_ALLOWED_HOSTS": "api.sokofresh.co.ke",
+        "DJANGO_CSRF_TRUSTED_ORIGINS": "https://www.sokofresh.co.ke",
+        "DJANGO_DEFAULT_FROM_EMAIL": sender,
+    }
+    result = run_manage("check", env_overrides=env)
+    assert (result.returncode == 0) is starts, result.stderr
