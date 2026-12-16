@@ -38,7 +38,7 @@ DEBUG = False
 ALLOWED_HOSTS: list[str] = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 
 INSTALLED_APPS = [
-    # Django admin with the "password sign-in on the admin page" rule (apps/core/admin_site.py).
+    # Django admin: password and second step on the admin page (apps/core/admin_site.py).
     "apps.core.admin_site.SokoFreshAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -56,6 +56,9 @@ INSTALLED_APPS = [
     "auditlog",
     "allauth.headless",
     "django_tasks_db",
+    # Staff two-step sign-in for Django admin: emailed codes (D-031, D-081, ADR-0016).
+    "django_otp",
+    "django_otp.plugins.otp_email",
     # SokoFresh apps (ADR-0011 item 4: ten apps, one modular monolith)
     "apps.core",
     "apps.accounts",
@@ -78,6 +81,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Marks request.user as verified by a second step (staff admin sign-in, D-031).
+    "django_otp.middleware.OTPMiddleware",
     # Records which staff user made each audited change (admin pages only).
     "apps.core.middleware.AdminAuditActorMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -363,6 +368,52 @@ SECURE_CSP = {
 
 # Django admin lives at a non-default path (ADR-0008, proposal §7).
 ADMIN_URL = env("DJANGO_ADMIN_URL", default="admin/")
+# A staff admin sign-in lasts 12 hours (owner, Phase 6 WS-1); customers keep SESSION_COOKIE_AGE.
+STAFF_SESSION_SECONDS = 12 * 60 * 60
+
+# --- Email (staff sign-in codes; receipts later) ---------------------------------
+# Production needs a real SMTP server (Resend is the planned provider); prod.py
+# refuses to start without one, because staff cannot sign in to admin without
+# their emailed code. Development prints emails to the console; tests use
+# Django's in-memory outbox.
+_SMTP_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+_EMAIL_BACKEND = env(
+    "DJANGO_EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend"
+)
+# Django 6.1 mailers (the older EMAIL_HOST-style settings are deprecated).
+MAILERS = {
+    "default": {
+        "BACKEND": _EMAIL_BACKEND,
+        "OPTIONS": (
+            {
+                "host": env("DJANGO_EMAIL_HOST", default=""),
+                "port": env.int("DJANGO_EMAIL_PORT", default=587),
+                "username": env("DJANGO_EMAIL_HOST_USER", default=""),
+                "password": env("DJANGO_EMAIL_HOST_PASSWORD", default=""),
+                "use_tls": env.bool("DJANGO_EMAIL_USE_TLS", default=True),
+                "use_ssl": env.bool("DJANGO_EMAIL_USE_SSL", default=False),
+                "timeout": 10,
+            }
+            if _EMAIL_BACKEND == _SMTP_BACKEND
+            else {}
+        ),
+    }
+}
+DEFAULT_FROM_EMAIL = env("DJANGO_DEFAULT_FROM_EMAIL", default="SokoFresh <no-reply@localhost>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+
+# django-otp: emailed staff codes are 6 digits, valid 5 minutes, one use; a new
+# code at most once a minute; wrong codes slow down each further try.
+OTP_EMAIL_SENDER = DEFAULT_FROM_EMAIL
+OTP_EMAIL_SUBJECT = "Your SokoFresh staff sign-in code"
+OTP_EMAIL_BODY_TEMPLATE = (
+    "Your SokoFresh staff sign-in code is {{ token }}.\n\n"
+    "It works once, for 5 minutes. If you did not just try to sign in to the "
+    "SokoFresh staff pages, tell the owner straight away.\n"
+)
+OTP_EMAIL_TOKEN_VALIDITY = 5 * 60
+OTP_EMAIL_COOLDOWN_DURATION = 60
+OTP_EMAIL_THROTTLE_FACTOR = 1
 
 # Interactive API docs (Swagger UI) are served only where a settings file enables them.
 API_DOCS_ENABLED = False

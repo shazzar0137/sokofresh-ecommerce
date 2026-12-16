@@ -11,10 +11,11 @@ Roles are Django groups (see roles.py): Customer, Rider, Staff, Admin.
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import F, Q
 from django.db.models.functions import Lower, Trim
 from django.utils import timezone
+from django_otp.models import Device, ThrottlingMixin
 
 from apps.core.phone import InvalidPhoneNumber, mask_phone, normalize_kenyan_mobile
 
@@ -193,3 +194,42 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def get_short_name(self) -> str:
         return self.full_name.split(" ")[0] if self.full_name else ""
+
+
+# --- Staff two-step sign-in: recovery codes (D-031 / D-081, Phase 6 WS-1) --------
+# The everyday second step is a code sent by email (django-otp's EmailDevice).
+# Recovery codes let staff in when email is down. Only a SHA-256 digest of each
+# code is stored: the codes have 80 random bits, so the digest cannot be reversed
+# by guessing, and a database copy does not reveal usable codes. Each code works
+# once (the row is deleted inside the verifying transaction).
+
+
+class RecoveryCodeDevice(ThrottlingMixin, Device):
+    """One per staff user: the set of their unused recovery codes."""
+
+    def verify_token(self, token) -> bool:
+        from apps.accounts.mfa import recovery_code_digest
+
+        allowed, _ = self.verify_is_allowed()
+        if not allowed:
+            return False
+        digest = recovery_code_digest(str(token or ""))
+        with transaction.atomic():
+            used = self.codes.select_for_update().filter(digest=digest).first() if digest else None
+            if used is None:
+                self.throttle_increment(commit=True)
+                return False
+            used.delete()
+            self.throttle_reset(commit=True)
+        return True
+
+    def get_throttle_factor(self) -> int:
+        return 1
+
+
+class RecoveryCode(models.Model):
+    device = models.ForeignKey(RecoveryCodeDevice, on_delete=models.CASCADE, related_name="codes")
+    digest = models.CharField(max_length=64, unique=True)
+
+    def __str__(self) -> str:
+        return "Recovery code"  # never the digest

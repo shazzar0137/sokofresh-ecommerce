@@ -1,0 +1,61 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
+{% comment %}
+Staff sign-in: password, then the code we email (or a recovery code).
+Based on django-otp's admin login template; plain labels, no inline script or style (CSP).
+{% endcomment %}
+
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/login.css" %}">
+{{ form.media }}
+{% endblock %}
+
+{% block bodyclass %}{{ block.super }} login{% endblock %}
+{% block usertools %}{% endblock %}
+{% block nav-global %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+
+{% block content %}
+{% if form.errors and not form.non_field_errors %}
+<p class="errornote">{% if form.errors.items|length == 1 %}{% translate "Please correct the error below." %}{% else %}{% translate "Please correct the errors below." %}{% endif %}</p>
+{% endif %}
+{% for error in form.non_field_errors %}
+<p class="errornote">{{ error }}</p>
+{% endfor %}
+
+<div id="content-main">
+{% if user.is_authenticated %}
+<p class="errornote">{% blocktranslate trimmed %}You are signed in as {{ username }}, but this account cannot open the staff pages. Sign in with a different account?{% endblocktranslate %}</p>
+{% endif %}
+
+<form action="{{ app_path }}" method="post" id="login-form">{% csrf_token %}
+  <div class="form-row">
+    {{ form.username.errors }}
+    {{ form.username.label_tag }} {{ form.username }}
+  </div>
+  <div class="form-row">
+    {{ form.password.errors }}
+    {{ form.password.label_tag }} {{ form.password }}
+    <input type="hidden" name="next" value="{{ next }}">
+  </div>
+  {% if form.get_user %}
+  <div class="form-row">
+    {{ form.otp_device.errors }}
+    <label for="id_otp_device">{% translate "Confirm with:" %}</label> {{ form.otp_device }}
+  </div>
+  <div class="form-row">
+    {{ form.otp_token.errors }}
+    <label for="id_otp_token" class="required">{% translate "Code:" %}</label>
+    <input type="text" name="otp_token" id="id_otp_token" autocomplete="one-time-code" inputmode="text" maxlength="32">
+  </div>
+  {% endif %}
+  <div class="submit-row">
+    <input type="submit" value="{% if form.get_user %}{% translate 'Sign in' %}{% else %}{% translate 'Continue' %}{% endif %}">
+    {% if form.get_user %}
+    <input type="submit" name="otp_challenge" value="{% translate 'Send a new code' %}">
+    {% endif %}
+  </div>
+</form>
+</div>
+{% endblock %}
