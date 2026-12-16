@@ -1,6 +1,6 @@
 # Phase 6 Plan: Checkout and Orders
 
-_Written 2026-12-16 by the Project Architect from `docs/PHASE_6_ITINERARY_PROPOSAL.md` and the owner's consolidated feedback of the same day. **Status: for owner review.** No implementation starts until the owner approves this plan and the workstreams in §9. Session prompts: `docs/PHASE_6_SESSION_PROMPTS.md`. An independent design review (general-purpose agent, read-only, 2026-12-16) found 2 High, 5 Medium, 3 Low and Info items; all are worked into §5, §7 and §11 below (list in Appendix B)._
+_Written 2026-12-16 by the Project Architect (clarifications from the owner's optimized prompts applied the same day: §5.3, §7, §8, §9, Appendix A) from `docs/PHASE_6_ITINERARY_PROPOSAL.md` and the owner's consolidated feedback of the same day. **Status: for owner review.** No implementation starts until the owner approves this plan and the workstreams in §9. Session prompts: `docs/PHASE_6_SESSION_PROMPTS.md`. An independent design review (general-purpose agent, read-only, 2026-12-16) found 2 High, 5 Medium, 3 Low and Info items; all are worked into §5, §7 and §11 below (list in Appendix B)._
 
 ## 1. Goal and exit criterion
 
@@ -148,6 +148,7 @@ Live-SMS hardening is **not** part of G-1 (Q-2).
     4. only then recalculate and lock stock and slot.
   - The same key with the same request returns the original order with **200** (the first success is **201**). Defined in v0.4.0.
   - The same key with a different request returns 422 `idempotency_key_reused`.
+  - The same key is reused **only for an identical retry**. When the customer accepts changed totals (a new `expected_total_kes`) or changes anything else, that is a new request with a **new key**. Defined in v0.4.0.
   - The unique constraint `(customer, idempotency_key)` is a backstop: an `IntegrityError` becomes "return the existing order" or 422, never a 500.
   - Without step 2, a parallel duplicate would wait on stock and wrongly get 409 `out_of_stock` or 400 `basket_empty` (review finding).
 - Everything is recalculated: prices, quantities from the locked stock rows (with RB-1 fixed), fee and slot. The response is 409 `price_changed` (with fresh totals), `out_of_stock` (with lines), `slot_full` or `zone_unavailable`; 422 `address_outside_zone`; or 400 `basket_empty`.
@@ -159,8 +160,8 @@ Live-SMS hardening is **not** part of G-1 (Q-2).
 - PostgreSQL. A transactional test: `pytest.mark.django_db(transaction=True)`, not one wrapped transaction. Each thread calls `connections.close_all()` when it finishes. Test clients use `enforce_csrf_checks=True`.
 - A product with stock 1. At least 10 customers, each with a basket holding it.
 - One thread per customer, each with **its own database connection**, all released together by a barrier. Each calls the real place-order view through the full request stack.
-- **Proving the threads really meet at the lock:** a test-only delay hook just after the stock lock is taken (off outside tests), so the others are waiting while the winner holds it; the test also checks `pg_locks` once to confirm requests were waiting.
-- **Negative control:** with the stock lock patched out, the same test must fail in at least one of the 20 runs. A race test that cannot fail proves nothing.
+- **Proving the threads really meet at the lock:** a test-only hook (off outside tests, no effect on production behaviour) holds the lock holder on an event until the other requests are queued behind it, so the synchronisation is deterministic rather than a sleep.
+- **Negative control (deterministic):** with the stock lock removed and the test-only hook pausing every request just after it has read stock, all requests see stock 1, so the control observes more than one winner **on every run**. It proves the test catches an unsafe version; it never depends on timing luck. `pg_locks` is supporting evidence only, never a timing assertion.
 - **Asserts:**
   - exactly one 201 and the rest 409 `out_of_stock`;
   - stock is 0;
@@ -171,7 +172,7 @@ Live-SMS hardening is **not** part of G-1 (Q-2).
   - the last unit of a product shared by a kit and a loose item;
   - the last slot place;
   - the same customer double-submitting in parallel with one key.
-- Repeated 20 times in one CI run, so that timing luck cannot make it pass.
+- Repeated 20 times in one CI run; the actual run count is reported.
 - A second check goes through HTTP: Real-stack CI fires parallel orders at `next start` → Django (production settings) and verifies one winner.
 
 ### 5.4 Order status history (A-5)
@@ -242,11 +243,11 @@ Live-SMS hardening is **not** part of G-1 (Q-2).
 The current CI check reads 169.8 KB because it counts only the initial scripts (gzip). Measured the agreed way, the storefront is **2.7 KB over 170 KB** today.
 
 **Proposed final threshold (owner confirms):**
-- **170 KB, Brotli quality 11, all first-view scripts**, on `/`, `/shop`, `/meal-kits` and the new product page.
+- **170 KB, Brotli quality 11, all first-view scripts**, on `/`, `/shop`, `/meal-kits` and the new product page. This is the owner's **hard ceiling**: CI fails above it.
 - **Why quality 11:** Next.js scripts are unchanging files that can be compressed once at the highest level. Phase 8 must confirm that the host serves them that way. If the host compresses on the fly at a lower level, the real size is about 189 KB; this is recorded as a Phase 8 deployment check.
 - **Stage 0 task (G-2):**
   - change `check-production-build.mjs` to this measurement in CI;
-  - bring the storefront to **at most 165 KB**, leaving headroom for Phase 6 header and product-page work. Deferring to "idle" does not count as a saving (see the definition), so the work is either loading parts **only on interaction** (for example the drawer contents, account panel and message area, while the header count stays visible) or removing code. Large known parts: TanStack Query ≈ 7 KB and tailwind-merge ≈ 9 KB (KI-018).
+  - bring the storefront to **at most 165 KB**. This is a **working target**, not an owner limit; it leaves headroom for Phase 6 header and product-page work. Deferring to "idle" does not count as a saving (see the definition), so the work is either loading parts **only on interaction** (for example the drawer contents, account panel and message area, while the header count stays visible) or removing code. Large known parts: TanStack Query ≈ 7 KB and tailwind-merge ≈ 9 KB (KI-018).
 
   If 170 KB cannot be met without harming the experience, the frontend reports to the owner with numbers. **The limit is never raised silently.**
 - **`/basket`, `/sign-in` and the checkout routes:** their own budgets, set from measurements in Stage 3. The Google Maps script loads only on the address step and is excluded (it is cross-origin).
@@ -260,7 +261,7 @@ The current CI check reads 169.8 KB because it counts only the initial scripts (
    - **Payment timing.** Only the options admin allows; with pay-now, a clear "you have 30 minutes to pay once payment opens" message.
 
      Phase 6 has no payment screen. Pay-now orders show "Payment opens soon" and will expire. This is expected in development and documented.
-   - **Review step**, then **Place order** with an idempotency key kept per attempt. Retrying the same attempt reuses the key.
+   - **Review step**, then **Place order** with an idempotency key kept per attempt. Retrying the identical attempt reuses the key; accepting changed totals or changing the order starts a new attempt with a new key.
    - **Error handling:**
      - 409 `price_changed` shows the new totals and asks the customer to confirm;
      - `out_of_stock` names the lines;
@@ -283,6 +284,8 @@ The current CI check reads 169.8 KB because it counts only the initial scripts (
 | **WS-3** | Backend, `feature/phase-6-backend` | Stage 1–2: RB-1/RB-2 **first**, contract v0.4.0, models, `GeoService`, addresses, quote, slots, reservation and release, place-order, race tests, status history, order reads, admin | On approval (independent of WS-1) | PR to `main` after its quality gate |
 | **WS-4** | Frontend, `feature/phase-6-frontend` | Stage 3: product page first; checkout **after v0.4.0 is agreed**; confirmation and tracking | After WS-2 merges (budget measurement in place) | Merges `main` after WS-3 lands, reruns real-backend tests, then PR to `main` |
 | **WS-5** | Architect | Contract v0.4.0 review; Stage 4 integration review `docs/reviews/PHASE_6_INTEGRATION_REVIEW.md` | Contract review when drafted; Stage 4 after WS-3 and WS-4 | — |
+
+**Implementation sessions run one at a time** in the owner's shared working copy (suggested order WS-1 → WS-2 → WS-3 → WS-4). Read-only reviewers may run in parallel. Separate clones or worktrees would allow parallel sessions, but only if the owner agrees.
 
 **Every PR's base is `main`** (lesson from PR #9). Merges are by the owner only, with a merge commit. No rebase or force-push.
 
@@ -325,7 +328,7 @@ Google's screens change from time to time. If a name differs slightly, look for 
 2. **Billing.**
    1. Open **Menu (☰) → Billing → Link a billing account**.
    2. Create one if asked (card details are entered by you on Google's page).
-   3. Then **Budgets & alerts → Create budget**: amount US$10 per month, email alerts at 50%, 90% and 100%.
+   3. Then **Budgets & alerts → Create budget**: amount US$10 per month, email alerts at 50%, 90% and 100%. This budget **only sends alerts; it does not stop spending**. The daily quotas in step 6 limit exposure, but you still need to watch the alert emails.
 3. **Enable the APIs.** In **Menu → APIs & Services → Library**, search for each of these and click **Enable**:
    - **Maps JavaScript API**
    - **Places API (New)**
