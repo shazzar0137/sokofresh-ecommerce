@@ -11,16 +11,32 @@
 //     testimonial is development-only and must be deleted before launch, D-6),
 //   - MSW code is present in .next/static,
 //   - the storefront server key (or its header name) is in .next/static (D-061),
-//   - the initial JavaScript of / or /shop exceeds the budget (gzip bytes,
-//     excluding the legacy `nomodule` polyfill), see frontend analysis FE-62.
+//   - the first-view JavaScript of /, /shop or /meal-kits is over the budget:
+//     170 kB Brotli-11, all same-origin scripts loaded without interaction until
+//     the network is idle for 3 s at 360 px (Phase 6 plan §7, O-13 Option B,
+//     D-091; measured by scripts/measure-first-view.mjs; 1 kB = 1000 bytes).
+//     /basket and /sign-in are measured and reported (their budgets are set in
+//     Phase 6 Stage 3). The old initial-HTML gzip figure is printed as "legacy"
+//     for comparison only; it is not the budget.
+//
+// Data: if nothing answers at BACKEND_ORIGIN, the test stub backend
+// (tests/e2e/support/stub-backend.mjs) is started there, so the pages render
+// their real product lists instead of error states (scripts differ otherwise).
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
+import { formatRow, kb, measureFirstView } from "./measure-first-view.mjs";
+
 const PORT = Number(process.env.CHECK_PORT ?? 3999);
 const BASE = `http://localhost:${PORT}`;
-const JS_BUDGET_GZIP_BYTES = Number(process.env.JS_BUDGET_GZIP_BYTES ?? 170 * 1024);
+/** The owner's hard ceiling (D-091 Q-1, plan §7). Not to be raised without the owner. */
+const FIRST_VIEW_BUDGET_BYTES = 170_000;
+/** Working target with headroom for Phase 6 work (plan §7); reported, not enforced. */
+const FIRST_VIEW_TARGET_BYTES = 165_000;
+const BUDGET_ROUTES = ["/", "/shop", "/meal-kits"];
+const REPORTED_ROUTES = ["/basket", "/sign-in"];
 
 const failures = [];
 const fail = (msg) => failures.push(msg);
@@ -64,6 +80,27 @@ if (alreadyUp) {
   process.exit(2);
 }
 
+// Realistic data for the pages: start the stub backend if nothing answers at BACKEND_ORIGIN.
+let stub = null;
+const backend = process.env.BACKEND_ORIGIN ? new URL(process.env.BACKEND_ORIGIN) : null;
+if (backend && !(await fetch(backend.origin).then(() => true, () => false))) {
+  stub = spawn("node", ["tests/e2e/support/stub-backend.mjs"], {
+    stdio: "ignore",
+    env: { ...process.env, STUB_BACKEND_PORT: backend.port || "80" },
+    detached: true,
+  });
+  for (let i = 0; i < 40 && !(await fetch(backend.origin).then(() => true, () => false)); i++) {
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+const stopStub = () => {
+  try {
+    if (stub) process.kill(-stub.pid, "SIGTERM");
+  } catch {
+    // already stopped
+  }
+};
+
 // Own process group, so the whole tree (npx → next → next-server) is stopped afterwards.
 const server = spawn("npx", ["next", "start", "-p", String(PORT)], {
   stdio: "ignore",
@@ -99,28 +136,42 @@ try {
     if ((await status(path)) !== 404) fail(`${path} must return 404 in production builds`);
   }
 
-  for (const path of ["/", "/shop", "/meal-kits"]) {
+  for (const path of BUDGET_ROUTES) {
     const html = await (await fetch(BASE + path)).text();
     // Stable markers, independent of the wording (review NEW-2).
     if (/data-mock-banner/.test(html)) fail(`mock-data banner shown on ${path}`);
     if (/data-placeholder-testimonial/.test(html)) fail(`placeholder testimonial shown on ${path} (development only, D-6)`);
 
-    // Initial scripts referenced by the page, excluding nomodule polyfills.
+    // Legacy figure (Phase 4–5): initial scripts in the HTML, gzip-9. Comparison only.
     const scripts = [...html.matchAll(/<script\b[^>]*>/g)]
       .map(([tag]) => tag)
       .filter((tag) => !/\bnomodule\b/i.test(tag))
       .map((tag) => tag.match(/\bsrc="([^"]+\.js)"/)?.[1])
       .filter(Boolean);
-    let total = 0;
+    let legacy = 0;
     for (const src of new Set(scripts)) {
       const body = Buffer.from(await (await fetch(new URL(src, BASE))).arrayBuffer());
-      total += gzipSync(body, { level: 9 }).length;
+      legacy += gzipSync(body, { level: 9 }).length;
     }
-    console.log(`${path}: ${scripts.length} initial scripts, ${(total / 1024).toFixed(1)} KB gzip (budget ${(JS_BUDGET_GZIP_BYTES / 1024).toFixed(0)} KB)`);
-    if (total > JS_BUDGET_GZIP_BYTES) fail(`${path} initial JS ${(total / 1024).toFixed(1)} KB gzip exceeds the budget`);
+    console.log(`${path}: legacy (initial HTML scripts, gzip-9; not the budget): ${scripts.length} files, ${kb(legacy)} kB`);
+  }
+
+  // The budget: first-view scripts, Brotli-11 (plan §7).
+  console.log(`First-view JavaScript (Brotli-11, 360 px, until 3 s network idle; 1 kB = 1000 bytes):`);
+  for (const r of await measureFirstView(BASE, [...BUDGET_ROUTES, ...REPORTED_ROUTES])) {
+    const budgeted = BUDGET_ROUTES.includes(r.path);
+    const note = budgeted
+      ? ` [budget ${kb(FIRST_VIEW_BUDGET_BYTES)} kB, target ${kb(FIRST_VIEW_TARGET_BYTES)} kB${r.brotli11 > FIRST_VIEW_TARGET_BYTES ? ": ABOVE TARGET" : ""}]`
+      : " [reported; budget set in Stage 3]";
+    console.log(`  ${formatRow(r)}${note}`);
+    if (r.files === 0) fail(`${r.path}: no first-view scripts measured (did the page load?)`);
+    if (budgeted && r.brotli11 > FIRST_VIEW_BUDGET_BYTES) {
+      fail(`${r.path} first-view JavaScript ${kb(r.brotli11)} kB Brotli-11 is over the ${kb(FIRST_VIEW_BUDGET_BYTES)} kB budget`);
+    }
   }
 } finally {
   stopServer();
+  stopStub();
 }
 
 if (failures.length) {

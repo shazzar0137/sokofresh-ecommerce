@@ -1,7 +1,9 @@
 "use client";
 
-import { lazy, Suspense, useSyncExternalStore } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { lazy, Suspense } from "react";
 
+import { BASKET_QUERY_KEY, findLine, type Basket } from "@/features/cart/basket-query";
 import { PlainAddButton, type AddButtonProps } from "@/features/cart/plain-add-button";
 
 // If the chunk cannot load (patchy data, or a new deploy while the tab was open),
@@ -11,7 +13,6 @@ const BasketControl = lazy(() => {
   void import("@/features/cart/basket-api").catch(() => undefined);
   return import("@/features/cart/basket-control").catch(() => ({ default: PlainAddButton }));
 });
-const noSubscription = () => () => {};
 
 /**
  * The "Add" / "Add whole kit" control, connected to the server basket (F-3).
@@ -26,15 +27,22 @@ const noSubscription = () => () => {};
  * - Once the item is in the basket the button becomes a − n + stepper, and
  *   keyboard focus moves to its "+" (and back to Add after removing).
  *
- * JS budget (KI-018, D-072): the page's first JavaScript holds only the plain
- * button, which already works; the basket reader and stepper load straight
- * after the page. The server and hydration render the plain button, so it
- * responds as soon as the page is interactive instead of waiting for the
- * later chunk (reviews PERF-2, ARC-6).
+ * JS budget (Phase 6 §7, O-13 Option B): the plain button already adds, so the
+ * stepper code (basket-control.tsx) loads only when this item is in the basket
+ * the header has read, or once it has been added, never just because the page
+ * opened. A visitor with an empty basket downloads it only by adding something.
+ * The server and hydration render the plain button (reviews PERF-2, ARC-6).
  */
 export function AddToBasketButton(props: AddButtonProps) {
-  const enhanced = useSyncExternalStore(noSubscription, () => true, () => false);
-  if (!enhanced) return <PlainAddButton {...props} />;
+  const kind = props.kind === "meal-kit" ? "meal_kit" : "product";
+  // Watches the basket the header reads (and each change writes) without
+  // fetching it; watching also keeps a just-written basket in the cache.
+  const { data: inBasket = false } = useQuery({
+    queryKey: BASKET_QUERY_KEY,
+    enabled: false,
+    select: (basket: Basket) => findLine(basket, kind, props.slug) !== undefined,
+  });
+  if (!inBasket) return <PlainAddButton {...props} />;
   return (
     <Suspense fallback={<PlainAddButton {...props} />}>
       <BasketControl {...props} />
