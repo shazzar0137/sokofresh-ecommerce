@@ -41,7 +41,7 @@ Each test added for a review finding was checked to fail with its fix removed (r
 | CR-2 | Low | A failed email left a one-minute pause and an unsent code | Cleared on failure; test |
 | SEC-002 | Medium | `new-codes` kept the recovery device, so a session signed in with a leaked code survived | New device each time; test |
 | SEC-003 | Medium | django-otp's EmailDevice admin let a superuser session redirect someone's codes outside the logged command | Unregistered; test |
-| SEC-004 | Low | Wrong codes can make the wait grow very long (lock-out by someone with the password) | Recovery-code wait capped at about 8.5 minutes; email-code wait left uncapped on purpose (a cap would raise a password holder's guess rate); recorded as KI-037(b) with the remedy in the staff guide |
+| SEC-004 | Low | Wrong codes can make the wait grow very long (lock-out by someone with the password) | Recovery-code wait capped at about 8.5 minutes; email-code wait left uncapped on purpose (the 5-per-15-minutes login limit is the binding control; a cap would only raise a password holder's guess rate); recorded as KI-037(b) with the remedy in the staff guide |
 | SEC-005 | Low | The 12-hour limit was renewed whenever the session was saved | Fixed time from sign-in, checked in `has_permission`; tests |
 | SEC-006 | Low | Production sender check only rejected "localhost" | Sender domain must match the site's hosts; tests |
 

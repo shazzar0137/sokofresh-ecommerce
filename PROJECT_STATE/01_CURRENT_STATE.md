@@ -1,6 +1,6 @@
 # 01 Current State
 
-_Branch `feature/phase-6-staff-mfa` (WS-1, not merged, 2026-12-16): staff admin two-step sign-in with emailed codes built and tested (994 backend tests passed); see 00_HANDOVER. Main unchanged below._
+_Branch `feature/phase-6-staff-mfa` (WS-1, not merged, 2026-12-16): staff admin two-step sign-in with emailed codes built and tested (999 backend tests passed); see 00_HANDOVER. Main unchanged below._
 
 _Last verified: 2026-12-16 (`origin/main` = `5487b34`: Phase 5 merged by the owner on 2026-12-14 via PR #8, #11, #10; Phase 5 closed 2026-12-16. Report: `docs/PHASE_5_COMPLETION_REPORT.md`)_
 
