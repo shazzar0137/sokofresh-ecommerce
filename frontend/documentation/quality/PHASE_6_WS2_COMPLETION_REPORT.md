@@ -34,6 +34,7 @@ Traced on the real stack with per-request cookie logs and CDP initiator stacks.
 | Over-budget path | a copy with a 150 kB limit fails with "over the 150 kB budget" |
 | Playwright, stub backend | 191 passed, 35 skipped, **2 failed**: `visual … shop at 360/768px`, local-only baselines from 2026-12-05 that predate `a5cb72f` (2026-12-12, on `main`, shop count note); not caused by this branch; CI skips them (KI-016). Recorded in KI-037 |
 | Real-backend spec, production-settings Django, local | full spec **5 consecutive runs: 10/10 each** (final code); FE-1 alone 15/15 with the fix; the old code failed on run 3 (lost notice) |
+| GitHub CI on `f746472` | Frontend CI green (budget measured in CI: 164.4 kB, identical to local); **Real-stack CI 5 runs in a row, real-backend 10 passed each**, no skipped or flaky; Backend CI and Secret scan green |
 
 **New regression tests:**
 - **KI-036, 4 tests in `sign-in.test.tsx`:**
@@ -59,7 +60,14 @@ All four reviewers were read-only and each had its own question.
 | KI-036 test reviewer (`general-purpose`) | Cookie is **deleted**, not replaced (wording); another tab's in-flight read not covered; hold lapse; tests verified to fail on old code | Wording corrected; hold fixed; other-tab residual in KI-037 |
 | Accessibility (`general-purpose`, WCAG brief; the `design:accessibility-review` skill is not an agent) | HIGH: focus lost if the stepper code took over 3 s; MEDIUM: a working "Add" shown in the gap; message and focus order | Fixed (same element kept, busy, focus intent renewed at the swap); order residual in KI-037 |
 
-Not available as agents in this session: Claude Security (scan needs its Workflow tool) and Graphify for this repository; mapping was done with the build output and source search instead.
+Not used: the Claude Security scan and Graphify (their availability was not checked in this session). Mapping was done with the build output, source search, and CDP initiator stacks on the real stack.
+
+**Security review (author, manual).**
+- No new endpoints, packages, settings or secrets.
+- The sign-in hold still stores only an expiry time and a random tab id in localStorage, nothing about the customer.
+- The KI-036 fix removes a way for a guest request to sign a customer out (session integrity). No basket write path changed.
+- CSP, rate limits and production settings are untouched.
+- The measurement script and its stub backend run only in CI and locally, never in the app.
 
 ## 5. Branch, commits, PR
 
@@ -69,7 +77,7 @@ Not available as agents in this session: Claude Security (scan needs its Workflo
   - `166742d` (KI-036);
   - the review-fix and docs commits after them.
 
-PR to `main` (see the PR).
+**PR #16** to `main`: https://github.com/shazzar0137/sokofresh-ecommerce/pull/16
 
 ## 6. Outstanding, and decisions for the owner
 
