@@ -46,6 +46,7 @@ Paths are relative to the project root. Update this index whenever a document is
 | `backend/documentation/security/SECURITY.md` | Backend security controls with their tests, and known gaps |
 | `docs/PHASE_5_PLAN.md` | Phase 5 (Accounts & basket) brief: goal, exit criteria, settled decisions, backend and frontend itineraries, coordination rules, tests, risks, Architect end check |
 | `docs/PHASE_5_COMPLETION_REPORT.md` | Phase 5 closure (Architect, 2026-12-16): merge record, delivered scope, quality-gate evidence, scope moved by the owner, carry-forward register with timings, lessons |
+| `frontend/documentation/quality/PHASE_6_WS2_COMPLETION_REPORT.md` | Phase 6 WS-2 (frontend Stage 0): JS budget metric and reduction, KI-036 cause and fix, tests, reviews, owner items |
 | `docs/PHASE_6_ITINERARY_PROPOSAL.md` | Phase 6 (Checkout & orders) itinerary: Stage 0 (open Phase 5 items Phase 6 depends on), work in dependency order, what is excluded, owner questions Q-1…Q-6 |
 | `docs/reviews/PHASE_5_STAGE_A_COORDINATION.md` | Phase 5 Stage A (historical): audit, owner decision register (O-1…O-12), remediation register |
 | `docs/reviews/PHASE_5_INTEGRATION_REVIEW.md` | Phase 5 Stage B release gate (historical): §1–14 round 1, §15 round 2, §16–18 later findings and final heads, §19 merge record |

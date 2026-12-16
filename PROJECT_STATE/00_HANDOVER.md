@@ -1,6 +1,8 @@
 # 00 Handover
 
-_Last updated: 2026-12-16 (Phase 5 closed; Phase 6 started; `main` = `5487b34`; Phase 6 itinerary waiting for the owner's answers Q-1…Q-6)_
+_Last updated: 2026-12-16 (WS-2 frontend Stage 0 on `feature/phase-6-frontend-stage-0`, PR to `main` not merged; Phase 6 plan in PR #13)_
+
+> **2026-12-16, Phase 6 WS-2 frontend Stage 0 (branch `feature/phase-6-frontend-stage-0`, PR to `main`):** G-2: CI measures first-view JS as plan §7 defines it (Brotli-11, 3 s idle, 360 px; the plan used 1 kB = 1000 bytes; baseline reproduced exactly); stepper loads only when needed; storefront 172.7 → **164.4 kB**. G-3: KI-036 cause found (a basket read during the code confirmation deleted the new signed-in cookie or took the merge result); reads now wait for the sign-in hold; real-backend spec 5×10 passed locally. Four independent reviews, findings fixed or in KI-037. Report: `frontend/documentation/quality/PHASE_6_WS2_COMPLETION_REPORT.md`. **Next:** owner confirms report §6 items and merges; then WS-1/WS-3 as planned.
 
 > **2026-12-16, Phase 5 closed (owner).** Merged by the owner on 2026-12-14: PR #8 backend (`0136a3a`), PR #11 frontend (`1eda75e`; PR #9 had landed in the backend branch), PR #10 reviews (`5487b34`). Report: `docs/PHASE_5_COMPLETION_REPORT.md` (carry-forward register §7). Final results: pytest 944, Vitest 801, Playwright 184 / 44 skipped, real-backend 10, budget 169.8 / 170 KB. Real-stack CI on `1eda75e` failed once on a flaky sign-in test (KI-036), green on `5487b34`. **Phase 6 started (owner, 2026-12-16).** Open Phase 5 items Phase 6 depends on are Phase 6 Stage 0 work: staff MFA (D-081), O-13, KI-036; RB-1/RB-2 is the first backend task. **Next:** owner answers Q-1…Q-6 in `docs/PHASE_6_ITINERARY_PROPOSAL.md`; then the Phase 6 plan and session prompts. **Not deployable; no live SMS** (report §7). Claude writes only to feature branches; `main` is read-only for Claude (owner, 2026-12-14).
 
