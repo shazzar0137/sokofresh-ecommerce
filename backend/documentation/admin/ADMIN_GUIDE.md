@@ -4,7 +4,42 @@ _For the owner and staff. No programming needed. Created 2026-11-30._
 
 Django admin is the staff tool (ADR-0008). In development it is at
 http://127.0.0.1:8000/admin/; on a server it is at the secret path set by
-`DJANGO_ADMIN_URL`. Sign in with your phone number and password.
+`DJANGO_ADMIN_URL`. Sign in in two steps: your phone number and password,
+then the 6-digit code from your authenticator app (see "Two-step sign-in" below).
+
+## Two-step sign-in (since Phase 6)
+
+Every staff member needs an **authenticator app** on their phone, such as
+Google Authenticator, Microsoft Authenticator or Authy (free).
+
+**Signing in:**
+1. Open the admin page. Type your phone number and password, then click **Log in**.
+2. Open the authenticator app and find **SokoFresh**.
+3. Type the 6-digit code it shows into **Code**, then click **Verify**.
+
+The code changes every 30 seconds. If it is refused, wait for the next one. After
+too many wrong tries you must wait 15 minutes. You stay signed in for 8 hours.
+
+**Setting up a new staff member** (the owner does this, with the person next to you):
+1. Make sure the person has a staff account with a password.
+2. On the server, in a terminal, run:
+   `uv run python manage.py enrol_staff_mfa 07XXXXXXXX` (their phone number).
+3. The person opens the authenticator app, taps **+** or **Add account**, chooses
+   **Scan a QR code** and scans the square shown in the terminal.
+4. They read out the 6-digit code; type it when asked.
+5. The terminal shows **10 recovery codes once**. Write them down or print them,
+   and give them to the person to keep somewhere safe (not on the same phone).
+
+**Lost phone:**
+- Sign in with one of the **recovery codes** instead of the 6-digit code. Each
+  recovery code works once.
+- Then the owner runs the set-up again with `--reset`:
+  `uv run python manage.py enrol_staff_mfa 07XXXXXXXX --reset`. This removes the
+  old phone, signs the person out everywhere and gives new recovery codes.
+
+The terminal must be a real interactive one: the command refuses to run where its
+output could be saved in logs. Nobody can add or view authenticators in the admin
+pages; only this command can.
 
 ## Who can do what
 

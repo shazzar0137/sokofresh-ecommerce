@@ -2,6 +2,16 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-1, staff MFA] - 2026-12-16 (branch `feature/phase-6-staff-mfa`)
+
+### Added
+- Staff two-step sign-in on the Django admin (D-031, D-081, ADR-0015): password, then a 6-digit authenticator code or a one-time recovery code. Admin sessions last 8 hours.
+- `manage.py enrol_staff_mfa <phone> [--reset]`: the only way to set up or reset an authenticator (QR code in the terminal; 10 recovery codes shown once and stored as hashes).
+- Dependencies: django-otp 1.8.1, segno 1.6.6 (approved by the owner).
+
+### Removed
+- `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA` and its production start-up gate (KI-007).
+
 ## [Phase 5 frontend, integration review §18] - 2026-12-12 (PR #9, not merged)
 
 ### Fixed

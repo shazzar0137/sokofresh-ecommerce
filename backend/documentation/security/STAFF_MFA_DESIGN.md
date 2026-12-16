@@ -1,8 +1,8 @@
-# Staff MFA (Phase 6 WS-1, D-081 / KI-007): Milestone 1 design note
+# Staff MFA (Phase 6 WS-1, D-081 / KI-007): design note
 
-_2026-12-16. Status: **awaiting owner approval of the package.** Nothing is installed or built yet._
+_2026-12-16. Status: **built** on `feature/phase-6-staff-mfa` (owner approved django-otp 1.8.1 and segno, D-094; ADR-0015). The "current state" section below describes the code before this change._
 
-## Current state (verified in code)
+## State before this change (verified in code)
 - **One entrance only:** Django admin login on `SokoFreshAdminSite` (`apps/core/admin_site.py`):
   - password attempts are limited per account and per IP;
   - `has_permission` also needs a session flag that is set only by a login on the admin page.
@@ -61,6 +61,31 @@ No bypass found in the current code. Design changes it required, all included ab
 | L-1 | Low | Secrets printed to logs on hosted one-off jobs | Interactive terminal only |
 | L-2 | Low | Removing the gate | Replace it with a test |
 
-## Owner decision needed
-- Approve **django-otp 1.8.1** (version range `>=1.8.1,<2`).
-- Optionally approve **segno** for a scannable QR code in the terminal. Without it, staff type a 32-character key into their authenticator app by hand.
+## Owner decision
+Approved 2026-12-16 (D-094): django-otp `>=1.8.1,<2` and segno `>=1.6.6,<2`.
+
+## Implementation review (2026-12-16, read-only, two reviewers)
+
+**Security reviewer (code-modernization security-auditor).** No High issues and no way around the second step. Its run of the staff_mfa tests: 30 passed.
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | Medium | The 8-hour expiry moved forward with each save (idle timeout only) | Sign-in time stored at the code step; `has_permission` ends access 8 h later and clears the session |
+| 2 | Low | A failed password was checked twice; Django's own view could have logged someone in | The login page is rendered from the already-checked form |
+| 3 | Low | The "not set up" message revealed a correct password | Same error as a wrong password; reason logged on the server |
+| 4 | Low | `--reset` missed sessions waiting at the code step | Those are cleared too |
+| 5 | Low | TOTP keys are stored in plain text by django-otp | Accepted and documented: database dumps and backups are secrets; field encryption is a later option |
+| 6 | Low | This note was out of date | Updated |
+
+**Django reviewer (feature-dev code-reviewer, reading only).**
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | Medium | The QR code was printed with a blank line between rows (unscannable) | Rendered into a buffer, then written once; a test checks there are no blank lines (old method: 19 blank lines, new: 0) |
+| 2 | Medium | `--reset` removed the old setup before the new one was confirmed, so an aborted run locked the person out | Old devices, codes and sessions are removed only after confirmation, in one transaction; a test covers an aborted reset |
+| 3–5 | Low | Double password check, login-page context, the rate-limit-order test watched the wrong function | Fixed with security finding 2; the test now watches the password check itself |
+| 6 | Low | Timing-sensitive tests (device pause, shared IP, barrier without timeout, global clock patch) | Device pause checked on the device; separate addresses; `Barrier(timeout=10)`; only the admin clock is moved |
+| 7 | Low | Borrowed setting name | Renamed `STAFF_MFA_RECOVERY_THROTTLE_FACTOR` |
+| 8–9 | Low | Session scan cost; tidiness | Noted in the command; tidied |
+
+**Known limit of the race tests:** they run two requests at once and check that one wins. They cannot force the two to overlap, so they show correct behaviour but do not by themselves prove the lock is needed. The row lock and the conditional update are the guarantee.

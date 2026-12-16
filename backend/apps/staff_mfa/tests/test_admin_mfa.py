@@ -38,7 +38,7 @@ def no_device_pause(settings):
     """django-otp also pauses a device for 1, 2, 4 … seconds after each wrong
     code. Tests of our own counters switch that pause off."""
     settings.OTP_TOTP_THROTTLE_FACTOR = 0
-    settings.OTP_STATIC_THROTTLE_FACTOR = 0
+    settings.STAFF_MFA_RECOVERY_THROTTLE_FACTOR = 0
 
 
 @pytest.fixture
@@ -48,6 +48,16 @@ def staff():
 
 def _password(client, user, **extra):
     return client.post(LOGIN, {"username": user.phone, "password": STAFF_TEST_PASSWORD}, **extra)
+
+
+def _shift_admin_clock(monkeypatch, seconds: int) -> None:
+    """Move only the admin sign-in clock forward (not allauth's rate limits)."""
+    from types import SimpleNamespace
+
+    from apps.core import admin_site
+
+    real = time.time
+    monkeypatch.setattr(admin_site, "time", SimpleNamespace(time=lambda: real() + seconds))
 
 
 def _code_at(device, steps_from_now: int) -> str:
@@ -112,16 +122,21 @@ def test_an_old_code_is_refused(client, staff):
 def test_unconfirmed_authenticators_are_ignored(client, staff):
     device = TOTPDevice.objects.create(user=staff, name="half set up", confirmed=False)
     response = _password(client, staff)
-    assert response.status_code == 200  # "not set up yet", no code step
-    assert b"Two-step sign-in is not set up" in response.content
+    assert response.status_code == 200  # refused like a wrong password, no code step
+    assert b"Please enter the correct" in response.content
     assert ADMIN_PENDING_SESSION_KEY not in client.session
     assert verify_code(staff, current_code(device)) is None
 
 
-def test_staff_without_an_authenticator_cannot_get_in(client, staff):
+def test_staff_without_an_authenticator_cannot_get_in(client, staff, caplog):
+    """The answer is the same as for a wrong password, so a guesser cannot tell
+    that the password was right (implementation review finding 3); the real
+    reason goes to the server log."""
     response = _password(client, staff)
     assert response.status_code == 200
-    assert b"Two-step sign-in is not set up" in response.content
+    assert b"Please enter the correct" in response.content
+    assert b"not set up" not in response.content
+    assert "two-step sign-in not set up" in caplog.text
     assert client.post(VERIFY, {"code": "123456"}).status_code == 302  # back to login
     assert "_auth_user_id" not in client.session
 
@@ -137,10 +152,40 @@ def test_the_code_page_needs_a_correct_password_first(client, staff):
 def test_a_waiting_password_expires_after_five_minutes(client, staff, monkeypatch):
     device = enrol(staff)
     _password(client, staff)
-    real = time.time
-    monkeypatch.setattr(time, "time", lambda: real() + PENDING_MAX_AGE_SECONDS + 1)
+    _shift_admin_clock(monkeypatch, PENDING_MAX_AGE_SECONDS + 1)
     response = client.post(VERIFY, {"code": current_code(device)})
     assert response.status_code == 302 and response["Location"] == LOGIN
+    assert "_auth_user_id" not in client.session
+
+
+def test_admin_access_ends_eight_hours_after_the_code_however_active(client, staff, monkeypatch):
+    """Implementation review M-3: the session's own expiry moves forward on each
+    save, so a hard limit is checked from the time of the code step."""
+    sign_in(client, staff)
+    assert client.get(USERS).status_code == 200
+    _shift_admin_clock(monkeypatch, ADMIN_SESSION_SECONDS + 1)
+    assert client.get(USERS).status_code == 302
+    assert "_auth_user_id" not in client.session  # session cleared
+
+
+def test_a_wrong_password_is_checked_once(client, staff):
+    """Implementation review finding 2: Django's own login view is not run on a
+    failed attempt, so the password is hashed once and nobody is signed in."""
+    from django.contrib.auth.signals import user_login_failed
+
+    calls = []
+
+    def count(**kwargs):
+        calls.append(1)
+
+    user_login_failed.connect(count)
+    try:
+        response = client.post(LOGIN, {"username": staff.phone, "password": "wrong-password-000"})
+    finally:
+        user_login_failed.disconnect(count)
+    assert response.status_code == 200
+    assert b"Please enter the correct" in response.content
+    assert len(calls) == 1
     assert "_auth_user_id" not in client.session
 
 
@@ -252,13 +297,16 @@ def test_a_successful_code_clears_the_account_counter(client, staff, no_device_p
 
 
 def test_a_device_pauses_after_a_wrong_code(client, staff):
-    """django-otp's own throttle (kept on in production): right after a wrong
-    code, even the right code is refused for a moment."""
+    """django-otp's own throttle (kept on in production): after a wrong code the
+    authenticator refuses further codes for a growing pause. Checked on the
+    device, not by timing requests, so a slow test run cannot make it flaky."""
     device = enrol(staff)
     _password(client, staff)
     client.post(VERIFY, {"code": "000000"})
-    assert client.post(VERIFY, {"code": current_code(device)}).status_code == 200
-    assert "_auth_user_id" not in client.session
+    device.refresh_from_db()
+    assert device.throttling_failure_count == 1
+    allowed, _ = device.verify_is_allowed()
+    assert allowed is False
 
 
 # --- admin pages (review H-1) -------------------------------------------------------
@@ -283,7 +331,7 @@ def test_customer_cannot_use_the_admin_steps(client):
 
 
 def _race(fn, n=2):
-    barrier = threading.Barrier(n)
+    barrier = threading.Barrier(n, timeout=10)
     results = []
 
     def run():

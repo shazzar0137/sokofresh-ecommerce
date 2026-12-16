@@ -15,6 +15,7 @@ sign-in, re-review RSEC-1: an SMS-code session never opens the admin) and a
 verified second step.
 """
 
+import logging
 import time
 
 from allauth.core import ratelimit
@@ -32,9 +33,14 @@ from django.views.decorators.csrf import csrf_protect
 
 from apps.core.phone import InvalidPhoneNumber, normalize_kenyan_mobile
 
+logger = logging.getLogger(__name__)
+
 ADMIN_LOGIN_SESSION_KEY = "sokofresh_admin_password_login"
 # Set after a correct password; holds the user id and the time, until the code.
 ADMIN_PENDING_SESSION_KEY = "sokofresh_admin_pending_mfa"
+# When the code step succeeded; admin access ends 8 hours later however
+# active the session is (WS-1 implementation review, M-3 hard limit).
+ADMIN_SIGNED_IN_AT_SESSION_KEY = "sokofresh_admin_signed_in_at"
 PENDING_MAX_AGE_SECONDS = 5 * 60
 ADMIN_SESSION_SECONDS = 8 * 60 * 60  # review M-3 (customer sessions keep 14 days)
 
@@ -49,7 +55,7 @@ ADMIN_MFA_IP_ACTION = "admin_mfa_ip"
 _MODEL_BACKEND = "django.contrib.auth.backends.ModelBackend"
 
 
-def method_decorator_never_cache_csrf(view):
+def sign_in_step(view):
     """No caching and CSRF protection for the two sign-in steps."""
     from django.utils.decorators import method_decorator
 
@@ -62,11 +68,19 @@ class SokoFreshAdminSite(admin.AdminSite):
 
     def has_permission(self, request: HttpRequest) -> bool:
         user = request.user
-        return (
+        allowed = (
             super().has_permission(request)
             and bool(request.session.get(ADMIN_LOGIN_SESSION_KEY))
             and bool(getattr(user, "is_verified", lambda: False)())
         )
+        if not allowed:
+            return False
+        signed_in_at = request.session.get(ADMIN_SIGNED_IN_AT_SESSION_KEY)
+        if not isinstance(signed_in_at, int) or time.time() - signed_in_at > ADMIN_SESSION_SECONDS:
+            # Hard limit: the session's own expiry moves forward on every save.
+            request.session.flush()
+            return False
+        return True
 
     def get_urls(self):
         # The code page is not wrapped in admin_view: the person is not signed
@@ -76,7 +90,7 @@ class SokoFreshAdminSite(admin.AdminSite):
             *super().get_urls(),
         ]
 
-    @method_decorator_never_cache_csrf
+    @sign_in_step
     def login(self, request: HttpRequest, extra_context=None) -> HttpResponse:
         """Step 1: password. Refused with 429 after too many attempts.
 
@@ -102,27 +116,31 @@ class SokoFreshAdminSite(admin.AdminSite):
 
         form = AdminAuthenticationForm(request, data=request.POST)
         if not form.is_valid():
-            # Django's own page shows the same "please enter a correct …" errors.
-            return super().login(request, extra_context)
-        ratelimit.clear(request, **account)
+            # The form already holds Django's "please enter a correct …" error.
+            # Rendered here, not by super().login(), so the password is checked
+            # only once and Django's view can never sign anyone in.
+            return self._login_page(request, form, extra_context)
         user = form.get_user()
         from apps.staff_mfa.services import has_confirmed_device
 
         if not has_confirmed_device(user):
+            # Same answer as a wrong password, so a guesser cannot learn that a
+            # password is right for an account not yet set up (review finding 3).
+            logger.warning(
+                "Admin sign-in refused: two-step sign-in not set up for user id %s", user.pk
+            )
+            from django.core.exceptions import ValidationError
+
             form.add_error(
                 None,
-                "Two-step sign-in is not set up for this account yet. Ask the owner "
-                "to set it up (manage.py enrol_staff_mfa).",
+                ValidationError(
+                    form.error_messages["invalid_login"],
+                    code="invalid_login",
+                    params={"username": form.username_field.verbose_name},
+                ),
             )
-            context = {
-                **self.each_context(request),
-                "form": form,
-                "title": "Log in",
-                "app_path": request.get_full_path(),
-                "username": request.user.get_username(),
-                **(extra_context or {}),
-            }
-            return render(request, "admin/login.html", context)
+            return self._login_page(request, form, extra_context)
+        ratelimit.clear(request, **account)
         request.session.cycle_key()
         request.session.pop(ADMIN_LOGIN_SESSION_KEY, None)
         request.session[ADMIN_PENDING_SESSION_KEY] = {"uid": user.pk, "at": int(time.time())}
@@ -132,7 +150,23 @@ class SokoFreshAdminSite(admin.AdminSite):
             target = f"{target}?next={_quote(next_url)}"
         return HttpResponseRedirect(target)
 
-    @method_decorator_never_cache_csrf
+    def _login_page(self, request: HttpRequest, form, extra_context=None) -> HttpResponse:
+        from django.contrib.auth import REDIRECT_FIELD_NAME
+
+        context = {
+            **self.each_context(request),
+            "form": form,
+            "title": "Log in",
+            "subtitle": None,
+            "app_path": request.get_full_path(),
+            "username": request.user.get_username(),
+            REDIRECT_FIELD_NAME: request.POST.get(REDIRECT_FIELD_NAME)
+            or request.GET.get(REDIRECT_FIELD_NAME, ""),
+            **(extra_context or {}),
+        }
+        return render(request, self.login_template or "admin/login.html", context)
+
+    @sign_in_step
     def mfa_verify(self, request: HttpRequest) -> HttpResponse:
         """Step 2: authenticator code or recovery code."""
         user = _pending_user(request)
@@ -159,6 +193,7 @@ class SokoFreshAdminSite(admin.AdminSite):
                 login(request, user, backend=_MODEL_BACKEND)
                 otp_login(request, device)
                 request.session.set_expiry(ADMIN_SESSION_SECONDS)
+                request.session[ADMIN_SIGNED_IN_AT_SESSION_KEY] = int(time.time())
                 ratelimit.clear(request, **account)
                 next_url = request.GET.get("next", "")
                 if not (next_url and _safe_next(request, next_url)):

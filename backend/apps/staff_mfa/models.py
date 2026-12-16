@@ -36,7 +36,7 @@ class RecoveryCodeDevice(ThrottlingMixin, Device):
     """A set of one-time recovery codes for one staff member."""
 
     def get_throttle_factor(self) -> int:
-        return getattr(settings, "OTP_STATIC_THROTTLE_FACTOR", 1)
+        return getattr(settings, "STAFF_MFA_RECOVERY_THROTTLE_FACTOR", 1)
 
     def generate_codes(self) -> list[str]:
         """Replace this device's codes with new ones and return them (shown once)."""

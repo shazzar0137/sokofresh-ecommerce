@@ -177,7 +177,7 @@ def test_the_attempt_is_recorded_before_the_password_is_checked(client, monkeypa
     """RR-2: recording first (under allauth's cache lock) closes the burst race in
     which parallel guesses all passed a check made before any was recorded."""
     from allauth.core import ratelimit
-    from django.contrib.admin import AdminSite
+    from django.contrib.auth import forms as auth_forms
 
     from apps.core.admin_site import ADMIN_LOGIN_ACCOUNT_ACTION
 
@@ -185,15 +185,15 @@ def test_the_attempt_is_recorded_before_the_password_is_checked(client, monkeypa
     for _ in range(4):
         _admin_login(client)
     seen = {}
-    original = AdminSite.login
+    original = auth_forms.authenticate
 
-    def spy(self, request, extra_context=None):
+    def spy(request=None, **credentials):  # the password check itself
         seen["room_left"] = ratelimit.consume(
             request, action=ADMIN_LOGIN_ACCOUNT_ACTION, key="+254712345678", dry_run=True
         )
-        return original(self, request, extra_context)
+        return original(request, **credentials)
 
-    monkeypatch.setattr(AdminSite, "login", spy)
+    monkeypatch.setattr(auth_forms, "authenticate", spy)
     _admin_login(client)
     assert seen == {"room_left": False}  # the 5th attempt was counted before the check
 

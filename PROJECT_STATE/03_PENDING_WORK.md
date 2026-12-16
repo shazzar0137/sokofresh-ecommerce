@@ -67,7 +67,7 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [x] **Backend Phase 5** (B-1…B-12) on `feature/phase-5-backend`: PR open, **not merged** (`backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`).
 - [x] **Owner (2026-12-07):** S-0, S-1, guest lifetime, KI-029/030/031 decided (D-076…D-086). Still open: production `SMS_DAILY_BUDGET` (Phase 8), JS budget (Phase 6 Stage 0, O-13).
 - [x] Stage A backend must-fix items BE-1, BE-2, BE-3, BE-4, BE-12 (PR #8, 2026-12-08).
-- [ ] **Staff MFA PR (D-081 / KI-007), Phase 6 Stage 0.** Re-scoped 2026-12-16 (D-090): BE-10 (D-085, D-086) moved to the separate live-SMS hardening PR below.
+- [x] **Staff MFA (D-081 / KI-007), Phase 6 Stage 0:** built on `feature/phase-6-staff-mfa` (WS-1, 2026-12-16), waiting for the owner's merge. Re-scoped 2026-12-16 (D-090): BE-10 (D-085, D-086) moved to the separate live-SMS hardening PR below.
 - [ ] Backend before deployment: BE-5 ("has basket" hint cookie, with KI-014), BE-6 (BSEC-4), BE-7 (Turnstile hostname/action), BE-8 (`client_ip()` /64, with KI-014).
 - [x] **Frontend X-1, X-2** (2026-12-10, review §16): `bbdd65f`, `4088215`; PR comments answered. Architect check of the new head next.
 - [x] **Frontend Stage B round 1** (2026-12-09): backend Stage B merged in (`4b9c99d`, merge); R-5 CHANGELOG heading kept; R-6…R-13 and SB-3 fixed with tests (`09a50ee`); independent re-review SBR-1 (Medium) fixed (`c7007d9`), Lows fixed or KI-035. Pushed; Architect Stage B round 2 next.
@@ -104,7 +104,7 @@ See `docs/IMPLEMENTATION_ROADMAP.md` (Phases 4–10): catalogue slice; accounts 
 
 ## Security
 - [x] Admin login attempt limits (per IP and per account), PR #2 (BSEC-1).
-- [ ] Staff MFA (KI-007, D-031, D-081): own PR in **Phase 6 Stage 0**, and before any deployment; then remove `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA`.
+- [x] Staff MFA (KI-007, D-031, D-081): built in WS-1; `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA` removed (merges with the WS-1 PR).
 - [x] Phase 5 branch: Turnstile on code requests + atomic daily SMS budget (KI-012). Before live SMS also settle KI-029, KI-030 and the owner's sandbox check.
 - [x] Coverage report in CI with an 85% minimum, branch and subprocess coverage (PR #2).
 - [x] Phase 4: Schemathesis with the first real endpoints (2026-11-30). time-machine in Phase 5–6.
