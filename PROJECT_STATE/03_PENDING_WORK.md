@@ -1,6 +1,6 @@
 # 03 Pending Work
 
-_Updated 2026-12-16 (Phase 5 closed). `main` = `5487b34`. Phase 6 itinerary proposed (`docs/PHASE_6_ITINERARY_PROPOSAL.md`), awaiting owner review; no Phase 6 implementation yet._
+_Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase 6 itinerary: `docs/PHASE_6_ITINERARY_PROPOSAL.md` (owner answers Q-1…Q-6 next)._
 
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).
@@ -27,7 +27,7 @@ _Updated 2026-12-16 (Phase 5 closed). `main` = `5487b34`. Phase 6 itinerary prop
 - [x] Admin users at launch: 2 (2026-11-26).
 - [x] Fast vs slots decided: 42 km radius from the dispatch point (2026-11-26).
 - [ ] Set the real dispatch point; slot times, cut-offs, capacity and fees per zone (in admin, Phase 6).
-- [ ] Google Cloud project + billing account for Google Maps Platform (before Phase 6).
+- [ ] Google Cloud project + billing account for Google Maps Platform (Phase 6, before the checkout address step; itinerary Q-4).
 - [x] Rider arrangement: delivery partner (2026-11-26).
 - [ ] Choose the delivery partner.
 - [ ] Accountant check of retention periods: **future update** (owner, 2026-11-26).
@@ -65,9 +65,9 @@ _Updated 2026-12-16 (Phase 5 closed). `main` = `5487b34`. Phase 6 itinerary prop
 - [x] Owner merged PR #6 and PR #5 (2026-12-04); `main` = `583a62f`, CI green.
 - [x] **Phase 5 (Accounts & basket):** merged 2026-12-14 (PR #8, #11, #10), closed 2026-12-16 (`docs/PHASE_5_COMPLETION_REPORT.md`).
 - [x] **Backend Phase 5** (B-1…B-12) on `feature/phase-5-backend`: PR open, **not merged** (`backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`).
-- [x] **Owner (2026-12-07):** S-0, S-1, guest lifetime, KI-029/030/031 decided (D-076…D-086). Still open: production `SMS_DAILY_BUDGET` (Phase 8), JS budget (before Phase 6).
+- [x] **Owner (2026-12-07):** S-0, S-1, guest lifetime, KI-029/030/031 decided (D-076…D-086). Still open: production `SMS_DAILY_BUDGET` (Phase 8), JS budget (Phase 6 Stage 0, O-13).
 - [x] Stage A backend must-fix items BE-1, BE-2, BE-3, BE-4, BE-12 (PR #8, 2026-12-08).
-- [ ] **Staff MFA PR (D-081 / KI-007), before Phase 6 proceeds.** Re-scoped 2026-12-16 (D-090): BE-10 (D-085, D-086) moved to the separate live-SMS hardening PR below.
+- [ ] **Staff MFA PR (D-081 / KI-007), Phase 6 Stage 0.** Re-scoped 2026-12-16 (D-090): BE-10 (D-085, D-086) moved to the separate live-SMS hardening PR below.
 - [ ] Backend before deployment: BE-5 ("has basket" hint cookie, with KI-014), BE-6 (BSEC-4), BE-7 (Turnstile hostname/action), BE-8 (`client_ip()` /64, with KI-014).
 - [x] **Frontend X-1, X-2** (2026-12-10, review §16): `bbdd65f`, `4088215`; PR comments answered. Architect check of the new head next.
 - [x] **Frontend Stage B round 1** (2026-12-09): backend Stage B merged in (`4b9c99d`, merge); R-5 CHANGELOG heading kept; R-6…R-13 and SB-3 fixed with tests (`09a50ee`); independent re-review SBR-1 (Medium) fixed (`c7007d9`), Lows fixed or KI-035. Pushed; Architect Stage B round 2 next.
@@ -82,22 +82,21 @@ _Updated 2026-12-16 (Phase 5 closed). `main` = `5487b34`. Phase 6 itinerary prop
 - [x] (done, see above) **Frontend:** build F-1…F-10 against contract v0.3.1; send `X-Turnstile-Token`; review the provisional basket error wording in `src/api/errors.ts`; use `store-settings.has_demo_data` (FB-2).
 - [ ] Phase 8: schedule `purge_unverified_accounts` and `purge_guest_baskets` daily (host cron), next to `purge_expired_cache` hourly; schedule `clearsessions`.
 - [ ] Backend Low items from the Phase 5 reviews (completion report §Outstanding): BSEC-4 permission re-grants, pytest-randomly not installed, global network guard for tests, basket smoke checks through the rewrite.
-- [x] **Owner:** P5-MFA and P5-DEL decided (D-081: own PR before Phase 6; D-082: Phase 7).
+- [x] **Owner:** P5-MFA and P5-DEL decided (D-081: own PR, Phase 6 Stage 0; D-082: Phase 7).
 - [ ] Integration-review Low items left open (report §7): BSEC-2/3/4/8/9, INT-6, API-5..8, PERF-4..8. **Done by the Phase 5 frontend:** A11Y-3, A11Y-4/API-9, INT-3, INT-5, INT-7, QA-5/11/12, PERF-1; API-4 partly (new basket and allauth mocks follow the backend and are validated against the contract; older catalogue mock differences not re-checked). INT-8/FSEC-3: only the title "error wording" is recorded; basket and sign-in wording was reviewed (UX-10), the original detail could not be found.
 
 ## Phase 5 carry-forward (register: `docs/PHASE_5_COMPLETION_REPORT.md` §7; keep each at its own timing)
-- [ ] **Before checkout relies on counted quantities (first Phase 6 backend task):** RB-1 (moved kit with a sold-out part can take the customer's stock) + RB-2 (stock + 1 test).
-- [ ] **Before Phase 6 proceeds:** staff MFA PR (D-081 / KI-007); owner decision O-13 (JS budget: size, compression, measurement).
+- [ ] **Phase 6, first backend task:** RB-1 (moved kit with a sold-out part can take the customer's stock) + RB-2 (stock + 1 test).
+- [ ] **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007); owner decision O-13 (JS budget: size, compression, measurement); KI-036.
 - [ ] **Before go-live:** O-14 (quantities in the not-merged notice; additive contract change).
 - [ ] **Phase 7:** D-082 account deletion request.
 - [ ] **Phase 8:** O-4 production SMS budget.
 - [ ] **Before live SMS (own "live-SMS hardening" PR):** D-085, D-086, KI-034 / SEC-4, SEC-2, ADV-3.
 - [ ] **Before deployment:** KI-007, KI-014 + PERF-2 / ADV-2, KI-013, KI-023, KI-027.
-- [ ] KI-036 flaky real-backend sign-in test (proposed Phase 6 Stage 0).
 
-## Phase 6: Checkout & orders (proposed, not approved)
+## Phase 6: Checkout & orders (started 2026-12-16)
 - [ ] **Owner:** review `docs/PHASE_6_ITINERARY_PROPOSAL.md`, answer Q-1…Q-6.
-- [ ] Architect: write `docs/PHASE_6_PLAN.md` and session prompts **only after** the owner's review.
+- [ ] Architect: write `docs/PHASE_6_PLAN.md` and session prompts after the owner's answers.
 - [ ] Owner (long lead): Google Cloud project, billing account and a restricted development Maps key (needed before the checkout address step).
 
 ## Later phases
@@ -105,7 +104,7 @@ See `docs/IMPLEMENTATION_ROADMAP.md` (Phases 4–10): catalogue slice; accounts 
 
 ## Security
 - [x] Admin login attempt limits (per IP and per account), PR #2 (BSEC-1).
-- [ ] Staff MFA (KI-007, D-031, D-081): own PR **before Phase 6 proceeds** and before any deployment; then remove `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA`.
+- [ ] Staff MFA (KI-007, D-031, D-081): own PR in **Phase 6 Stage 0**, and before any deployment; then remove `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA`.
 - [x] Phase 5 branch: Turnstile on code requests + atomic daily SMS budget (KI-012). Before live SMS also settle KI-029, KI-030 and the owner's sandbox check.
 - [x] Coverage report in CI with an 85% minimum, branch and subprocess coverage (PR #2).
 - [x] Phase 4: Schemathesis with the first real endpoints (2026-11-30). time-machine in Phase 5–6.

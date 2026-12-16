@@ -1,8 +1,8 @@
 # 00 Handover
 
-_Last updated: 2026-12-16 (Phase 5 closed; `main` = `5487b34`; Phase 6 itinerary proposed, awaiting owner review)_
+_Last updated: 2026-12-16 (Phase 5 closed; Phase 6 started; `main` = `5487b34`; Phase 6 itinerary waiting for the owner's answers Q-1…Q-6)_
 
-> **2026-12-16, Phase 5 closed (owner).** Merged by the owner on 2026-12-14: PR #8 backend (`0136a3a`), PR #11 frontend (`1eda75e`; PR #9 had landed in the backend branch), PR #10 reviews (`5487b34`). Report: `docs/PHASE_5_COMPLETION_REPORT.md` (carry-forward register §7). Final results: pytest 944, Vitest 801, Playwright 184 / 44 skipped, real-backend 10, budget 169.8 / 170 KB. Real-stack CI on `1eda75e` failed once on a flaky sign-in test (KI-036), green on `5487b34`. **Next:** owner reviews `docs/PHASE_6_ITINERARY_PROPOSAL.md` (Q-1…Q-6); no Phase 6 implementation or session prompts until then. **Not deployable; no live SMS** (report §7). Claude writes only to feature branches; `main` is read-only for Claude (owner, 2026-12-14).
+> **2026-12-16, Phase 5 closed (owner).** Merged by the owner on 2026-12-14: PR #8 backend (`0136a3a`), PR #11 frontend (`1eda75e`; PR #9 had landed in the backend branch), PR #10 reviews (`5487b34`). Report: `docs/PHASE_5_COMPLETION_REPORT.md` (carry-forward register §7). Final results: pytest 944, Vitest 801, Playwright 184 / 44 skipped, real-backend 10, budget 169.8 / 170 KB. Real-stack CI on `1eda75e` failed once on a flaky sign-in test (KI-036), green on `5487b34`. **Phase 6 started (owner, 2026-12-16).** Open Phase 5 items Phase 6 depends on are Phase 6 Stage 0 work: staff MFA (D-081), O-13, KI-036; RB-1/RB-2 is the first backend task. **Next:** owner answers Q-1…Q-6 in `docs/PHASE_6_ITINERARY_PROPOSAL.md`; then the Phase 6 plan and session prompts. **Not deployable; no live SMS** (report §7). Claude writes only to feature branches; `main` is read-only for Claude (owner, 2026-12-14).
 
 > **2026-12-10, integration review §16 (frontend, PR #9):** X-1 generated types keep defaulted fields optional (`--default-non-nullable=false`, type test); X-2 mock-store merge = backend `merge_guest_basket` (13 tests, 4 fail on the old merge). Commits `bbdd65f`, `4088215`; both PR comments answered. **Next:** Architect checks the new head.
 
@@ -46,7 +46,7 @@ Goal: a complete, secure, maintainable, production-ready application.
 
 ## Current phase
 
-Phases 1–5 complete for development. Phase 3: PR #1, #2. Phase 4: PR #4, #5, #6. **Phase 5 (accounts and basket): closed 2026-12-16**, merged via PR #8, #11 and #10 (`docs/PHASE_5_COMPLETION_REPORT.md`). **Phase 6 (checkout and orders): itinerary proposed** (`docs/PHASE_6_ITINERARY_PROPOSAL.md`), not approved; Stage 0 gates: staff MFA PR (D-081), O-13, KI-036.
+Phases 1–5 complete for development. Phase 3: PR #1, #2. Phase 4: PR #4, #5, #6. **Phase 5 (accounts and basket): closed 2026-12-16**, merged via PR #8, #11 and #10 (`docs/PHASE_5_COMPLETION_REPORT.md`). **Phase 6 (checkout and orders): started 2026-12-16** (`docs/PHASE_6_ITINERARY_PROPOSAL.md`); Stage 0: staff MFA PR (D-081), O-13, KI-036; then RB-1/RB-2.
 
 ## Approved architecture (summary)
 
@@ -94,7 +94,7 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 ## Next action
 
 1. **Owner:** review `docs/PHASE_6_ITINERARY_PROPOSAL.md` and answer Q-1…Q-6 (O-13 budget option; live-SMS hardening as its own PR; O-14 timing; Google Maps development key; stock-hold time; demo values). Then the Architect writes `docs/PHASE_6_PLAN.md` and the session prompts.
-2. **Before Phase 6 feature work:** staff MFA PR (D-081 / KI-007); O-13; KI-036 flaky test fix.
+2. **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007); O-13; KI-036 flaky test fix.
 3. **First Phase 6 backend task:** RB-1 + RB-2 (before checkout relies on counted quantities).
 4. Timed carry-forward items (do not pull earlier): O-14 before go-live; D-082 Phase 7; O-4 Phase 8; D-085, D-086, KI-034/SEC-4, SEC-2, ADV-3 before live SMS; KI-007, KI-014 + PERF-2/ADV-2, KI-013, KI-023, KI-027 before deployment. Register: `docs/PHASE_5_COMPLETION_REPORT.md` §7.
 5. Owner housekeeping still open: add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016); privacy policy page + ODPC before go-live (D-080).

@@ -1,6 +1,6 @@
 # Phase 5 Completion Report: Accounts and Basket
 
-_Written 2026-12-16 by the Project Architect. Status: **Phase 5 closed** (owner, 2026-12-16). This report summarises the phase. It does not replace the historical reviews, which stay unchanged as evidence:_
+_Written 2026-12-16 by the Project Architect. Status: **Phase 5 closed; Phase 6 started** (owner, 2026-12-16). Open items Phase 6 depends on are in `docs/PHASE_6_ITINERARY_PROPOSAL.md`. This report summarises the phase. It does not replace the historical reviews, which stay unchanged as evidence:_
 
 - _`docs/reviews/PHASE_5_STAGE_A_COORDINATION.md`: Stage A audit, owner decisions, remediation register._
 - _`docs/reviews/PHASE_5_INTEGRATION_REVIEW.md`: Stage B release gate, §1–19._
@@ -73,7 +73,7 @@ The flaky test is recorded as **KI-036** (§7) and is not hidden.
 
 | Item | Moved to | Decision |
 |---|---|---|
-| Staff MFA (P5-MFA) | Separate small PR, **before Phase 6 proceeds** | D-081 |
+| Staff MFA (P5-MFA) | Separate small PR, **Phase 6 Stage 0** | D-081, D-090 |
 | Account deletion request (P5-DEL, F-11) | Phase 7 | D-082 |
 | Product detail page | Phase 6 | D-084 |
 | SMS reserve, fixed minimum wait (BE-10) | **Before live SMS** (re-timed by the owner on 2026-12-16; see D-090) | D-085, D-086 |
@@ -84,8 +84,8 @@ Each item stays at its real dependency point. None is pulled into a phase just b
 
 | When | Items | Why then |
 |---|---|---|
-| **Before checkout charges counted quantities** (first Phase 6 backend task) | **RB-1**: a kit with one sold-out part moves across at full quantity and can later take the customer's own stock. **RB-2**: test for a moved guest line at exactly stock + 1, done together with RB-1 | Checkout will trust counted quantities |
-| **Before Phase 6 proceeds** | **D-081 / KI-007**: staff MFA. **O-13**: owner decision on the 170 KB JavaScript budget (size, compression, how it is measured) | Phase 6 adds staff order handling and more client code |
+| **Phase 6, first backend task** (before checkout relies on counted quantities) | **RB-1**: a kit with one sold-out part moves across at full quantity and can later take the customer's own stock. **RB-2**: test for a moved guest line at exactly stock + 1, done together with RB-1 | Checkout will trust counted quantities |
+| **Phase 6 Stage 0** (first Phase 6 work) | **D-081 / KI-007**: staff MFA. **O-13**: owner decision on the 170 KB JavaScript budget (size, compression, how it is measured). **KI-036**: flaky real-backend sign-in test | Phase 6 adds staff order handling and more client code; CI must be trustworthy |
 | **Before go-live** | **O-14**: the not-merged basket notice gives quantities ("3 × Tomatoes"). Additive contract change | Customer clarity; no data risk |
 | **Phase 7** | **D-082**: account deletion request | Needs orders to exist (what to keep, what to clear) |
 | **Phase 8** | **O-4**: production SMS budget | Needs real traffic and pricing |
@@ -93,7 +93,7 @@ Each item stays at its real dependency point. None is pulled into a phase just b
 | **Before deployment** | **KI-007** (staff MFA), **KI-014 + PERF-2 / ADV-2** (visitor IP through the rewrite; shared limits become site-wide), **KI-013** (admin static files), **KI-023** (media storage), **KI-027** (storefront limit bucket, private backend hop) | Only matter on a public host |
 
 **New at closure:**
-- **KI-036** (Low): the flaky real-backend sign-in test. Recommended as a small Phase 6 Stage 0 fix, so that `main` CI stays trustworthy.
+- **KI-036** (Low): the flaky real-backend sign-in test. In Phase 6 Stage 0.
 
 **Other open items:**
 - Low items from the reviews stay where they are recorded: `PROJECT_STATE/03_PENDING_WORK.md` and `04_KNOWN_ISSUES.md`.

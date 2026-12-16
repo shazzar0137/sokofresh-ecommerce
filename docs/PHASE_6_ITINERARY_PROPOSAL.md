@@ -1,17 +1,17 @@
-# Phase 6 Itinerary: Checkout and Orders. PROPOSAL for owner review
+# Phase 6 Itinerary: Checkout and Orders
 
-_Written 2026-12-16 by the Project Architect. **Status: proposed, not approved.** Implementation and session prompts must not be written until the owner has reviewed this itinerary and the recommendations are combined into the Phase 6 plan._
+_Written 2026-12-16 by the Project Architect. **Phase 6 started 2026-12-16 (owner).** Every item still open from Phase 5 that Phase 6 depends on is listed here as Phase 6 work. The itinerary is waiting for the owner's answers to Q-1…Q-6 (§4); after that the Architect writes `docs/PHASE_6_PLAN.md` and the session prompts._
 
 Roadmap goal (`docs/IMPLEMENTATION_ROADMAP.md`): **place orders safely.** Exit criterion: **the race-for-last-item test passes.**
 
-## 1. Gates before Phase 6 feature work (Stage 0)
+## 1. Stage 0: first Phase 6 work (done before checkout features)
 
-| # | Gate | Owner of the work | Why it gates Phase 6 |
+| # | Phase 6 task | Who does it | Why it comes first |
 |---|---|---|---|
-| G-1 | **Staff MFA** (D-081 / KI-007) as its own small backend PR. Admin password login gets a second factor (approach researched in that PR: allauth MFA with TOTP needs its HTML views, which `HEADLESS_ONLY` disables, so the PR must compare options and ask before adding a package). Remove `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA` once it works | Backend session, then Architect review | Phase 6 makes staff handle real orders in admin |
-| G-2 | **O-13 decision**: JavaScript budget (owner) | Owner | Phase 6 adds a product page and checkout; the budget is at 169.8 / 170 KB |
+| G-1 | **Staff MFA** (D-081 / KI-007) as its own small backend PR. Admin password login gets a second factor (approach researched in that PR: allauth MFA with TOTP needs its HTML views, which `HEADLESS_ONLY` disables, so the PR must compare options and ask before adding a package). Remove `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA` once it works | Backend session, then Architect review | Staff will handle real orders in admin |
+| G-2 | **O-13 decision**: JavaScript budget (owner) | Owner | The product page and checkout add code; the budget is at 169.8 / 170 KB |
 | G-3 | **KI-036**: fix the flaky real-backend sign-in test (header count after sign-in) | Frontend session | Red CI on `main` hides real failures |
-| G-4 | Owner reviews this itinerary; the Architect writes `docs/PHASE_6_PLAN.md` from the combined answers | Owner + Architect | Project rule |
+| G-4 | Owner answers Q-1…Q-6; the Architect writes `docs/PHASE_6_PLAN.md` and the session prompts | Owner + Architect | Project rule |
 
 **Deliberately not in G-1:** D-085, D-086, KI-034, SEC-2 and ADV-3 go into a separate "live-SMS hardening" PR, scheduled before live SMS. The owner timed these on 2026-12-16. Keeping the MFA PR small makes it faster to review.
 
@@ -26,7 +26,7 @@ Evidence (review §9):
 | Option | What it means | Trade-off |
 |---|---|---|
 | A. Keep 170 KB, same measurement | Phase 6 must split or remove code to fit | Most work. The check still under-counts what visitors actually download |
-| **B. Keep 170 KB, measure honestly (recommended)** | Count every script that loads on first view without interaction, compressed as the edge will send it (brotli; planned, PERF-6). Apply it to `/`, `/shop` and the new product page. Checkout gets its own budget, excluding the Google Maps script (loaded only on the address step) | Matches real visitors. Needs one measurement before the number is confirmed. The Architect will report the measured value before Phase 6 starts and will not set it silently |
+| **B. Keep 170 KB, measure honestly (recommended)** | Count every script that loads on first view without interaction, compressed as the edge will send it (brotli; planned, PERF-6). Apply it to `/`, `/shop` and the new product page. Checkout gets its own budget, excluding the Google Maps script (loaded only on the address step) | Matches real visitors. Needs one measurement before the number is confirmed. The Architect measures it in Stage 0 and reports the number to the owner; it is not set silently |
 | C. Raise the limit (for example 185 KB gzip) | Same measurement, more room | Simplest. Slower first load on low-end phones |
 
 ## 2. Phase 6 work, in dependency order
@@ -38,7 +38,7 @@ Evidence (review §9):
    - `Order` with a status history;
    - `OrderLine` with a snapshot of name, unit price and quantity;
    - delivery fee and totals in integer KES;
-   - the payment-timing choice recorded. Following FR-35, new orders use the current admin setting and existing orders keep theirs.
+   - the payment-timing choice recorded. As FR-35 requires, new orders use the current admin setting and existing orders keep theirs.
 3. **Saved addresses (FR-41).** Address with a confirmed map pin. Customer-owned, so each customer only sees their own (no cross-customer access, IDOR).
 4. **`GeoService` (ADR-0013):**
    - Geocoding and Routes behind one interface;
@@ -100,8 +100,8 @@ Evidence (review §9):
 
 | # | Question | Needed by | Recommendation |
 |---|---|---|---|
-| Q-1 | O-13 budget: A, B or C | Before Phase 6 (G-2) | **B** |
-| Q-2 | Confirm that live-SMS hardening is a separate PR before live SMS, not part of the MFA PR | Before G-1 starts | **Yes, separate** |
+| Q-1 | O-13 budget: A, B or C | Phase 6 Stage 0 (G-2) | **B** |
+| Q-2 | Confirm that live-SMS hardening is a separate PR before live SMS, not part of the MFA PR | Phase 6 Stage 0, as G-1 starts | **Yes, separate** |
 | Q-3 | O-14 now (with RB-1) or Phase 7 | Phase 6 planning | **Phase 7** (keeps Phase 6 focused) |
 | Q-4 | Google Cloud project + billing + a restricted **development** Maps key (owner action, long lead) | Before Stage 3 item 12. Stages 1–2 do not need it | Start now |
 | Q-5 | How long a reserved order holds stock when payment is not confirmed (pay-now orders wait for manual Pochi checks in Phase 7) | Phase 6 plan (the reservation is built in Phase 6) | Architect will propose a default with reasons in the plan; owner confirms |
