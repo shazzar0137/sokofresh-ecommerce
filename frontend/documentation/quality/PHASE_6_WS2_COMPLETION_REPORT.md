@@ -1,6 +1,6 @@
 # Phase 6 WS-2 — Frontend Stage 0: Completion Report
 
-_Branch `feature/phase-6-frontend-stage-0` (from `main` `45c21cc`), PR to `main`. Written 2026-12-16. Plan: `docs/PHASE_6_PLAN.md` §§4, 7 (in PR #13, not yet merged), gates G-2 and G-3. Decision D-094._
+_Branch `feature/phase-6-frontend-stage-0` (from `main` `45c21cc`; `main` `9d42785` merged in), PR to `main`. Written 2026-12-16. Plan: `docs/PHASE_6_PLAN.md` §§4, 7 (approved, PR #13), gates G-2 and G-3. Decision D-094._
 
 **Status: quality gate run; PR open, not merged.**
 
