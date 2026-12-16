@@ -97,7 +97,7 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 ## Phase 6: Checkout & orders (started 2026-12-16)
 - [x] **Owner:** itinerary reviewed, Q-1…Q-6 answered (D-091, 2026-12-16).
 - [x] Architect: `docs/PHASE_6_PLAN.md` and `docs/PHASE_6_SESSION_PROMPTS.md` written (2026-12-16); O-13 baseline measured (172.7 KB Brotli-11).
-- [ ] **Owner:** review the plan; confirm A-1…A-7 (D-092) and the §7 budget threshold; approve WS-1…WS-4.
+- [x] **Owner:** A-1…A-7 approved with conditions (D-093, 2026-12-16); implementation may proceed.
 - [ ] WS-1 staff MFA · WS-2 frontend Stage 0 (budget + KI-036) · WS-3 backend checkout and orders (RB-1/RB-2 first; race test = exit criterion) · WS-4 frontend product page and checkout (after contract v0.4.0) · WS-5 Architect contract review + Stage 4 integration review.
 - [ ] Owner (Q-4, start now): Google Cloud project, billing, budget alert, browser and server development keys (plan Appendix A).
 

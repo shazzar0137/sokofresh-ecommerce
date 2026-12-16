@@ -1,6 +1,6 @@
 # Phase 6 Plan: Checkout and Orders
 
-_Written 2026-12-16 by the Project Architect (clarifications from the owner's optimized prompts applied the same day: §5.3, §7, §8, §9, Appendix A) from `docs/PHASE_6_ITINERARY_PROPOSAL.md` and the owner's consolidated feedback of the same day. **Status: for owner review.** No implementation starts until the owner approves this plan and the workstreams in §9. Session prompts: `docs/PHASE_6_SESSION_PROMPTS.md`. An independent design review (general-purpose agent, read-only, 2026-12-16) found 2 High, 5 Medium, 3 Low and Info items; all are worked into §5, §7 and §11 below (list in Appendix B)._
+_Written 2026-12-16 by the Project Architect (clarifications from the owner's optimized prompts applied the same day: §5.3, §7, §8, §9, Appendix A) from `docs/PHASE_6_ITINERARY_PROPOSAL.md` and the owner's consolidated feedback of the same day. **Status: approved by the owner 2026-12-16 (A-1…A-7 with conditions, D-093); implementation proceeds in the §9 workstream order.** Session prompts: `docs/PHASE_6_SESSION_PROMPTS.md`. An independent design review (general-purpose agent, read-only, 2026-12-16) found 2 High, 5 Medium, 3 Low and Info items; all are worked into §5, §7 and §11 below (list in Appendix B)._
 
 ## 1. Goal and exit criterion
 
@@ -35,11 +35,11 @@ Also required at exit:
 | Product page | Phase 6 (D-084) |
 | Not in Phase 6 | Payment collection or verification (Pochi, Daraja), rider screens, notifications, account deletion (Phase 7); O-4 and the deployment blockers KI-014/PERF-2/ADV-2, KI-013, KI-023, KI-027 (Phase 8); live-SMS hardening (own PR) |
 
-## 3. Architectural questions resolved in this plan (owner confirms A-1…A-7)
+## 3. Architectural questions resolved in this plan (A-1…A-7 approved by the owner 2026-12-16, D-093)
 
 | # | Question | Proposed answer |
 |---|---|---|
-| **A-1** | How long does an unpaid order hold stock? (Q-5) | **Pay-now orders: 30 minutes**, adjustable in admin (`StoreSettings.payment_hold_minutes`, 10–120). **Pay-on-delivery orders: no time limit**; the hold lasts until the order is delivered or cancelled. Reasons in §5.2 |
+| **A-1** | How long does an unpaid order hold stock? (Q-5) | **Pay-now orders: 30 minutes**, adjustable in admin (`StoreSettings.payment_hold_minutes`, 10–120). **Pay-on-delivery orders: no time limit**; the hold lasts until the order is delivered or cancelled, and staff have a reliable cancellation action (§5.4) for no-shows. Reasons in §5.2 |
 | **A-2** | How is a double release prevented? | One release service; the order row is locked; each reservation row is released by a conditional update (`released_at IS NULL`); and a database unique constraint allows only one release movement per reservation (§5.2) |
 | **A-3** | What happens when a payment arrives around expiry? | The rule is set now and the payment code comes in Phase 7: whichever of "payment submitted" and "expiry" commits first under the order lock wins. Late payments are handled by a staff procedure in Phase 7 (§5.2) |
 | **A-4** | Zone (D-062) versus pin (ADR-0013): which decides? | **The zone decides** the mode (fast or slots) and the fee. **The pin is checked:** its county (Geocoding) must match the zone's county; for a fast zone it must also lie within `fast_radius_km` of the dispatch point (straight line, worked out on our server, no API call). A mismatch asks the customer to choose the right area. The Routes API is used only for the fast-delivery ETA |
