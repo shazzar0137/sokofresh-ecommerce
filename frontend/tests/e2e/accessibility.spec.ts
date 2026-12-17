@@ -15,6 +15,10 @@ const PAGES = [
   "/products/ripe-bananas",
   "/products/no-such-product",
   "/products/fail-503",
+  // Signed out (signed-in checkout steps are scanned in checkout.spec.ts).
+  "/checkout",
+  "/orders",
+  "/orders/SF-7K3M9QX2",
   "/design-system",
   "/no-such-page",
 ];

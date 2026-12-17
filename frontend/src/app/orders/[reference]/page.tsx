@@ -31,7 +31,7 @@ async function Order({ params, searchParams }: Pick<PageProps<"/orders/[referenc
   if (!REFERENCE.test(decoded)) notFound();
   const placed = (await searchParams).placed === "1";
   return (
-    <SignInGate path={`/orders/${encodeURIComponent(decoded)}`} what="your order">
+    <SignInGate path={`/orders/${encodeURIComponent(decoded)}`} what="your order" headingLevel={1}>
       <OrderDetail reference={decoded} justPlaced={placed} />
     </SignInGate>
   );

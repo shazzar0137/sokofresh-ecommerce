@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { ApiError, userMessageFor } from "@/api/errors";
 import { LoadingState } from "@/components/common/states";
@@ -52,6 +52,11 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
   const [saving, setSaving] = useState(false);
   const problemRef = useRef<HTMLDivElement>(null);
 
+  // A new problem takes focus, so keyboard and screen-reader users hear it at once.
+  useEffect(() => {
+    if (problem) problemRef.current?.focus();
+  }, [problem]);
+
   if (!googleMapsApiKey) {
     return (
       <Notice tone="warning" title="Adding a new address isn’t available right now">
@@ -68,7 +73,6 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
 
   const showProblem = (next: { title: string; text?: string; suggestZones?: ZoneModel[] }) => {
     setProblem(next);
-    requestAnimationFrame(() => problemRef.current?.focus());
   };
 
   async function submit(event: FormEvent) {

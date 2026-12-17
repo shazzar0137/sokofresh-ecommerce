@@ -27,13 +27,16 @@ describe("SiteHeader", () => {
     expect(within(header).getByRole("link", { name: "Basket" })).toHaveAttribute("href", "/basket");
   });
 
-  it("follows the phone layout in Tab order: logo, account, basket, delivery area, search", () => {
+  it("follows the phone layout in Tab order: logo, account, basket, delivery area, search, then Shop and Meal kits (UX-7)", () => {
     renderWithQuery(<SiteHeader deliveryArea={<button type="button">Delivery area: Kilimani</button>} />);
     const header = screen.getByRole("banner");
     const order = [...header.querySelectorAll("a[href], input, button")].map(
       (el) => el.getAttribute("aria-label") ?? el.getAttribute("name") ?? el.textContent,
     );
-    expect(order).toEqual(["SokoFresh home", "Account", "Basket", "Delivery area: Kilimani", "q", "Search"]);
+    expect(order).toEqual(["SokoFresh home", "Account", "Basket", "Delivery area: Kilimani", "q", "Search", "Shop", "Meal kits"]);
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Shop" })).toHaveAttribute("href", "/shop");
+    expect(within(nav).getByRole("link", { name: "Meal kits" })).toHaveAttribute("href", "/meal-kits");
   });
 
   it("shows a staff notice from store settings", () => {

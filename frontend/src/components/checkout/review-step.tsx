@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiError, userMessageFor } from "@/api/errors";
 import { Button } from "@/components/ui/button";
@@ -53,13 +53,17 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
   const kept = useRef<PlaceAttempt | null>(null);
   const problemRef = useRef<HTMLDivElement>(null);
 
+  // A new problem takes focus, so keyboard and screen-reader users hear it at once.
+  useEffect(() => {
+    if (problem) problemRef.current?.focus();
+  }, [problem]);
+
   const totals: TotalsView = acceptedTotals
     ? { subtotal: acceptedTotals.subtotal_kes, kitSavings: acceptedTotals.kit_savings_kes, deliveryFee: acceptedTotals.delivery_fee_kes, total: acceptedTotals.total_kes }
     : { subtotal: quote.basket_subtotal_kes, deliveryFee: quote.delivery_fee_kes, total: quote.total_kes };
 
   const show = (next: Problem) => {
     setProblem(next);
-    requestAnimationFrame(() => problemRef.current?.focus());
   };
 
   async function place() {

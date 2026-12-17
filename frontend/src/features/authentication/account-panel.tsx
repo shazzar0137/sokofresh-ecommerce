@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
@@ -62,6 +63,11 @@ export default function AccountPanel({ onDone }: { onDone: () => void }) {
       <p className="text-small text-ink">
         Signed in as <span className="font-semibold tabular-nums">{user.display || "your phone number"}</span>
       </p>
+      <Button asChild variant="light" block>
+        <Link href="/orders" onClick={onDone}>
+          Your orders
+        </Link>
+      </Button>
       {error ? (
         <p role="alert" className="text-small font-semibold text-accent">
           {error}
