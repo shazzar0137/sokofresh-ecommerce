@@ -2,7 +2,7 @@
 
 _Branch `feature/phase-6-staff-mfa` (WS-1, not merged, 2026-12-16): staff admin two-step sign-in with emailed codes built and tested (999 backend tests passed); see 00_HANDOVER. Main unchanged below._
 
-_Last verified: 2026-12-16 (`origin/main` = `5487b34`: Phase 5 merged by the owner on 2026-12-14 via PR #8, #11, #10; Phase 5 closed 2026-12-16. Report: `docs/PHASE_5_COMPLETION_REPORT.md`)_
+_Last verified: 2026-12-16 (`origin/main` = `45c21cc`, PR #12 Phase 5 closeout docs on top of `5487b34`: Phase 5 merged by the owner on 2026-12-14 via PR #8, #11, #10; Phase 5 closed 2026-12-16. Report: `docs/PHASE_5_COMPLETION_REPORT.md`)_
 
 ## Verified on disk
 
@@ -18,7 +18,7 @@ _Last verified: 2026-12-16 (`origin/main` = `5487b34`: Phase 5 merged by the own
 | Backend design | `backend/documentation/architecture/BACKEND_ANALYSIS_2026-11.md` (accepted, amendments B-1 to B-16) |
 | Testing | `docs/testing/TESTING_STRATEGY.md` (approved) |
 | Roadmap | `docs/IMPLEMENTATION_ROADMAP.md` (approved) |
-| Git | `origin/main` = `5487b34`. Merged: PR #1–#8, #10, #11 (Phase 3, Phase 4, Phase 5 plan, Phase 5 backend, frontend and reviews). PR #9 was merged into `feature/phase-5-backend`; its reviewed head reached `main` through PR #11 (review §19). CI on `5487b34`: Real-stack and Secret scan green; Real-stack on `1eda75e` failed once on a flaky test (KI-036) |
+| Git | `origin/main` = `45c21cc`. Merged: PR #1–#8, #10, #11, #12 (Phase 5 closeout docs) (Phase 3, Phase 4, Phase 5 plan, Phase 5 backend, frontend and reviews). PR #9 was merged into `feature/phase-5-backend`; its reviewed head reached `main` through PR #11 (review §19). CI on `5487b34`: Real-stack and Secret scan green; Real-stack on `1eda75e` failed once on a flaky test (KI-036) |
 
 ## Phase 5 frontend (merged to `main` via PR #11, 2026-12-14; head `bfc4e5c`; report `frontend/documentation/quality/PHASE_5_FRONTEND_COMPLETION_REPORT.md`)
 
