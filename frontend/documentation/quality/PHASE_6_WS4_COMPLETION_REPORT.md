@@ -29,7 +29,7 @@ _Branch `feature/phase-6-frontend` (from `main` `39c74bf`, after WS-2 / PR #16),
 
 | Check | Result |
 |---|---|
-| Vitest | **906 passed** (55 files): unit; component (`checkout.test.tsx` 39 cover states, validation, API errors, the key lifecycle including re-entry, focus and axe; `address-picker.test.tsx` 7 use Google stand-ins); contract (23). Coverage: lines 93.96 %, functions 90.52 %, branches 85.61 % (thresholds 90/90/85) |
+| Vitest | **905 passed** (55 files): unit; component (`checkout.test.tsx` 39 cover states, validation, API errors, the key lifecycle including re-entry, focus and axe; `address-picker.test.tsx` 7 use Google stand-ins); contract (23). Coverage: lines 93.96 %, functions 90.52 %, branches 85.61 % (thresholds 90/90/85) |
 | Playwright, stub backend, fresh build | Full suite before the last fixes: **258 passed, 39 skipped, 1 failed**. The failure was a new 320 px + 200% text check on the address form, now fixed. Re-run after the fixes: `checkout.spec.ts` **26 passed / 4 skipped**; `accessibility`, `visual`, `catalogue` **93 passed / 9 skipped** |
 | ESLint, TypeScript, `api:check` | clean |
 | Production build + `check:production` | passed (§4) |
@@ -111,6 +111,9 @@ Speculative points (F-5…F-8 and the reviewers' optional extras) were not acted
 - **Secret scan:** it flagged the two Idempotency-Key UUIDs in the mock tests as "generic API key". They are request identifiers, not secrets, so they are on the narrow allow list in `.gitleaks.toml`. A local gitleaks 8.30.1 run now finds no leaks.
 - **Frontend coverage:** it was below the thresholds. Tests were added for the address picker, address step, order list and sign-in gate.
   - These tests found one more issue, now fixed: suggestions for older text could show briefly for new text.
+- **Playwright on the second push:** one test was flaky. It picked the first open radio before the delivery step had appeared, so it got the address form's pin-step radio instead. It now waits for the step and picks only slot radios.
+  - Repeating the spec showed that the shared stub ran out of stock after many orders, so orders in the stub no longer use up stock. The MSW contract tests still do.
+  - Result: `checkout.spec.ts` repeated 3 times, **78 passed, 0 flaky**.
 - **Backend tests:** they fail on this PR by design until WS-3 merges. The shared contract now describes the checkout routes, and `main`'s backend doesn't have them yet, so the contract tests get 404. **Merge order: PR #17 (WS-3) first.** Then I merge `main` into this branch, and the backend and real-backend checks run on the merged result.
 
 ## 6. Security notes

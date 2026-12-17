@@ -330,7 +330,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
    * What the checkout mock (checkout.ts) needs from the basket: passed in by
    * the caller, so this file keeps no runtime imports (Node loads it as is).
    */
-  function checkoutDeps(settings: MockCheckoutSettings): CheckoutDeps {
+  function checkoutDeps(settings: MockCheckoutSettings, { reserveStock = true }: { reserveStock?: boolean } = {}): CheckoutDeps {
     const basketOf = (sid: string) => session(sid).basket;
     const supplyMax = (sid: string, line: CheckoutLine) => {
       const basket = basketOf(sid);
@@ -361,6 +361,7 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
           ? (kitRecord(slug)?.items ?? []).map((i) => ({ slug: i.product.slug, name_en: productBody(i.product.slug).name_en, name_sw: productBody(i.product.slug).name_sw, quantity: i.quantity }))
           : [],
       reserve(lines) {
+        if (!reserveStock) return;
         for (const line of lines) {
           for (const [product, units] of usage(line.kind, line.slug, line.quantity)) stockOverride.set(product, stockOf(product) - units);
         }

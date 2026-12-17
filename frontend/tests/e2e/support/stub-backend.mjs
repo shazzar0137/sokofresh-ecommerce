@@ -35,7 +35,10 @@ const checkoutSettings = {
   payment_hold_minutes: storeSettings.payment_hold_minutes,
   free_delivery_threshold_kes: storeSettings.free_delivery_threshold_kes,
 };
-const checkout = createCheckoutMock(store.checkoutDeps(checkoutSettings));
+// Orders don't use up stock here: browser tests run in parallel against this one
+// stub and repeat, so the shared 20-item stock would run out (stock rules are
+// covered by the MSW contract tests, which do reserve it).
+const checkout = createCheckoutMock(store.checkoutDeps(checkoutSettings, { reserveStock: false }));
 
 const port = Number(process.env.STUB_BACKEND_PORT ?? 8765);
 

@@ -97,6 +97,11 @@ async function step(page: Page, name: string) {
   return heading;
 }
 
+/** The open delivery slots (scoped: the address form also has radios, e.g. the pin step size). */
+function slotRadios(page: Page) {
+  return page.getByRole("group", { name: "Delivery times" }).getByRole("radio", { disabled: false });
+}
+
 function problem(status: number, code: string, extra: Record<string, unknown> = {}) {
   return { status, contentType: "application/problem+json", body: JSON.stringify({ type: "about:blank", title: "Problem", status, detail: "Problem", code, errors: [], ...extra }) };
 }
@@ -170,8 +175,8 @@ test.describe("checkout", () => {
     await step(page, "Delivery time");
     await page.getByRole("button", { name: "Continue to payment" }).click();
     await expect(page.getByRole("group", { name: "Delivery times" })).toHaveAccessibleDescription("Choose a delivery time.");
-    await expect(page.getByRole("radio", { disabled: false }).first()).toBeFocused();
-    await page.getByRole("radio", { disabled: false }).first().check();
+    await expect(slotRadios(page).first()).toBeFocused();
+    await slotRadios(page).first().check();
     await page.getByRole("button", { name: "Continue to payment" }).click();
     await step(page, "Payment");
     await page.getByRole("radio", { name: /Pay on delivery/ }).check();
@@ -279,7 +284,8 @@ test.describe("checkout", () => {
     await addToBasket(page);
     await openCheckout(page);
     await addAddress(page, { area: "ruaka", search: "ruaka", option: /Ruaka Square/ });
-    await page.getByRole("radio", { disabled: false }).first().check();
+    await step(page, "Delivery time");
+    await slotRadios(page).first().check();
     await page.getByRole("button", { name: "Continue to payment" }).click();
     await page.getByRole("radio", { name: /Pay on delivery/ }).check();
     await page.getByRole("button", { name: "Review your order" }).click();
@@ -371,7 +377,7 @@ test.describe("checkout", () => {
       await addAddress(page, { area: "ruaka", search: "ruaka", option: /Ruaka Square/ });
       await step(page, "Delivery time");
       await fits("delivery slots");
-      await page.getByRole("radio", { disabled: false }).first().check();
+      await slotRadios(page).first().check();
       await page.getByRole("button", { name: "Continue to payment" }).click();
       await step(page, "Payment");
       await fits("payment");
