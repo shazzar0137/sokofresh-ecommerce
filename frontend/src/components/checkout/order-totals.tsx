@@ -12,27 +12,42 @@ export interface TotalsView {
   total: number | null;
 }
 
-export function OrderTotals({ totals, label = "Order total" }: { totals: TotalsView; label?: string }) {
+export function OrderTotals({
+  totals,
+  label = "Order total",
+}: {
+  totals: TotalsView;
+  label?: string;
+}) {
   return (
-    <dl aria-label={label} className="flex flex-col gap-1.5 text-body text-ink">
-      <div className="flex justify-between gap-4">
-        <dt>Items</dt>
-        <dd className="tabular-nums">{formatKESOrDash(totals.subtotal)}</dd>
-      </div>
-      {totals.kitSavings && totals.kitSavings > 0 ? (
-        <div className="flex justify-between gap-4 text-small text-brand">
-          <dt>Meal kit savings (already in the price)</dt>
-          <dd className="tabular-nums">{formatKESOrDash(totals.kitSavings)}</dd>
+    // A named group (a <dl> itself can't carry a name).
+    <div role="group" aria-label={label}>
+      <dl className="flex flex-col gap-1.5 text-body text-ink">
+        <div className="flex justify-between gap-4">
+          <dt>Items</dt>
+          <dd className="tabular-nums">{formatKESOrDash(totals.subtotal)}</dd>
         </div>
-      ) : null}
-      <div className="flex justify-between gap-4">
-        <dt>Delivery</dt>
-        <dd className="tabular-nums">{totals.deliveryFee === 0 ? "Free" : formatKESOrDash(totals.deliveryFee)}</dd>
-      </div>
-      <div className="mt-1 flex justify-between gap-4 border-t-2 border-line pt-2 text-[1.0625rem] font-extrabold">
-        <dt>Total</dt>
-        <dd className="tabular-nums">{formatKESOrDash(totals.total)}</dd>
-      </div>
-    </dl>
+        {totals.kitSavings && totals.kitSavings > 0 ? (
+          <div className="flex justify-between gap-4 text-small text-brand">
+            <dt>Meal kit savings (already in the price)</dt>
+            <dd className="tabular-nums">
+              {formatKESOrDash(totals.kitSavings)}
+            </dd>
+          </div>
+        ) : null}
+        <div className="flex justify-between gap-4">
+          <dt>Delivery</dt>
+          <dd className="tabular-nums">
+            {totals.deliveryFee === 0
+              ? "Free"
+              : formatKESOrDash(totals.deliveryFee)}
+          </dd>
+        </div>
+        <div className="mt-1 flex justify-between gap-4 border-t-2 border-line pt-2 text-[1.0625rem] font-extrabold">
+          <dt>Total</dt>
+          <dd className="tabular-nums">{formatKESOrDash(totals.total)}</dd>
+        </div>
+      </dl>
+    </div>
   );
 }

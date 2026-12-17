@@ -1,18 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 import { ApiError, userMessageFor } from "@/api/errors";
 import { Button } from "@/components/ui/button";
-import { placeOrder, type Address, type DeliveryQuote, type DeliverySlot, type Order, type PaymentTiming, type PlaceOrderBody } from "@/features/checkout/checkout-api";
+import { listOrders, placeOrder, type Address, type DeliveryQuote, type DeliverySlot, type Order, type PaymentTiming, type PlaceOrderBody } from "@/features/checkout/checkout-api";
 import { formatDay, formatEta, formatTimeRange, PAYMENT_WORDS } from "@/features/checkout/checkout-format";
 import { outOfStockLines, problemTotals, type OutOfStockLine, type ProblemTotals } from "@/features/checkout/checkout-problem";
 import { bodySignature, outcomeUnknown, sendAttempt, startAttempt, type PlaceAttempt } from "@/features/checkout/place-attempt";
+import { formatKESOrDash } from "@/utils/money";
 
 import { Notice } from "./notice";
 import { OrderTotals, type TotalsView } from "./order-totals";
 import { payNowExplanation, PAYMENT_OPENS_SOON } from "./payment-step";
+
+/**
+ * The attempt whose outcome is unknown, kept by CheckoutFlow (not this step), so leaving and
+ * re-entering the review step cannot lose the key (review finding F-1).
+ */
+export interface AttemptStore {
+  get: () => PlaceAttempt | null;
+  set: (attempt: PlaceAttempt | null) => void;
+}
 
 export type BackTo = { step: "address" | "delivery" | "payment"; message: string; unavailableTiming?: PaymentTiming };
 
@@ -25,6 +35,7 @@ export interface ReviewStepProps {
   items: { id: string; name: string; quantity: number }[];
   onPlaced: (order: Order) => void;
   onBack: (back: BackTo) => void;
+  attemptStore: AttemptStore;
   /** Placement problems the customer fixes in the basket (out of stock). */
   basketHref?: string;
 }
@@ -33,7 +44,7 @@ type Problem =
   | { kind: "price_changed"; totals: ProblemTotals }
   | { kind: "out_of_stock"; lines: OutOfStockLine[] }
   | { kind: "no_answer" }
-  | { kind: "basket_empty" }
+  | { kind: "basket_empty"; recent: { reference: string } | null }
   | { kind: "signed_out" }
   | { kind: "other"; text: string };
 
@@ -44,19 +55,24 @@ type Problem =
  * the key is kept only after "no answer", so pressing again repeats that same
  * attempt safely instead of risking a second order.
  */
-export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, onPlaced, onBack, basketHref = "/basket" }: ReviewStepProps) {
+export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, onPlaced, onBack, attemptStore, basketHref = "/basket" }: ReviewStepProps) {
   const [expectedTotal, setExpectedTotal] = useState(quote.total_kes);
   const [acceptedTotals, setAcceptedTotals] = useState<ProblemTotals | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [placing, setPlacing] = useState(false);
   const inFlight = useRef(false);
-  const kept = useRef<PlaceAttempt | null>(null);
-  const problemRef = useRef<HTMLDivElement>(null);
+  const placeButton = useRef<HTMLButtonElement>(null);
+  const acceptButton = useRef<HTMLButtonElement>(null);
+  const [focusPlace, setFocusPlace] = useState(false);
 
-  // A new problem takes focus, so keyboard and screen-reader users hear it at once.
+  // Problems are announced by their alert. Focus moves only when the focused control goes away:
+  // to "Use the new total" when Place order is hidden, and back to Place order once accepted.
   useEffect(() => {
-    if (problem) problemRef.current?.focus();
+    if (problem?.kind === "price_changed") acceptButton.current?.focus();
   }, [problem]);
+  useEffect(() => {
+    if (focusPlace) placeButton.current?.focus();
+  }, [focusPlace]);
 
   const totals: TotalsView = acceptedTotals
     ? { subtotal: acceptedTotals.subtotal_kes, kitSavings: acceptedTotals.kit_savings_kes, deliveryFee: acceptedTotals.delivery_fee_kes, total: acceptedTotals.total_kes }
@@ -69,21 +85,24 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
   async function place() {
     if (inFlight.current) return; // double press: one request at a time (the server's idempotency is what makes it safe)
     const body: PlaceOrderBody = { address: address.id, payment_timing: timing, slot: slot?.id ?? null, expected_total_kes: expectedTotal };
-    const attempt = kept.current && kept.current.signature === bodySignature(body) ? kept.current : startAttempt(body);
+    const kept = attemptStore.get();
+    const attempt = kept && kept.signature === bodySignature(body) ? kept : startAttempt(body);
+    const afterUnknown = kept !== null;
     inFlight.current = true;
     setPlacing(true);
     setProblem(null);
+    setFocusPlace(false);
     try {
       const order = await sendAttempt(attempt, body, placeOrder);
-      kept.current = null;
+      attemptStore.set(null);
       onPlaced(order);
     } catch (error) {
       if (outcomeUnknown(error)) {
-        kept.current = attempt; // same key on the next press: a repeat, never a second order
+        attemptStore.set(attempt); // same key on the next press: a repeat, never a second order
         show({ kind: "no_answer" });
       } else {
-        kept.current = null; // a 4xx: the server answered and recorded nothing, so the next press is a new attempt
-        handle(error);
+        attemptStore.set(null); // a 4xx: the server answered and recorded nothing, so the next press is a new attempt
+        await handle(error, afterUnknown);
       }
     } finally {
       inFlight.current = false;
@@ -91,7 +110,7 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
     }
   }
 
-  function handle(error: unknown) {
+  async function handle(error: unknown, afterUnknown: boolean) {
     const code = error instanceof ApiError ? error.code : null;
     switch (code) {
       case "price_changed": {
@@ -126,7 +145,8 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
         return;
       }
       case "basket_empty":
-        show({ kind: "basket_empty" });
+        // After an unanswered attempt, an empty basket most likely means that attempt placed the order.
+        show({ kind: "basket_empty", recent: afterUnknown ? await newestRecentOrder() : null });
         return;
       case "not_authenticated":
         show({ kind: "signed_out" });
@@ -185,15 +205,17 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
       ) : null}
 
       {problem ? (
-        <div ref={problemRef} tabIndex={-1} role="alert" className="outline-none">
+        <div role="alert">
           <ProblemNotice
             problem={problem}
             basketHref={basketHref}
+            acceptRef={acceptButton}
             onAccept={(fresh) => {
               // Accepting new totals is a new decision: the next press is a new attempt (new key).
               setAcceptedTotals(fresh);
               setExpectedTotal(fresh.total_kes!);
               setProblem(null);
+              setFocusPlace(true);
             }}
           />
         </div>
@@ -201,20 +223,30 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
 
       {!priceProblem ? (
         <div className="flex flex-col gap-2">
-          <Button size="lg" block className="sm:w-auto sm:self-start" disabled={placing} aria-disabled={placing || undefined} onClick={() => void place()}>
+          <Button ref={placeButton} size="lg" block className="sm:w-auto sm:self-start" disabled={placing} onClick={() => void place()}>
             {placing ? "Placing your order…" : "Place order"}
           </Button>
           <p className="text-small text-ink-muted">Prices and stock are checked again when you place the order.</p>
         </div>
       ) : null}
       <p aria-live="polite" className="sr-only">
-        {placing ? "Placing your order" : ""}
+        {acceptedTotals ? `New total ${formatKESOrDash(acceptedTotals.total_kes)} accepted. Press Place order to order.` : ""}
       </p>
     </div>
   );
 }
 
-function ProblemNotice({ problem, basketHref, onAccept }: { problem: Problem; basketHref: string; onAccept: (totals: ProblemTotals) => void }) {
+function ProblemNotice({
+  problem,
+  basketHref,
+  acceptRef,
+  onAccept,
+}: {
+  problem: Problem;
+  basketHref: string;
+  acceptRef: RefObject<HTMLButtonElement | null>;
+  onAccept: (totals: ProblemTotals) => void;
+}) {
   switch (problem.kind) {
     case "price_changed":
       return (
@@ -227,7 +259,7 @@ function ProblemNotice({ problem, basketHref, onAccept }: { problem: Problem; ba
             />
           </div>
           <div className="flex flex-wrap gap-3">
-            <Button size="md" onClick={() => onAccept(problem.totals)}>
+            <Button ref={acceptRef} size="md" onClick={() => onAccept(problem.totals)}>
               Use the new total
             </Button>
             <a href={basketHref} className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-2">
@@ -268,7 +300,17 @@ function ProblemNotice({ problem, basketHref, onAccept }: { problem: Problem; ba
     case "basket_empty":
       return (
         <Notice tone="warning" title="Your basket is empty">
-          <p>If you placed this order in another tab, you’ll find it in your orders.</p>
+          {problem.recent ? (
+            <p>
+              Your last try went through: it’s{" "}
+              <Link href={`/orders/${encodeURIComponent(problem.recent.reference)}`} className="font-semibold text-brand underline underline-offset-2">
+                order {problem.recent.reference}
+              </Link>
+              .
+            </p>
+          ) : (
+            <p>If you placed this order in another tab, you’ll find it in your orders.</p>
+          )}
           <div className="flex flex-wrap gap-4">
             <Link href="/orders" className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-2">
               Your orders
@@ -290,5 +332,18 @@ function ProblemNotice({ problem, basketHref, onAccept }: { problem: Problem; ba
       );
     default:
       return <Notice tone="warning" title="We couldn’t place your order">{problem.text ? <p>{problem.text}</p> : null}<p>Nothing has been ordered.</p></Notice>;
+  }
+}
+
+/** The customer's newest order if placed in the last 15 minutes (after an unanswered attempt). */
+async function newestRecentOrder(): Promise<{ reference: string } | null> {
+  try {
+    const page = await listOrders(1);
+    const newest = page.results[0];
+    if (!newest) return null;
+    const age = Date.now() - Date.parse(newest.placed_at);
+    return age >= 0 && age < 15 * 60_000 ? { reference: newest.reference } : null;
+  } catch {
+    return null;
   }
 }

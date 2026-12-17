@@ -85,8 +85,9 @@ export function ProductCard({
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3 md:p-4">
         <H id={headingId} lang={nameLang} className="font-display text-product font-extrabold wrap-anywhere text-ink">
+          {/* No viewport prefetch on card links: scrolling a long list would fetch every product page on mobile data. */}
           {href ? (
-            <Link href={href} className="underline-offset-4 hover:underline focus-visible:underline">
+            <Link href={href} prefetch={false} className="underline-offset-4 hover:underline focus-visible:underline">
               {name}
             </Link>
           ) : (

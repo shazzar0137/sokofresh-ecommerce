@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
 
 import { ApiError, userMessageFor } from "@/api/errors";
 import { LoadingState } from "@/components/common/states";
@@ -50,12 +50,7 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
   const [errors, setErrors] = useState<FieldErrors>({});
   const [problem, setProblem] = useState<{ title: string; text?: string; suggestZones?: ZoneModel[] } | null>(null);
   const [saving, setSaving] = useState(false);
-  const problemRef = useRef<HTMLDivElement>(null);
-
-  // A new problem takes focus, so keyboard and screen-reader users hear it at once.
-  useEffect(() => {
-    if (problem) problemRef.current?.focus();
-  }, [problem]);
+  const zoneSelect = useRef<HTMLSelectElement>(null);
 
   if (!googleMapsApiKey) {
     return (
@@ -146,7 +141,7 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
   }
 
   return (
-    <form noValidate onSubmit={submit} aria-labelledby={`${formId}-title`} className="flex flex-col gap-5 rounded-card border-2 border-line bg-card p-4 md:p-6">
+    <form noValidate onSubmit={submit} aria-labelledby={`${formId}-title`} className="flex flex-col gap-5 rounded-card border-2 border-line bg-card p-3 sm:p-4 md:p-6">
       <h3 id={`${formId}-title`} className="font-display text-h3 font-extrabold text-ink">
         New delivery address
       </h3>
@@ -155,11 +150,12 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
         <Label htmlFor={`${formId}-zone`}>Delivery area</Label>
         <select
           id={`${formId}-zone`}
+          ref={zoneSelect}
           value={fields.zone}
           aria-invalid={errors.zone ? true : undefined}
           aria-describedby={errors.zone ? `${formId}-zone-error` : undefined}
           onChange={(event) => set("zone", event.target.value)}
-          className="min-h-11 rounded-control border-2 border-border-strong bg-card px-3 text-body text-ink"
+          className="min-h-11 w-full max-w-full min-w-0 rounded-control border-2 border-border-strong bg-card px-3 text-body text-ink"
         >
           <option value="">Choose an area</option>
           {zones.map((zone) => (
@@ -253,13 +249,23 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
       />
 
       {problem ? (
-        <div ref={problemRef} tabIndex={-1} role="alert" className="outline-none">
+        // Announced by the alert; focus stays on Save address, which is still there.
+        <div role="alert">
           <Notice tone="warning" title={problem.title}>
             {problem.text ? <p>{problem.text}</p> : null}
             {problem.suggestZones && problem.suggestZones.length > 0 ? (
               <div className="mt-1 flex flex-wrap gap-2">
                 {problem.suggestZones.map((zone) => (
-                  <Button key={zone.slug} type="button" variant="outline" size="sm" onClick={() => set("zone", zone.slug)}>
+                  <Button
+                    key={zone.slug}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      set("zone", zone.slug); // removes this message, so move focus to the changed field
+                      zoneSelect.current?.focus();
+                    }}
+                  >
                     Use {zone.name}
                   </Button>
                 ))}
@@ -270,7 +276,7 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
       ) : null}
 
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" size="lg" disabled={saving} aria-disabled={saving || undefined}>
+        <Button type="submit" size="lg" disabled={saving}>
           {saving ? "Saving…" : "Save address"}
         </Button>
         {onCancel ? (

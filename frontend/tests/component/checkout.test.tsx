@@ -8,8 +8,9 @@ import { CheckoutFlow } from "@/components/checkout/checkout-flow";
 import { DeliveryStep } from "@/components/checkout/delivery-step";
 import type { PinPoint, PinSource } from "@/components/checkout/maps/address-picker";
 import { PaymentStep } from "@/components/checkout/payment-step";
-import { ReviewStep } from "@/components/checkout/review-step";
+import { ReviewStep, type AttemptStore } from "@/components/checkout/review-step";
 import { OrderDetail } from "@/components/orders/order-detail";
+import { navigateFully } from "@/features/authentication/full-navigation";
 import { mapZones } from "@/features/catalogue/mappers";
 import type { Address, DeliveryQuote, Order } from "@/features/checkout/checkout-api";
 import { deliveryZones } from "@/mocks/fixtures/catalogue";
@@ -27,6 +28,7 @@ import { renderWithQuery, setCsrfCookie } from "../support/render";
  * never loaded: AddressPicker is replaced by a stand-in that places the pin.
  */
 
+vi.mock("@/features/authentication/full-navigation", () => ({ navigateFully: vi.fn() }));
 vi.mock("@/config/public-env", async (original) => ({ ...(await original<typeof import("@/config/public-env")>()), googleMapsApiKey: "test-key" }));
 
 const PINS: Record<string, PinPoint> = {
@@ -77,6 +79,7 @@ function quoteFor(address: Address): DeliveryQuote {
 beforeEach(() => {
   setCsrfCookie();
   navigation.replace.mockReset();
+  vi.mocked(navigateFully).mockReset();
 });
 
 describe("AddressForm", () => {
@@ -124,11 +127,11 @@ describe("AddressForm", () => {
     await user.click(screen.getByRole("button", { name: "Save address" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("This pin is in Kiambu County, outside Kilimani.");
-    await waitFor(() => expect(alert).toHaveFocus());
     expect(screen.getByLabelText("Address for the rider")).toHaveValue("Ruaka Square");
     expect(screen.getByRole("checkbox", { name: "The pin is where the rider should come." })).not.toBeChecked();
     await user.click(within(alert).getByRole("button", { name: "Use Ruaka" }));
     expect(screen.getByLabelText("Delivery area")).toHaveValue("ruaka");
+    expect(screen.getByLabelText("Delivery area")).toHaveFocus(); // the message (and its button) went away
   });
 
   it.each([
@@ -180,11 +183,12 @@ describe("DeliveryStep", () => {
     const onContinue = vi.fn();
     const user = userEvent.setup();
     const { container } = renderWithQuery(<DeliveryStep quote={quote} selectedSlot={null} notice={null} onContinue={onContinue} />);
-    expect(screen.getAllByRole("group")).toHaveLength(7);
+    expect(within(screen.getByRole("group", { name: "Delivery times" })).getAllByRole("group")).toHaveLength(7); // one per day
     await user.click(screen.getByRole("button", { name: "Continue to payment" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Choose a delivery time.");
+    expect(screen.getByRole("group", { name: "Delivery times" })).toHaveAccessibleDescription("Choose a delivery time.");
     const open = quote.slots.find((s) => s.is_available)!;
     const radios = screen.getAllByRole("radio");
+    expect(radios.find((r) => !(r as HTMLInputElement).disabled)).toHaveFocus();
     expect(radios.filter((r) => (r as HTMLInputElement).disabled)).toHaveLength(quote.slots.filter((s) => !s.is_available).length);
     await user.click(radios.find((r) => (r as HTMLInputElement).value === open.id)!);
     await user.click(screen.getByRole("button", { name: "Continue to payment" }));
@@ -199,7 +203,7 @@ describe("DeliveryStep", () => {
     mockStore().setStock("tomatoes-1kg", 1);
     const quote = quoteFor(saveAddress());
     renderWithQuery(<DeliveryStep quote={quote} selectedSlot={null} notice={null} onContinue={vi.fn()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Some items aren’t available");
+    expect(screen.getByText("Some items aren’t available in the amounts in your basket")).toBeVisible();
     expect(screen.getByRole("link", { name: "Go to your basket" })).toHaveAttribute("href", "/basket");
     expect(screen.queryByRole("button", { name: "Continue to payment" })).not.toBeInTheDocument();
   });
@@ -220,15 +224,23 @@ describe("PaymentStep", () => {
     expect(onContinue).toHaveBeenCalledWith("pay_on_delivery");
   });
 
-  it("no option allowed: ordering is paused", () => {
-    renderWithQuery(<PaymentStep options={[]} holdMinutes={30} selected={null} notice={null} onContinue={vi.fn()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Ordering is paused right now");
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  it("no option allowed: ordering is paused, with Check again", async () => {
+    const onCheckAgain = vi.fn();
+    renderWithQuery(<PaymentStep options={[]} holdMinutes={30} selected={null} notice={null} onContinue={vi.fn()} onCheckAgain={onCheckAgain} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Check again" }));
+    expect(onCheckAgain).toHaveBeenCalled();
+    expect(screen.getByText("Ordering is paused right now")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Review your order" })).not.toBeInTheDocument();
   });
 });
 
+function memoryStore(): AttemptStore {
+  let attempt: ReturnType<AttemptStore["get"]> = null;
+  return { get: () => attempt, set: (next) => void (attempt = next) };
+}
+
 describe("ReviewStep (placing the order)", () => {
-  function setup(timing: "pay_now" | "pay_on_delivery" = "pay_on_delivery") {
+  function setup(timing: "pay_now" | "pay_on_delivery" = "pay_on_delivery", attemptStore: AttemptStore = memoryStore()) {
     signIn();
     addToBasket("sukuma-wiki", 2);
     const address = saveAddress();
@@ -236,9 +248,9 @@ describe("ReviewStep (placing the order)", () => {
     const onPlaced = vi.fn();
     const onBack = vi.fn();
     const view = renderWithQuery(
-      <ReviewStep address={address} quote={quote} slot={null} timing={timing} holdMinutes={30} items={[{ id: "l1", name: "Sukuma wiki bunch", quantity: 2 }]} onPlaced={onPlaced} onBack={onBack} />,
+      <ReviewStep address={address} quote={quote} slot={null} timing={timing} holdMinutes={30} items={[{ id: "l1", name: "Sukuma wiki bunch", quantity: 2 }]} onPlaced={onPlaced} onBack={onBack} attemptStore={attemptStore} />,
     );
-    return { address, quote, onPlaced, onBack, ...view };
+    return { address, quote, onPlaced, onBack, attemptStore, ...view };
   }
 
   it("shows the server's totals and places the order only after the server confirms", async () => {
@@ -292,8 +304,10 @@ describe("ReviewStep (placing the order)", () => {
     expect(alert).toHaveTextContent("Prices have changed since you started");
     expect(within(alert).getByLabelText("New order total")).toHaveTextContent("KES 220");
     expect(screen.queryByRole("button", { name: "Place order" })).not.toBeInTheDocument();
+    await waitFor(() => expect(within(alert).getByRole("button", { name: "Use the new total" })).toHaveFocus());
     await user.click(within(alert).getByRole("button", { name: "Use the new total" }));
     expect(screen.getByLabelText("Order total")).toHaveTextContent("KES 220");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Place order" })).toHaveFocus());
     await user.click(screen.getByRole("button", { name: "Place order" }));
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]!.key).not.toBe(sent[0]!.key);
@@ -352,6 +366,52 @@ describe("ReviewStep (placing the order)", () => {
     }
   });
 
+  it("an unanswered attempt is repeated with its key even after the step is left and re-entered (review F-1)", async () => {
+    let calls = 0;
+    const keys: string[] = [];
+    server.use(
+      http.post("*/api/v1/orders", async ({ request }) => {
+        calls += 1;
+        keys.push(request.headers.get("Idempotency-Key")!);
+        if (calls <= 3) {
+          // The order is placed, but the answer is lost on the way back.
+          mockCheckout().checkout.placeOrder(SID, request.headers.get("Idempotency-Key"), await request.clone().json());
+          return HttpResponse.error();
+        }
+        return undefined; // the mock replays the original order (200)
+      }),
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { attemptStore, unmount, address, quote } = setup();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole("button", { name: "Place order" }));
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(await screen.findByRole("alert")).toHaveTextContent("We couldn’t confirm your order");
+      unmount(); // the customer clicks "Change", then comes back to the review step
+      expect(attemptStore.get()).not.toBeNull();
+      const replaced = vi.fn();
+      renderWithQuery(
+        <ReviewStep
+          address={address}
+          quote={quote}
+          slot={null}
+          timing="pay_on_delivery"
+          holdMinutes={30}
+          items={[{ id: "l1", name: "Sukuma wiki bunch", quantity: 2 }]}
+          onPlaced={replaced}
+          onBack={vi.fn()}
+          attemptStore={attemptStore}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Place order" }));
+      await waitFor(() => expect(replaced).toHaveBeenCalledTimes(1));
+      expect(new Set(keys).size).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("an empty basket (placed in another tab) points to the orders; signed out asks to sign in", async () => {
     setup();
     mockStore().removeLine(SID, (mockStore().getBasket(SID).body as { lines: { id: string }[] }).lines[0]!.id);
@@ -398,7 +458,9 @@ describe("CheckoutFlow", () => {
     let violations = await axeViolations(container);
     expect(violations, describeViolations(violations)).toEqual([]);
     await user.click(screen.getByRole("button", { name: "Place order" }));
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/orders\/SF-[0-9A-Z]{8}\?placed=1$/)));
+    // A full page load (the order page gets its own security policy, not checkout's).
+    await waitFor(() => expect(navigateFully).toHaveBeenCalledWith(expect.stringMatching(/^\/orders\/SF-[0-9A-Z]{8}\?placed=1$/)));
+    expect(navigation.replace).not.toHaveBeenCalled();
     expect(screen.getByRole("status")).toHaveTextContent(/Order SF-.* placed/);
     violations = await axeViolations(container);
     expect(violations, describeViolations(violations)).toEqual([]);
@@ -447,7 +509,8 @@ describe("OrderDetail", () => {
   it("no countdown once the order moves on; each change appears in the history", async () => {
     const order = placeOrder("pay_now");
     mockCheckout().checkout.checkoutHooks.setOrderStatus(order.reference, "expired");
-    renderWithQuery(<OrderDetail reference={order.reference} justPlaced={false} />);
+    renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
+    // ?placed=1 on an order that is no longer live shows the plain title, not "Thank you".
     expect(await screen.findByRole("heading", { level: 1, name: `Order ${order.reference}` })).toBeVisible();
     expect(screen.queryByText(/We’re holding your items/)).not.toBeInTheDocument();
     expect(screen.getAllByText("Not paid in time").length).toBeGreaterThanOrEqual(2); // badge and history

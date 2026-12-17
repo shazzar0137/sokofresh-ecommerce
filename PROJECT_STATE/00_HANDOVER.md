@@ -1,6 +1,14 @@
 # 00 Handover
 
-_Last updated: 2026-12-16 (Phase 6 plan approved and merged (PR #13, `main` = `9d42785`); WS-2 frontend Stage 0 on `feature/phase-6-frontend-stage-0`, PR to `main` not merged)_
+_Last updated: 2026-12-17 (WS-2 merged, PR #16, `main` = `39c74bf`; WS-4 frontend on `feature/phase-6-frontend`, PR to `main` not merged)_
+
+> **2026-12-17, Phase 6 WS-4 frontend (branch `feature/phase-6-frontend`, PR to `main`):**
+> - **Built:** product page `/products/[slug]`; contract v0.4.0 copied exactly from the backend's agreed `25149d3`, with mocks checked against the schemas; `/checkout` (address with Maps → delivery → payment timing → review → place order); `/orders` and order detail; the Checkout link replaces "Checkout opens soon"; header Shop and Meal kits links, "Your orders", KI-035b. Decision D-095.
+> - **Tests:** Vitest 891 passed. The real-backend order spec is written but waits for WS-3.
+> - **Sizes:** storefront 164.6 kB; `/checkout` 182.5 kB, or 197.7 kB when the map form opens.
+> - **Reviews:** four independent reviews; confirmed findings fixed; residuals in KI-038.
+> - **Report:** `frontend/documentation/quality/PHASE_6_WS4_COMPLETION_REPORT.md`.
+> - **Next:** the owner merges after CI. After WS-3 merges, merge `main` into this branch (no rebase) and run the real-backend order test. The owner checks the map with a real key, sets the budgets, and decides on Pay now (A-7).
 
 > **2026-12-16, Phase 6 WS-2 frontend Stage 0 (branch `feature/phase-6-frontend-stage-0`, PR to `main`):** G-2: CI measures first-view JS as plan §7 defines it (Brotli-11, 3 s idle, 360 px; the plan used 1 kB = 1000 bytes; baseline reproduced exactly); stepper loads only when needed; storefront 172.7 → **164.4 kB**. G-3: KI-036 cause found (a basket read during the code confirmation deleted the new signed-in cookie or took the merge result); reads now wait for the sign-in hold; real-backend spec 5×10 passed locally. Four independent reviews, findings fixed or in KI-037. Report: `frontend/documentation/quality/PHASE_6_WS2_COMPLETION_REPORT.md`. **Next:** owner confirms report §6 items and merges; then WS-1/WS-3 as planned.
 

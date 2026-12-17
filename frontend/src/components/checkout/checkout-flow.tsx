@@ -2,7 +2,6 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ShoppingBasket } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ErrorState } from "@/components/common/error-state";
@@ -14,13 +13,16 @@ import { lineName } from "@/features/cart/basket-messages";
 import type { ZoneModel } from "@/features/catalogue/mappers";
 import type { Address, PaymentTiming } from "@/features/checkout/checkout-api";
 import { formatDay, formatTimeRange, PAYMENT_WORDS } from "@/features/checkout/checkout-format";
-import { useQuote } from "@/features/checkout/checkout-queries";
+import { useAddresses, useQuote } from "@/features/checkout/checkout-queries";
+import type { PlaceAttempt } from "@/features/checkout/place-attempt";
+import { navigateFully } from "@/features/authentication/full-navigation";
 import { ApiError } from "@/api/errors";
 
 import { AddressStep } from "./address-step";
 import { DeliveryStep } from "./delivery-step";
 import { PaymentStep } from "./payment-step";
-import { ReviewStep, type BackTo } from "./review-step";
+import { Notice } from "./notice";
+import { ReviewStep, type AttemptStore, type BackTo } from "./review-step";
 
 type Step = "address" | "delivery" | "payment" | "review";
 const ORDER: Step[] = ["address", "delivery", "payment", "review"];
@@ -43,7 +45,6 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
   const session = useSession({ recheck: true });
   const signedIn = session.data != null;
   const basket = useBasket();
-  const router = useRouter();
   const queryClient = useQueryClient();
 
   const [step, setStep] = useState<Step>("address");
@@ -53,6 +54,18 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
   const [unavailable, setUnavailable] = useState<PaymentTiming[]>([]);
   const [notices, setNotices] = useState<Partial<Record<Step, string>>>({});
   const quote = useQuote(signedIn && address && step !== "address" ? address.id : null);
+  // Read the saved addresses alongside the basket (one round trip fewer before the first step).
+  useAddresses(signedIn);
+  /** An attempt with an unknown outcome survives leaving and re-entering the review step. */
+  const attemptRef = useRef<PlaceAttempt | null>(null);
+  const attemptStore: AttemptStore = {
+    get: () => attemptRef.current,
+    set: (attempt) => {
+      attemptRef.current = attempt;
+    },
+  };
+  /** After a slot or area problem the quote is being read again: don't offer the old slots meanwhile. */
+  const [refreshing, setRefreshing] = useState(false);
   const headings = useRef<Partial<Record<Step, HTMLHeadingElement | null>>>({});
   const [focusStep, setFocusStep] = useState<Step | null>(null);
   const [placed, setPlaced] = useState<string | null>(null);
@@ -122,7 +135,8 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
     }
     if (target === "delivery") {
       setSlotId(null);
-      void quote.refetch(); // fresh slots and totals
+      setRefreshing(true);
+      void quote.refetch().finally(() => setRefreshing(false)); // fresh slots and totals
     }
     goTo(target, message);
   };
@@ -142,7 +156,7 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
             zones={zones}
             basketZone={basket.data?.zone?.slug ?? null}
             selected={address?.id ?? null}
-            notice={notices.address ?? null}
+            notice={null}
             onContinue={(chosen) => {
               if (chosen.id !== address?.id) setSlotId(null);
               setAddress(chosen);
@@ -151,14 +165,14 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
           />
         );
       case "delivery":
-        if (quote.isPending) return <LoadingState label="Checking delivery for this address" rows={2} />;
+        if (quote.isPending || refreshing) return <LoadingState label="Checking delivery for this address" rows={2} />;
         if (quote.isError) return <QuoteError error={quote.error} onRetry={() => void quote.refetch()} onChangeAddress={() => back({ step: "address", message: "" })} />;
         return (
           <DeliveryStep
             key={quote.dataUpdatedAt}
             quote={quote.data}
             selectedSlot={slotId}
-            notice={notices.delivery ?? null}
+            notice={null}
             onContinue={(chosen) => {
               setSlotId(chosen);
               goTo("payment");
@@ -171,7 +185,8 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
             options={options}
             holdMinutes={holdMinutes}
             selected={timing}
-            notice={notices.payment ?? null}
+            notice={null}
+            onCheckAgain={() => setUnavailable([])}
             onContinue={(chosen) => {
               setTiming(chosen);
               goTo("review");
@@ -190,12 +205,14 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
             holdMinutes={holdMinutes}
             items={basket.data!.lines.map((line) => ({ id: line.id, name: lineName(line), quantity: line.quantity }))}
             onBack={back}
+            attemptStore={attemptStore}
             onPlaced={(order) => {
               // The server has confirmed the order (201, or a 200 replay): only now show it.
               setPlaced(order.reference);
               void queryClient.invalidateQueries({ queryKey: BASKET_QUERY_KEY });
               void queryClient.invalidateQueries({ queryKey: ["orders"] });
-              router.replace(`/orders/${encodeURIComponent(order.reference)}?placed=1`);
+              // A full page load: the order page gets its own security policy, not checkout's (Maps).
+              navigateFully(`/orders/${encodeURIComponent(order.reference)}?placed=1`);
             }}
           />
         );
@@ -208,13 +225,15 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
         const position = ORDER.indexOf(step);
         const state = index < position ? "done" : index === position ? "current" : "later";
         return (
-          <li key={current} className="rounded-card border-2 border-line bg-surface p-4 md:p-6" aria-current={state === "current" ? "step" : undefined}>
+          <li key={current} className="rounded-card border-2 border-line bg-surface p-3 sm:p-4 md:p-6" aria-current={state === "current" ? "step" : undefined}>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2
                 ref={(el) => {
                   headings.current[current] = el;
                 }}
                 tabIndex={-1}
+                // A problem that sent the customer back here is read with the heading that takes focus.
+                aria-describedby={state === "current" && notices[current] ? "checkout-step-notice" : undefined}
                 className="font-display text-h3 font-extrabold text-ink outline-none"
               >
                 <span className="sr-only">{`Step ${index + 1} of 4:`}</span> <span aria-hidden="true">{`${index + 1}.`}</span> {TITLES[current]}
@@ -227,7 +246,12 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
               ) : null}
             </div>
             {state === "done" && summary[current] ? <p className="mt-1 text-ink wrap-anywhere">{summary[current]}</p> : null}
-            {state === "current" ? <div className="mt-4">{body(current)}</div> : null}
+            {state === "current" ? (
+              <div className="mt-4 flex flex-col gap-4">
+                {notices[current] ? <Notice id="checkout-step-notice" tone="warning" title={notices[current]} /> : null}
+                {body(current)}
+              </div>
+            ) : null}
           </li>
         );
       })}

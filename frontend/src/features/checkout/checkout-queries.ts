@@ -16,8 +16,8 @@ export const ADDRESSES_QUERY_KEY = ["checkout", "addresses"] as const;
 /** Only "no answer" errors are retried; an answer such as 404 or 401 is final. */
 const retryNoAnswer = (count: number, error: unknown) => count < 2 && error instanceof ApiError && error.isRetryable;
 
-export function useAddresses() {
-  return useQuery({ queryKey: ADDRESSES_QUERY_KEY, queryFn: listAddresses, staleTime: 0, retry: retryNoAnswer });
+export function useAddresses(enabled = true) {
+  return useQuery({ queryKey: ADDRESSES_QUERY_KEY, queryFn: listAddresses, enabled, staleTime: 0, retry: retryNoAnswer });
 }
 
 /** The delivery quote for an address: always fresh (prices, fees and slots change). */

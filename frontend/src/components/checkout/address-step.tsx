@@ -47,7 +47,7 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
         </div>
       ) : null}
       {list.length > 0 ? (
-        <fieldset className="flex flex-col gap-2">
+        <fieldset className="flex flex-col gap-2" aria-describedby={missingChoice ? "address-missing" : undefined}>
           <legend className="mb-1 font-semibold text-ink">Your saved addresses</legend>
           {list.map((address) => (
             <label
@@ -91,7 +91,7 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
       ) : (
         <div className="flex flex-col gap-3">
           {missingChoice ? (
-            <p role="alert" className="text-small font-semibold text-accent">
+            <p id="address-missing" className="text-small font-semibold text-accent">
               Choose an address, or add a new one.
             </p>
           ) : null}
@@ -100,7 +100,10 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
               size="lg"
               onClick={() => {
                 if (current) onContinue(current);
-                else setMissingChoice(true);
+                else {
+                  setMissingChoice(true);
+                  document.querySelector<HTMLInputElement>('input[name="checkout-address"]')?.focus();
+                }
               }}
             >
               Deliver to this address

@@ -15,7 +15,7 @@ const REFERENCE = /^[A-Za-z0-9-]{1,20}$/;
 /** Order confirmation (?placed=1), detail and tracking. Read in the browser for the signed-in customer. */
 export default function OrderPage({ params, searchParams }: PageProps<"/orders/[reference]">) {
   return (
-    <div className="py-8 md:py-12">
+    <div className="py-8 wrap-anywhere md:py-12">
       <PageContainer className="max-w-3xl">
         <Suspense fallback={<LoadingState label="Loading your order" rows={3} />}>
           <Order params={params} searchParams={searchParams} />
@@ -27,7 +27,12 @@ export default function OrderPage({ params, searchParams }: PageProps<"/orders/[
 
 async function Order({ params, searchParams }: Pick<PageProps<"/orders/[reference]">, "params" | "searchParams">) {
   const { reference } = await params;
-  const decoded = decodeURIComponent(reference);
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(reference);
+  } catch {
+    notFound(); // a malformed escape such as "%" is simply not an order
+  }
   if (!REFERENCE.test(decoded)) notFound();
   const placed = (await searchParams).placed === "1";
   return (

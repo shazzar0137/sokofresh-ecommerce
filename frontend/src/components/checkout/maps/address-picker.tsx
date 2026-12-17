@@ -1,14 +1,14 @@
 /// <reference types="google.maps" />
 "use client";
 
-import { APIProvider, useMapsLibrary } from "@vis.gl/react-google-maps";
+import { APIProvider, useMap, useMapsLibrary } from "@vis.gl/react-google-maps";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-import { MapView, type LatLng } from "./map-view";
+import { DEFAULT_CENTER, MapView, type LatLng } from "./map-view";
 
 /**
  * AddressPicker (ADR-0013; with MapView, the only Google-aware components).
@@ -40,10 +40,14 @@ export interface AddressPickerProps {
   pin: PinPoint | null;
   onPinChange: (pin: PinPoint, source: PinSource) => void;
   /** A search result's address text, offered to fill the address field. */
-  onPlaceChosen?: (place: { placeId: string; formattedAddress: string }) => void;
+  onPlaceChosen?: (place: {
+    placeId: string;
+    formattedAddress: string;
+  }) => void;
 }
 
-const NUDGE_DEGREES = 0.0001; // about 11 m
+/** Pin steps for the move buttons: about 10 m and about 100 m. */
+const STEPS = { small: 0.0001, large: 0.001 } as const;
 const MIN_QUERY = 3;
 const DEBOUNCE_MS = 300;
 const MAX_SUGGESTIONS = 5;
@@ -61,7 +65,13 @@ function toLatLng(pin: PinPoint | null): LatLng | null {
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 }
 
-export default function AddressPicker({ apiKey, mapId, pin, onPinChange, onPlaceChosen }: AddressPickerProps) {
+export default function AddressPicker({
+  apiKey,
+  mapId,
+  pin,
+  onPinChange,
+  onPlaceChosen,
+}: AddressPickerProps) {
   const [loadFailed, setLoadFailed] = useState(false);
   const [focusKey, setFocusKey] = useState(0);
   const [announcement, setAnnouncement] = useState("");
@@ -69,34 +79,80 @@ export default function AddressPicker({ apiKey, mapId, pin, onPinChange, onPlace
 
   if (loadFailed) {
     return (
-      <p role="alert" className="rounded-control border-2 border-accent bg-card p-4 text-body text-ink">
-        The map didn’t load. Check your connection, then close this form and open it again.
+      <p
+        role="alert"
+        className="rounded-control border-2 border-accent bg-card p-4 text-body text-ink"
+      >
+        The map didn’t load. Check your connection, then close this form and
+        open it again.
       </p>
     );
   }
 
   const move = (next: LatLng, source: PinSource, message: string) => {
     onPinChange(toPinPoint(next), source);
-    setAnnouncement(message);
+    // Clear first, so the same words ("Pin moved north.") are announced again on a second press.
+    setAnnouncement("");
+    setTimeout(() => setAnnouncement(message), 50);
   };
 
   return (
-    <APIProvider apiKey={apiKey} region="KE" language="en" onError={() => setLoadFailed(true)}>
+    <APIProvider
+      apiKey={apiKey}
+      region="KE"
+      language="en"
+      onError={() => setLoadFailed(true)}
+    >
       <div className="flex flex-col gap-4">
         <PlaceSearch
           onChoose={(place) => {
-            move(place.location, "search", "Pin placed at the address you chose. Check it on the map.");
+            move(
+              place.location,
+              "search",
+              "Pin placed at the address you chose. Check it on the map.",
+            );
             setFocusKey((k) => k + 1);
-            onPlaceChosen?.({ placeId: place.placeId, formattedAddress: place.formattedAddress });
+            onPlaceChosen?.({
+              placeId: place.placeId,
+              formattedAddress: place.formattedAddress,
+            });
           }}
         />
         <div className="flex flex-col gap-2">
           <p id="map-help" className="text-small text-ink-muted">
-            {point ? "Drag the pin to your gate or door, or tap the map to move it there." : "Search above, or tap the map where we should deliver."}
+            {point
+              ? "Drag the pin to your gate or door, or tap the map to move it there."
+              : "Search above, tap the map where we should deliver, or use the button below and then move the pin."}
           </p>
-          <MapView mapId={mapId} pin={point} focusKey={focusKey} onMove={(next) => move(next, "drag", "Pin moved.")} />
+          <MapView
+            mapId={mapId}
+            pin={point}
+            focusKey={focusKey}
+            onMove={(next) => move(next, "drag", "Pin moved.")}
+          />
         </div>
-        {point ? <NudgeButtons onNudge={(dLat, dLng, where) => move({ lat: point.lat + dLat, lng: point.lng + dLng }, "nudge", `Pin moved ${where}.`)} /> : null}
+        {point ? (
+          <NudgeButtons
+            onNudge={(dLat, dLng, where) =>
+              move(
+                { lat: point.lat + dLat, lng: point.lng + dLng },
+                "nudge",
+                `Pin moved ${where}.`,
+              )
+            }
+          />
+        ) : (
+          // A way to place the first pin without search or a map tap (keyboard, switch and screen-reader users; WCAG 2.5.7).
+          <CentrePinButton
+            onPlace={(centre) =>
+              move(
+                centre,
+                "nudge",
+                "Pin placed in the middle of the map. Move it with the buttons below.",
+              )
+            }
+          />
+        )}
         <p aria-live="polite" className="sr-only">
           {announcement}
         </p>
@@ -105,19 +161,68 @@ export default function AddressPicker({ apiKey, mapId, pin, onPinChange, onPlace
   );
 }
 
-function NudgeButtons({ onNudge }: { onNudge: (dLat: number, dLng: number, where: string) => void }) {
+function CentrePinButton({ onPlace }: { onPlace: (centre: LatLng) => void }) {
+  const map = useMap();
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className="self-start"
+      onClick={() => {
+        const centre = map?.getCenter();
+        onPlace(
+          centre ? { lat: centre.lat(), lng: centre.lng() } : DEFAULT_CENTER,
+        );
+      }}
+    >
+      Put the pin in the middle of the map
+    </Button>
+  );
+}
+
+function NudgeButtons({
+  onNudge,
+}: {
+  onNudge: (dLat: number, dLng: number, where: string) => void;
+}) {
+  const [size, setSize] = useState<keyof typeof STEPS>("small");
+  const step = STEPS[size];
   const buttons: [string, number, number][] = [
-    ["north", NUDGE_DEGREES, 0],
-    ["south", -NUDGE_DEGREES, 0],
-    ["west", 0, -NUDGE_DEGREES],
-    ["east", 0, NUDGE_DEGREES],
+    ["north", step, 0],
+    ["south", -step, 0],
+    ["west", 0, -step],
+    ["east", 0, step],
   ];
+  const distance = size === "small" ? "about 10 metres" : "about 100 metres";
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="text-small font-semibold text-ink">Move the pin a little (about 10 metres)</legend>
+      <legend className="text-small font-semibold text-ink">
+        Move the pin ({distance} a press)
+      </legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-small text-ink">
+        {(["small", "large"] as const).map((option) => (
+          <label key={option} className="flex min-h-11 items-center gap-2">
+            <input
+              type="radio"
+              name="pin-step"
+              checked={size === option}
+              onChange={() => setSize(option)}
+              className="size-5 accent-brand"
+            />
+            {option === "small" ? "Small steps (10 m)" : "Big steps (100 m)"}
+          </label>
+        ))}
+      </div>
       <div className="flex flex-wrap gap-2">
         {buttons.map(([where, dLat, dLng]) => (
-          <Button key={where} type="button" variant="outline" size="sm" onClick={() => onNudge(dLat, dLng, where)}>
+          <Button
+            key={where}
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onNudge(dLat, dLng, where)}
+          >
             {where[0]!.toUpperCase() + where.slice(1)}
           </Button>
         ))}
@@ -149,32 +254,40 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
   const [active, setActive] = useState(-1);
   const [failed, setFailed] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const token = useRef<google.maps.places.AutocompleteSessionToken | null>(null);
+  const token = useRef<google.maps.places.AutocompleteSessionToken | null>(
+    null,
+  );
   const request = useRef(0);
   /** The text a chosen place put in the box: not searched again (no new session, no list reopening). */
   const [chosenText, setChosenText] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!places || query.trim().length < MIN_QUERY || query === chosenText) return;
+    if (!places || query.trim().length < MIN_QUERY || query === chosenText)
+      return;
     const id = ++request.current;
     const timer = setTimeout(async () => {
       token.current ??= new places.AutocompleteSessionToken();
       try {
-        const { suggestions: results } = await places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-          input: query.trim(),
-          sessionToken: token.current,
-          includedRegionCodes: ["ke"],
-          region: "ke",
-          language: "en",
-          locationBias: SEARCH_BIAS,
-        });
+        const { suggestions: results } =
+          await places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+            input: query.trim(),
+            sessionToken: token.current,
+            includedRegionCodes: ["ke"],
+            region: "ke",
+            language: "en",
+            locationBias: SEARCH_BIAS,
+          });
         if (id !== request.current) return; // an older answer arriving late
         setFailed(false);
         setFound(
           results
             .flatMap((s) => (s.placePrediction ? [s.placePrediction] : []))
             .slice(0, MAX_SUGGESTIONS)
-            .map((prediction) => ({ id: prediction.placeId, text: prediction.text.text, prediction })),
+            .map((prediction) => ({
+              id: prediction.placeId,
+              text: prediction.text.text,
+              prediction,
+            })),
         );
         setActive(-1);
         setOpen(true);
@@ -189,7 +302,8 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
   }, [places, query, chosenText]);
 
   // Fewer than 3 letters, or the chosen place's own text: no list.
-  const suggestions = query.trim().length >= MIN_QUERY && query !== chosenText ? found : [];
+  const suggestions =
+    query.trim().length >= MIN_QUERY && query !== chosenText ? found : [];
 
   async function choose(suggestion: Suggestion) {
     setOpen(false);
@@ -204,7 +318,11 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
       setChosenText(text);
       setQuery(text);
       setFailed(false);
-      onChoose({ placeId: place.id, formattedAddress: place.formattedAddress ?? suggestion.text, location: { lat: location.lat(), lng: location.lng() } });
+      onChoose({
+        placeId: place.id,
+        formattedAddress: place.formattedAddress ?? suggestion.text,
+        location: { lat: location.lat(), lng: location.lng() },
+      });
     } catch {
       token.current = null;
       setFailed(true);
@@ -234,7 +352,7 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
 
   const expanded = open && suggestions.length > 0;
   const status = failed
-    ? "Address search isn’t working right now. You can place the pin on the map instead."
+    ? "Address search isn’t working right now. Tap the map, or use “Put the pin in the middle of the map”, then move the pin."
     : choosing
       ? "Finding that place…"
       : expanded
@@ -252,7 +370,9 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
         aria-autocomplete="list"
         aria-expanded={expanded}
         aria-controls={listId}
-        aria-activedescendant={expanded && active >= 0 ? `${listId}-${active}` : undefined}
+        aria-activedescendant={
+          expanded && active >= 0 ? `${listId}-${active}` : undefined
+        }
         aria-describedby={`${inputId}-hint`}
         placeholder="Estate, street or building"
         value={query}
@@ -266,34 +386,45 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
       <p id={`${inputId}-hint`} className="text-small text-ink-muted">
         Places in Kenya. Type at least 3 letters.
       </p>
-      <ul
-        id={listId}
-        role="listbox"
-        aria-label="Address suggestions"
+      <div
         hidden={!expanded}
         className="absolute top-full z-20 mt-1 w-full overflow-hidden rounded-control border-2 border-border-strong bg-card shadow-lg"
       >
-        {suggestions.map((suggestion, index) => (
-          <li
-            key={suggestion.id}
-            id={`${listId}-${index}`}
-            role="option"
-            aria-selected={index === active}
-            className="min-h-11 cursor-pointer px-4 py-2.5 text-body text-ink aria-selected:bg-tint"
-            // mousedown, not click: keeps focus in the input (blur would close the list first)
-            onMouseDown={(event) => {
-              event.preventDefault();
-              void choose(suggestion);
-            }}
-          >
-            {suggestion.text}
-          </li>
-        ))}
-        <li role="presentation" className="border-t border-border px-4 py-1.5 text-small text-ink-muted">
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Address suggestions"
+          aria-describedby={`${listId}-by`}
+        >
+          {suggestions.map((suggestion, index) => (
+            <li
+              key={suggestion.id}
+              id={`${listId}-${index}`}
+              role="option"
+              aria-selected={index === active}
+              className="min-h-11 cursor-pointer px-4 py-2.5 text-body text-ink aria-selected:bg-tint"
+              // mousedown, not click: keeps focus in the input (blur would close the list first)
+              onMouseDown={(event) => {
+                event.preventDefault();
+                void choose(suggestion);
+              }}
+            >
+              {suggestion.text}
+            </li>
+          ))}
+        </ul>
+        {/* Outside the listbox, which may contain only options. */}
+        <p
+          id={`${listId}-by`}
+          className="border-t border-border px-4 py-1.5 text-small text-ink-muted"
+        >
           Suggestions by Google
-        </li>
-      </ul>
-      <p aria-live="polite" className={failed ? "text-small font-semibold text-accent" : "sr-only"}>
+        </p>
+      </div>
+      <p
+        aria-live="polite"
+        className={failed ? "text-small font-semibold text-accent" : "sr-only"}
+      >
         {status}
       </p>
     </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { DeliveryQuote, DeliverySlot } from "@/features/checkout/checkout-api";
@@ -33,6 +33,7 @@ export function DeliveryStep({ quote, selectedSlot, notice, onContinue }: Delive
   const available = new Set(quote.slots.filter((s) => s.is_available).map((s) => s.id));
   const [slot, setSlot] = useState<string | null>(selectedSlot && available.has(selectedSlot) ? selectedSlot : null);
   const [missing, setMissing] = useState(false);
+  const slotsRef = useRef<HTMLDivElement>(null);
   const fee = quote.delivery_fee_kes === 0 ? "Free delivery" : `Delivery ${formatKESOrDash(quote.delivery_fee_kes)}`;
   const freeNote =
     quote.delivery_fee_kes > 0 && quote.free_delivery_threshold_kes !== null
@@ -41,7 +42,7 @@ export function DeliveryStep({ quote, selectedSlot, notice, onContinue }: Delive
 
   if (quote.has_stock_problems) {
     return (
-      <div role="alert">
+      <div>
         <Notice tone="warning" title="Some items aren’t available in the amounts in your basket">
           <p>Please update your basket first. Prices and stock are checked again when you order.</p>
           <a href="/basket" className="mt-1 inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-2">
@@ -86,7 +87,7 @@ export function DeliveryStep({ quote, selectedSlot, notice, onContinue }: Delive
           <p>Please check again tomorrow, or choose an address in another area.</p>
         </Notice>
       ) : (
-        <div className="flex flex-col gap-4">
+        <div ref={slotsRef} className="flex flex-col gap-4" role="group" aria-label="Delivery times" aria-describedby={missing ? "slot-missing" : undefined}>
           {days.map(([date, slots]) => (
             <fieldset key={date} className="flex flex-col gap-2">
               <legend className="mb-1 font-semibold text-ink">{formatDay(slots[0]!.starts_at)}</legend>
@@ -120,7 +121,7 @@ export function DeliveryStep({ quote, selectedSlot, notice, onContinue }: Delive
         </div>
       )}
       {missing ? (
-        <p role="alert" className="text-small font-semibold text-accent">
+        <p id="slot-missing" className="text-small font-semibold text-accent">
           Choose a delivery time.
         </p>
       ) : null}
@@ -130,7 +131,10 @@ export function DeliveryStep({ quote, selectedSlot, notice, onContinue }: Delive
           className="self-start"
           onClick={() => {
             if (slot && available.has(slot)) onContinue(slot);
-            else setMissing(true);
+            else {
+              setMissing(true);
+              slotsRef.current?.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus();
+            }
           }}
         >
           Continue to payment

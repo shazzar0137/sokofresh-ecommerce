@@ -169,7 +169,8 @@ test.describe("checkout", () => {
     await addAddress(page, { area: "ruaka", search: "ruaka", option: /Ruaka Square/ });
     await step(page, "Delivery time");
     await page.getByRole("button", { name: "Continue to payment" }).click();
-    await expect(page.getByRole("alert").filter({ hasText: "Choose a delivery time." })).toBeVisible();
+    await expect(page.getByRole("group", { name: "Delivery times" })).toHaveAccessibleDescription("Choose a delivery time.");
+    await expect(page.getByRole("radio", { disabled: false }).first()).toBeFocused();
     await page.getByRole("radio", { disabled: false }).first().check();
     await page.getByRole("button", { name: "Continue to payment" }).click();
     await step(page, "Payment");
@@ -193,7 +194,7 @@ test.describe("checkout", () => {
     await openCheckout(page);
     await addAddress(page, { area: "kilimani", search: "machakos", option: /Machakos Town/ });
     const alert = page.getByRole("alert").filter({ hasText: "Machakos County" });
-    await expect(alert).toBeFocused();
+    await expect(alert).toBeVisible();
     await expect(page.getByLabel("Address for the rider")).toHaveValue(/Machakos Town/);
     await expect(page.getByRole("checkbox", { name: "The pin is where the rider should come." })).not.toBeChecked();
   });
@@ -223,10 +224,11 @@ test.describe("checkout", () => {
     });
     await page.getByRole("button", { name: "Place order" }).click();
     const alert = page.getByRole("alert").filter({ hasText: "Prices have changed" });
-    await expect(alert).toBeFocused();
+    await expect(alert.getByRole("button", { name: "Use the new total" })).toBeFocused();
     await expect(alert.getByLabel("New order total")).toContainText("KES 190");
     await expect(page.getByRole("button", { name: "Place order" })).toHaveCount(0); // confirm first
     await page.getByRole("button", { name: "Use the new total" }).click();
+    await expect(page.getByRole("button", { name: "Place order" })).toBeFocused();
     await page.getByRole("button", { name: "Place order" }).click();
     // The stub's real total differs from the invented 190, so it answers price_changed itself:
     await expect(page.getByRole("alert").filter({ hasText: "Prices have changed" })).toBeVisible();
@@ -283,8 +285,8 @@ test.describe("checkout", () => {
     await page.getByRole("button", { name: "Review your order" }).click();
     await page.route("**/api/v1/orders", (route) => route.fulfill(problem(409, "slot_full", { totals: { subtotal_kes: 30, kit_savings_kes: 0, delivery_fee_kes: 250, total_kes: 280 } })));
     await page.getByRole("button", { name: "Place order" }).click();
-    await step(page, "Delivery time");
-    await expect(page.getByRole("alert").filter({ hasText: "just filled up" })).toBeVisible();
+    const heading = await step(page, "Delivery time");
+    await expect(heading).toHaveAccessibleDescription(/just filled up/);
     await expect(page.getByRole("radio", { checked: true })).toHaveCount(0);
   });
 
@@ -340,7 +342,7 @@ test.describe("checkout", () => {
     await expect(page.locator("[data-fake-pin]")).toHaveAttribute("data-lat", "-1.2931");
   });
 
-  for (const width of [360, 768, 1280]) {
+  for (const width of [320, 360, 768, 1280]) {
     test(`every step fits at ${width} px, also with 200% text`, async ({ page }) => {
       test.skip(test.info().project.name !== "chromium-desktop", "Widths are set here; one project is enough.");
       await page.setViewportSize({ width, height: 900 });
@@ -351,8 +353,16 @@ test.describe("checkout", () => {
       const fits = async (where: string) => {
         for (const size of ["100%", "200%"]) {
           await page.evaluate((s) => (document.documentElement.style.fontSize = s), size);
-          const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-          expect(overflow, `${where} at ${size} text`).toBeLessThanOrEqual(1);
+          const { overflow, wide } = await page.evaluate(() => {
+            const width = document.documentElement.clientWidth;
+            const wide = [...document.querySelectorAll("body *")]
+              .filter((el) => el.getBoundingClientRect().right > width + 1 || (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === "visible"))
+              .slice(-4)
+              .map((el) => `${el.tagName.toLowerCase()}[${(el.textContent ?? "").trim().slice(0, 30)}] r=${Math.round(el.getBoundingClientRect().right)} sw=${el.scrollWidth} cw=${el.clientWidth}`);
+            wide.unshift(`(by ${document.documentElement.scrollWidth - width}px)`);
+            return { overflow: document.documentElement.scrollWidth - width, wide };
+          });
+          expect(overflow, `${where} at ${size} text; too wide: ${wide.join(", ")}`).toBeLessThanOrEqual(1);
         }
         await page.evaluate(() => (document.documentElement.style.fontSize = ""));
       };
@@ -378,6 +388,23 @@ test.describe("checkout", () => {
       await fits("confirmation");
     });
   }
+
+  test("keyboard only: place the first pin without search or the map, move it in big steps", async ({ page }) => {
+    await fakeOutsideServices(page);
+    await signIn(page);
+    await addToBasket(page);
+    await openCheckout(page);
+    const form = page.getByRole("form", { name: "New delivery address" });
+    await form.getByLabel("Delivery area").selectOption("kilimani");
+    await form.getByLabel("Address for the rider").fill("Plot 7, Kilimani");
+    await form.getByRole("button", { name: "Put the pin in the middle of the map" }).press("Enter");
+    await form.getByRole("radio", { name: "Big steps (100 m)" }).check();
+    await form.getByRole("button", { name: "South" }).press("Enter");
+    await expect(page.locator("[data-fake-pin]")).toHaveAttribute("data-lat", /^-1\.287/);
+    await form.getByRole("checkbox", { name: "The pin is where the rider should come." }).check();
+    await form.getByRole("button", { name: "Save address" }).click();
+    await step(page, "Delivery time");
+  });
 
   test("orders: another customer's order is not found", async ({ page }) => {
     await fakeOutsideServices(page);
