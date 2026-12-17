@@ -15,8 +15,9 @@
 //     170 kB Brotli-11, all same-origin scripts loaded without interaction until
 //     the network is idle for 3 s at 360 px (Phase 6 plan §7, O-13 Option B,
 //     D-091; measured by scripts/measure-first-view.mjs; 1 kB = 1000 bytes).
-//     /basket and /sign-in are measured and reported (their budgets are set in
-//     Phase 6 Stage 3). The old initial-HTML gzip figure is printed as "legacy"
+//     /basket, /sign-in, /checkout and /orders (signed out) are measured and
+//     reported; their own budgets are proposed in the WS-4 completion report for
+//     the owner to set (plan §7). The old initial-HTML gzip figure is printed as "legacy"
 //     for comparison only; it is not the budget.
 //
 // Data: if nothing answers at BACKEND_ORIGIN, the test stub backend
@@ -37,7 +38,7 @@ const FIRST_VIEW_BUDGET_BYTES = 170_000;
 const FIRST_VIEW_TARGET_BYTES = 165_000;
 // The product page (D-084) is measured on a product the stub backend serves.
 const BUDGET_ROUTES = ["/", "/shop", "/meal-kits", "/products/sukuma-wiki"];
-const REPORTED_ROUTES = ["/basket", "/sign-in"];
+const REPORTED_ROUTES = ["/basket", "/sign-in", "/checkout", "/orders"];
 
 const failures = [];
 const fail = (msg) => failures.push(msg);
@@ -216,7 +217,7 @@ try {
     const budgeted = BUDGET_ROUTES.includes(r.path);
     const note = budgeted
       ? ` [budget ${kb(FIRST_VIEW_BUDGET_BYTES)} kB, target ${kb(FIRST_VIEW_TARGET_BYTES)} kB${r.brotli11 > FIRST_VIEW_TARGET_BYTES ? ": ABOVE TARGET" : ""}]`
-      : " [reported; budget set in Stage 3]";
+      : " [reported; own budget to be set by the owner]";
     console.log(`  ${formatRow(r)}${note}`);
     if (r.files === 0 || r.status !== 200)
       fail(
