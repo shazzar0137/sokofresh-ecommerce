@@ -1403,3 +1403,39 @@ def test_rb2_moved_line_stock_plus_one_after_the_customers_kit():
     assert moved["quantity"] == 3 and moved["counted_quantity"] == 3
     assert _line(body, "meal_kit")["counted_quantity"] == 2
     assert notice["quantity_capped"] == 1
+
+
+def test_rb1_moved_line_goes_last_even_if_the_customers_line_looks_newer():
+    """A customer line stamped ahead (another server's clock) still comes before
+    the moved line, and keeps its units when stock falls."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    user = UserFactory()
+    meal_kit = kit(parts=((1, 3), (1, 5)))
+    shared = meal_kit.items.order_by("id").first().product
+    client = _rb1_setup(user, [(meal_kit, 1)], [(shared, 2)])
+    BasketLine.objects.filter(basket__user=user).update(
+        created_at=timezone.now() + timedelta(minutes=5)
+    )
+    body, _notice = _merged(client, user)
+    assert [ln["kind"] for ln in body["lines"]] == ["product", "meal_kit"]
+    StockLevel.objects.filter(product=shared).update(quantity_available=2)
+    body = client.get(BASKET).json()
+    assert _line(body, "product")["counted_quantity"] == 2
+    assert _line(body, "meal_kit")["counted_quantity"] == 0
+
+
+def test_rb1_restocked_moved_product_line_does_not_take_the_customers_kit_units():
+    """Sold-out plain product moves (kept, unavailable); after restock it counts
+    only what the customer's kit leaves."""
+    user = UserFactory()
+    meal_kit = kit(parts=((2, 0),))
+    part = meal_kit.items.first().product
+    client = _rb1_setup(user, [(part, 3)], [(meal_kit, 1)])
+    body, _notice = _merged(client, user)
+    StockLevel.objects.filter(product=part).update(quantity_available=4)
+    body = client.get(BASKET).json()
+    assert _line(body, "meal_kit")["counted_quantity"] == 1
+    assert _line(body, "product")["counted_quantity"] == 2

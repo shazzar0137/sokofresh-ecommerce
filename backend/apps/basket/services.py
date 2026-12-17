@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
 from django.contrib.sessions.backends.db import SessionStore as DbSessionStore
@@ -414,7 +415,12 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
         }
 
         by_item = {(ln.product_id, ln.meal_kit_id): ln for ln in account_lines}
-        merged_at = timezone.now()  # one time: moved lines keep their guest order (by id)
+        # One time for all moved lines (they keep their guest order by id), and
+        # always after the customer's newest line, even if another app server's
+        # clock runs ahead (RB-1 review note).
+        merged_at = max(
+            [timezone.now()] + [ln.created_at + timedelta(microseconds=1) for ln in account_lines]
+        )
         for gl in guest_lines:
             target = by_item.get((gl.product_id, gl.meal_kit_id))
             item = gl.product or gl.meal_kit
