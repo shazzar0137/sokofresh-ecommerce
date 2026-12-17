@@ -122,9 +122,7 @@ test.describe("guest basket", () => {
     await expect(panel.getByRole("region", { name: "Basket summary" })).toContainText("Delivery to Kilimani");
     await expect(panel.getByText(/more for free delivery/)).toBeVisible();
 
-    await panel.getByRole("button", { name: "Checkout" }).click();
-    await expect(panel.getByText(/Checkout opens soon/)).toBeVisible();
-    await expect(page).toHaveURL(/\/shop/); // no checkout route
+    await expect(panel.getByRole("link", { name: "Checkout" })).toHaveAttribute("href", "/checkout");
 
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
@@ -364,7 +362,7 @@ test.describe("responsive: basket and sign-in", () => {
         // The basket's lines and Checkout are there and not cut off.
         await page.goto("/basket");
         if (zoom === "200%") await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-        const checkout = page.getByRole("button", { name: "Checkout" });
+        const checkout = page.getByRole("link", { name: "Checkout" });
         await checkout.scrollIntoViewIfNeeded();
         const box = (await checkout.boundingBox())!;
         expect(box.x).toBeGreaterThanOrEqual(0);
@@ -574,7 +572,7 @@ test.describe("all agreed widths: drawer, sign-in steps, Account menu (release g
       await ready(page);
       ({ overflow, wide } = await overflowOf(page));
       expect(overflow, `/basket: ${wide.join(" | ")}`).toBeLessThanOrEqual(0);
-      const checkout = page.getByRole("button", { name: "Checkout" });
+      const checkout = page.getByRole("link", { name: "Checkout" });
       await checkout.scrollIntoViewIfNeeded();
       await onScreen(await checkout.boundingBox(), width, "Checkout");
     });
@@ -598,3 +596,22 @@ test.describe("Account menu on phones (review A11Y-1)", () => {
   }
 });
 
+
+test.describe("Account panel lines up with its button on desktop widths (KI-035b)", () => {
+  for (const width of [1024, 1280, 1440]) {
+    test(`${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/shop");
+      await ready(page);
+      const button = page.getByRole("banner").getByRole("button", { name: "Account" });
+      await button.click();
+      const panel = page.locator("[data-account-panel]");
+      await expect(panel.getByRole("link", { name: "Sign in" })).toBeVisible();
+      const b = (await button.boundingBox())!;
+      const p = (await panel.boundingBox())!;
+      expect(Math.abs(p.x + p.width - (b.x + b.width)), "right edges").toBeLessThanOrEqual(2);
+      expect(p.y).toBeGreaterThanOrEqual(b.y + b.height);
+      expect(p.x).toBeGreaterThanOrEqual(0);
+    });
+  }
+});

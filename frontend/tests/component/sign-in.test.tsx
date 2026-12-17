@@ -380,6 +380,7 @@ describe("Account menu (F-1)", () => {
     await user.click(await screen.findByRole("button", { name: "Account" }));
     expect(await screen.findByText(/Signed in as/)).toHaveTextContent("Signed in as +2547*****111");
     expect(document.body).not.toHaveTextContent("712000111");
+    expect(screen.getByRole("link", { name: "Your orders" })).toHaveAttribute("href", "/orders"); // Phase 6
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("You are signed out. Your basket is saved in your account for next time."));
     // The account's basket is removed from the screen at once (SEC-5).

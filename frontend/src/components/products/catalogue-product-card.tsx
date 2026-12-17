@@ -28,6 +28,7 @@ export function CatalogueProductCard({
       tone={product.tone}
       headingLevel={headingLevel}
       isDemo={product.isDemo}
+      href={`/products/${product.slug}`}
       media={<ProductImage image={product.image} categorySlug={product.categorySlug} priority={priorityImage} />}
       action={
         <AddToBasketButton

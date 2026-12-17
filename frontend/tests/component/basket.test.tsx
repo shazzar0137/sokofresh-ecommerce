@@ -280,18 +280,10 @@ describe("BasketView (F-4)", () => {
     await waitFor(() => expect(screen.getByLabelText("Your basket")).toHaveFocus());
   });
 
-  it("Checkout explains that ordering opens soon (F-7) and creates nothing", async () => {
+  it("Checkout is a full-page link to /checkout (Phase 6; the checkout page has its own security policy)", async () => {
     await addThroughApi({ product: "sukuma-wiki" });
-    const user = userEvent.setup();
-    renderWithQuery(
-      <>
-        <BasketView zones={zones} mediaOrigins={[]} />
-        <BasketNoticeRegion />
-      </>,
-    );
-    await user.click(await screen.findByRole("button", { name: "Checkout" }));
-    expect(screen.getByRole("button", { name: "Checkout" })).toHaveAccessibleDescription(/Checkout opens soon/);
-    await waitFor(() => expect(status()).toHaveTextContent(/Checkout opens soon/));
+    renderWithQuery(<BasketView zones={zones} mediaOrigins={[]} />);
+    expect(await screen.findByRole("link", { name: "Checkout" })).toHaveAttribute("href", "/checkout");
   });
 
   it("an API error offers to try again", async () => {

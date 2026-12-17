@@ -56,3 +56,18 @@ export const privacyPolicyUrl: string | null = (() => {
   if (value.startsWith("/") && !value.startsWith("//") && !value.startsWith("/\\")) return value;
   return value.startsWith("https://") ? value : null;
 })();
+
+/**
+ * Google Maps browser key (ADR-0013), used only on the checkout address step.
+ * A browser key is public by design: Google restricts it to our web addresses
+ * and to the Maps JavaScript and Places APIs (plan Appendix A). The server key
+ * (Geocoding, Routes) belongs only to Django and never appears here. Empty →
+ * the address step says new addresses can't be added right now.
+ */
+export const googleMapsApiKey: string = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ?? "";
+
+/**
+ * Google Maps map ID (needed for the draggable Advanced Marker pin). Google's
+ * DEMO_MAP_ID works for development; production sets its own map ID.
+ */
+export const googleMapsMapId: string = process.env.NEXT_PUBLIC_GOOGLE_MAPS_MAP_ID?.trim() || "DEMO_MAP_ID";

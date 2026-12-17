@@ -60,8 +60,18 @@ async function measurePage(browser, baseUrl, path) {
     viewport: VIEWPORT,
     serviceWorkers: "block",
   });
+  // MEASURE_COOKIE="sessionid=…" measures a signed-in view (checkout); local measurement only.
+  if (process.env.MEASURE_COOKIE) {
+    await context.addCookies(
+      process.env.MEASURE_COOKIE.split(";").map((pair) => {
+        const [name, ...value] = pair.trim().split("=");
+        return { name, value: value.join("="), url: new URL(baseUrl).origin };
+      }),
+    );
+  }
   const page = await context.newPage();
   const origin = new URL(baseUrl).origin;
+  const crossOriginScripts = [];
   const scripts = new Map(); // url → { body, afterLoad }
   const prefetches = [];
   let inFlight = 0;
@@ -81,12 +91,19 @@ async function measurePage(browser, baseUrl, path) {
     inFlight = Math.max(0, inFlight - 1);
     lastActivity = Date.now();
   };
-  page.on("requestfailed", settle);
+  page.on("requestfailed", (request) => {
+    settle();
+    const url = new URL(request.url());
+    if (request.resourceType() === "script" && url.origin !== origin) crossOriginScripts.push(`${url.origin}${url.pathname} (did not load)`);
+  });
   page.on("requestfinished", (request) => {
     settle();
     if (request.resourceType() !== "script" || isPrefetch(request)) return;
     const url = new URL(request.url());
-    if (url.origin !== origin) return; // cross-origin (e.g. Turnstile) is not counted
+    if (url.origin !== origin) {
+      crossOriginScripts.push(url.origin + url.pathname); // reported, not counted (Turnstile, Google Maps)
+      return;
+    }
     const afterLoad = loaded;
     pending.push(
       request.response().then(async (response) => {
@@ -144,6 +161,7 @@ async function measurePage(browser, baseUrl, path) {
       brotli11: sum(files, "brotli11") - sum(beforeLoadFiles, "brotli11"),
     },
     prefetches,
+    crossOriginScripts,
     detail: files.sort((a, b) => b.brotli11 - a.brotli11),
   };
 }
@@ -167,7 +185,8 @@ export function formatRow(r) {
     `${r.path}: ${r.files} files, raw ${kb(r.raw)} kB, gzip-9 ${kb(r.gzip9)} kB, ` +
     `Brotli-11 ${kb(r.brotli11)} kB (before load ${r.beforeLoad.files} files ${kb(r.beforeLoad.brotli11)} kB, ` +
     `after load ${r.afterLoad.files} files ${kb(r.afterLoad.brotli11)} kB), Brotli-5 ${kb(r.brotli5)} kB` +
-    (r.prefetches.length ? `; ${r.prefetches.length} prefetches excluded` : "")
+    (r.prefetches.length ? `; ${r.prefetches.length} prefetches excluded` : "") +
+    (r.crossOriginScripts.length ? `; other-origin scripts not counted: ${[...new Set(r.crossOriginScripts)].join(", ")}` : "")
   );
 }
 export { kb };

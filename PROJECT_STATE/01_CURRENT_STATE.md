@@ -1,5 +1,7 @@
 # 01 Current State
 
+> **2026-12-17 (verified on `feature/phase-6-frontend`, not merged):** the frontend has a product page, checkout (signed in, Maps on the address step only) and order pages on contract v0.4.0. They are verified against the mocks only (contract tests, Vitest 891, Playwright). They are **not** verified against the real backend yet, because the checkout routes are in WS-3, not merged. Not deployable.
+
 _Last verified: 2026-12-16 (`origin/main` = `45c21cc`, PR #12 Phase 5 closeout docs on top of `5487b34`: Phase 5 merged by the owner on 2026-12-14 via PR #8, #11, #10; Phase 5 closed 2026-12-16. Report: `docs/PHASE_5_COMPLETION_REPORT.md`)_
 
 ## Verified on disk

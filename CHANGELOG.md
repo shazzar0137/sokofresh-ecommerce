@@ -2,6 +2,20 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-4, frontend product page and checkout] - 2026-12-17 (branch `feature/phase-6-frontend`, PR to `main`, not merged)
+
+### Added
+- Product page `/products/[slug]` (D-084); product cards link to it.
+- Checkout `/checkout` for signed-in customers: address (new addresses with a Google map pin, Kenya-only search), delivery time, payment timing, review and Place order, on contract v0.4.0 (D-095).
+- Order pages: confirmation, `/orders` and order detail with progress in plain words.
+- Header Shop and Meal kits links; "Your orders" in the Account panel.
+- `@vis.gl/react-google-maps` 1.10.2 (owner-approved), loaded only when the new-address form opens.
+
+### Changed
+- The basket's Checkout button opens the checkout ("Checkout opens soon" removed).
+- The checkout page alone allows Google Maps in its security policy.
+- The Account panel opens under its button on desktop widths (KI-035b).
+
 ## [Phase 6 WS-2, frontend Stage 0] - 2026-12-16 (branch `feature/phase-6-frontend-stage-0`, PR to `main`, not merged)
 
 ### Changed

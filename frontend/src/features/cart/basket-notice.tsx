@@ -4,7 +4,7 @@ import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 
 /**
  * One shared message area for basket and sign-in results ("Added Tomatoes
- * 1kg…", "Only 3 available…", "Checkout opens soon"), instead of a notice in
+ * 1kg…", "Only 3 available…"), instead of a notice in
  * every card (Phase 4 reviews UX-1, A11Y-4):
  *
  * - a single polite live region holding only the message text (the Dismiss

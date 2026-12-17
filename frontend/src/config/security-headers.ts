@@ -14,9 +14,14 @@
  * directive is strict. Revisit before launch (risk R-9): Next.js's
  * experimental Subresource Integrity option or nonces on dynamic pages only.
  *
- * Google Maps (ADR-0013) will need its domains added on the checkout route
- * only, when the AddressPicker is built. It must never load on the home page
- * or catalogue.
+ * Phase 6 (ADR-0013, WS-4): Google Maps is allowed on the checkout page only
+ * (`allowGoogleMaps`), with the hosts Google documents for the Maps JavaScript
+ * API (https://developers.google.com/maps/documentation/javascript/content-security-policy),
+ * written with https:// so plain-http copies are refused. Google's sample also
+ * lists 'unsafe-eval'; it is left out here (the page does not say it is needed)
+ * and must be confirmed with a real key before launch. It never loads on the
+ * home page or catalogue. Links to /checkout are full page loads, like
+ * /sign-in, because the browser keeps the CSP of the page it first loaded.
  *
  * Phase 5 (D-070, KI-015): Cloudflare Turnstile is allowed on the sign-in page
  * only, with exactly the two entries Cloudflare documents
@@ -29,6 +34,17 @@
 
 export const TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 
+/** Google Maps Platform hosts per directive (checkout page only). */
+export const GOOGLE_MAPS_SOURCES = {
+  "script-src": ["https://*.googleapis.com", "https://*.gstatic.com", "https://*.google.com", "https://*.ggpht.com", "https://*.googleusercontent.com", "blob:"],
+  "img-src": ["https://*.googleapis.com", "https://*.gstatic.com", "https://*.google.com", "https://*.googleusercontent.com"],
+  "connect-src": ["https://*.googleapis.com", "https://*.google.com", "https://*.gstatic.com", "data:", "blob:"],
+  "font-src": ["https://fonts.gstatic.com"],
+  "style-src": ["https://fonts.googleapis.com"],
+  "worker-src": ["blob:"],
+  "frame-src": ["https://*.google.com"],
+} as const;
+
 export interface SecurityHeaderOptions {
   /** `next dev`: React needs `eval` for its debugging tools. */
   isDev: boolean;
@@ -36,6 +52,8 @@ export interface SecurityHeaderOptions {
   isHttps: boolean;
   /** The sign-in page: allow the Turnstile widget (script and frame from Cloudflare). */
   allowTurnstile?: boolean;
+  /** The checkout page: allow Google Maps (address search and the pin map). */
+  allowGoogleMaps?: boolean;
 }
 
 export interface Header {
@@ -43,26 +61,28 @@ export interface Header {
   value: string;
 }
 
-export function buildContentSecurityPolicy({ isDev, isHttps, allowTurnstile = false }: SecurityHeaderOptions): string {
+export function buildContentSecurityPolicy({ isDev, isHttps, allowTurnstile = false, allowGoogleMaps = false }: SecurityHeaderOptions): string {
   const turnstile = allowTurnstile ? [TURNSTILE_ORIGIN] : [];
+  const maps = (name: keyof typeof GOOGLE_MAPS_SOURCES): string[] => (allowGoogleMaps ? [...GOOGLE_MAPS_SOURCES[name]] : []);
+  const frames = [...turnstile, ...maps("frame-src")];
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : []), ...turnstile],
+    "script-src": ["'self'", "'unsafe-inline'", ...(isDev ? ["'unsafe-eval'"] : []), ...turnstile, ...maps("script-src")],
     // Blocks inline event handlers such as <img onerror="…">, even though
     // 'unsafe-inline' allows inline <script> elements (review SEC-2).
     "script-src-attr": ["'none'"],
-    "style-src": ["'self'", "'unsafe-inline'"],
-    "img-src": ["'self'", "data:", "blob:"],
-    "font-src": ["'self'"],
+    "style-src": ["'self'", "'unsafe-inline'", ...maps("style-src")],
+    "img-src": ["'self'", "data:", "blob:", ...maps("img-src")],
+    "font-src": ["'self'", ...maps("font-src")],
     // API calls are same-origin (Next.js rewrites to Django).
-    "connect-src": ["'self'", ...(isDev ? ["ws:"] : [])],
-    "worker-src": ["'self'"],
+    "connect-src": ["'self'", ...(isDev ? ["ws:"] : []), ...maps("connect-src")],
+    "worker-src": ["'self'", ...maps("worker-src")],
     "manifest-src": ["'self'"],
     "object-src": ["'none'"],
     "base-uri": ["'self'"],
     "form-action": ["'self'"],
     "frame-ancestors": ["'none'"],
-    "frame-src": allowTurnstile ? turnstile : ["'none'"],
+    "frame-src": frames.length > 0 ? frames : ["'none'"],
   };
 
   const parts = Object.entries(directives).map(([name, values]) => `${name} ${values.join(" ")}`);

@@ -17,6 +17,7 @@
  * (type stripping). All values are invented test data.
  */
 import type { components } from "../../api/schema";
+import type { CheckoutDeps, CheckoutLine } from "./checkout";
 
 type S = components["schemas"];
 
@@ -25,6 +26,14 @@ export interface MockCatalogue {
   products: readonly S["ProductSummary"][];
   mealKits: readonly S["MealKit"][];
   deliveryZones: readonly S["DeliveryZone"][];
+}
+
+/** The store settings checkout reads (C-10); tests may switch the payment options off. */
+export interface MockCheckoutSettings {
+  allow_pay_now: boolean;
+  allow_pay_on_delivery: boolean;
+  payment_hold_minutes: number;
+  free_delivery_threshold_kes: number | null;
 }
 type Basket = S["Basket"];
 type BasketLine = S["BasketLine"];
@@ -317,7 +326,51 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
     };
   }
 
+  /**
+   * What the checkout mock (checkout.ts) needs from the basket: passed in by
+   * the caller, so this file keeps no runtime imports (Node loads it as is).
+   */
+  function checkoutDeps(settings: MockCheckoutSettings, { reserveStock = true }: { reserveStock?: boolean } = {}): CheckoutDeps {
+    const basketOf = (sid: string) => session(sid).basket;
+    const supplyMax = (sid: string, line: CheckoutLine) => {
+      const basket = basketOf(sid);
+      const shopHasNone = [...usage(line.kind, line.slug, 1).keys()].some((product) => stockOf(product) === 0);
+      if (!itemAvailable(line.kind, line.slug) || shopHasNone) return 0;
+      return maxFor(basket, line.kind, line.slug, line.id, true);
+    };
+    return {
+      customer: (sid) => session(sid).user?.phone ?? null,
+      lines: (sid) => basketOf(sid).lines.map(({ id, kind, slug, quantity }) => ({ id, kind, slug, quantity })),
+      clearBasket(sid) {
+        const basket = basketOf(sid);
+        basket.lines = [];
+        touch(basket);
+      },
+      zones: () => deliveryZones,
+      settings: () => settings,
+      priceOf,
+      kitSaving: (slug) => kitRecord(slug)?.saving_kes ?? 0,
+      canSupply: (sid, line) => line.quantity <= supplyMax(sid, line),
+      availableFor: (sid, line) => (mayShowExact(line.kind, line.slug) ? supplyMax(sid, line) : null),
+      names(kind, slug) {
+        const named = kind === "product" ? productBody(slug) : kitRecord(slug);
+        return { name_en: named?.name_en ?? slug, name_sw: named?.name_sw || null };
+      },
+      parts: (kind, slug) =>
+        kind === "meal_kit"
+          ? (kitRecord(slug)?.items ?? []).map((i) => ({ slug: i.product.slug, name_en: productBody(i.product.slug).name_en, name_sw: productBody(i.product.slug).name_sw, quantity: i.quantity }))
+          : [],
+      reserve(lines) {
+        if (!reserveStock) return;
+        for (const line of lines) {
+          for (const [product, units] of usage(line.kind, line.slug, line.quantity)) stockOverride.set(product, stockOf(product) - units);
+        }
+      },
+    };
+  }
+
   return {
+    checkoutDeps,
     /** Test hooks. */
     setPrice(slug: string, price: number) {
       priceOverride.set(slug, price);

@@ -212,6 +212,7 @@ export const storeSettings = {
   free_delivery_threshold_kes: 1500,
   allow_pay_now: true,
   allow_pay_on_delivery: true,
+  payment_hold_minutes: 30,
   // Contract v0.3.1 (FB-2), added by the backend session so the types still match;
   // the frontend decides how to use it.
   has_demo_data: false,
@@ -233,6 +234,23 @@ export function paginate<T>(items: readonly T[], page: number, pageSize: number,
  * A tiny stand-in for the backend's product search and filters (F-17), good
  * enough for tests: matches English/Swahili product and category names.
  */
+/** Extra detail for the product page (D-084); products not listed here get none. */
+const PRODUCT_DETAILS: Record<string, Pick<S["ProductDetail"], "description_en" | "description_sw" | "source">> = {
+  "sukuma-wiki": {
+    description_en: "Young collard greens picked this morning. Wash, chop finely and fry with onion and tomato.",
+    description_sw: null,
+    source: { slug: "kinangop-greens", name: "Kinangop Greens", kind: "farm", location: "Njabini", county: "Nyandarua", story: "A family farm growing greens on the Kinangop plateau since 2009." },
+  },
+};
+
+/** `GET /products/{slug}`: a listed product with its detail fields, or undefined (404). */
+export function productDetail(slug: string): S["ProductDetail"] | undefined {
+  const summary = products.find((p) => p.slug === slug);
+  if (!summary) return undefined;
+  const extra = PRODUCT_DETAILS[slug] ?? { description_en: null, description_sw: null, source: null };
+  return { ...summary, ...extra, images: summary.image ? [summary.image] : [] };
+}
+
 export function filterProducts(params: { q?: string | null; category?: string | null; ordering?: string | null }) {
   const q = params.q?.trim().toLowerCase();
   let list: S["ProductSummary"][] = products.filter((p) => !params.category || p.category.slug === params.category);

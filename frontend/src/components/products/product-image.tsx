@@ -44,6 +44,9 @@ export function ProductImage({
         fill
         sizes={sizes}
         preload={priority}
+        // Streamed after the shell, so the <head> preload may come too late (Next 16 docs): ask for it early too.
+        fetchPriority={priority ? "high" : undefined}
+        loading={priority ? "eager" : undefined}
         className={cn("object-cover", className)}
       />
     );

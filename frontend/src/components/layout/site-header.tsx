@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 
 import { BasketButton } from "@/components/navigation/basket-button";
@@ -60,7 +61,7 @@ export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, ba
           desktop while the source order stays the phone's (logo, buttons, area, search). */}
       <PageContainer className="relative flex flex-wrap items-center gap-x-4 gap-y-3 py-4 md:gap-x-6 md:py-5">
         <Logo />
-        <div className="ml-auto flex items-center gap-1 md:order-3 lg:order-4">
+        <div className="ml-auto flex items-center gap-1 md:order-4 lg:order-5">
           <AccountButton />
           {basket && basketCount === undefined ? (
             <LiveBasketButton zones={basket.zones} mediaOrigins={basket.mediaOrigins} />
@@ -69,13 +70,28 @@ export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, ba
           )}
         </div>
         {area ? (
-          <div className="-ml-2 w-full md:order-4 lg:order-2 lg:ml-0 lg:w-auto">{area}</div>
+          <div className="-ml-2 w-full md:order-5 lg:order-2 lg:ml-0 lg:w-auto">{area}</div>
         ) : null}
         <div className="w-full md:order-2 md:w-auto md:min-w-0 md:flex-[1_1_16rem] lg:order-3">
           <Suspense fallback={<SearchBoxFallback />}>
             <SearchBox />
           </Suspense>
         </div>
+        {/* UX-7: the two catalogue pages, on every width (last on phones, before Account from tablet up). */}
+        <nav aria-label="Main" className="-ml-3 w-full md:order-3 md:ml-0 md:w-auto lg:order-4">
+          <ul className="flex flex-wrap items-center gap-1">
+            <li>
+              <Link href="/shop" className="inline-flex min-h-11 items-center rounded-pill px-3 font-semibold text-ink hover:bg-tint">
+                Shop
+              </Link>
+            </li>
+            <li>
+              <Link href="/meal-kits" className="inline-flex min-h-11 items-center rounded-pill px-3 font-semibold text-ink hover:bg-tint">
+                Meal kits
+              </Link>
+            </li>
+          </ul>
+        </nav>
       </PageContainer>
     </header>
   );
