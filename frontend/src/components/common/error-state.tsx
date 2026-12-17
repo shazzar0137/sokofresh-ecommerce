@@ -16,7 +16,8 @@ export interface ErrorStateProps {
   /** Extra actions, e.g. a "Try again" link on server-rendered pages (no onRetry there). */
   action?: ReactNode;
   className?: string;
-  headingLevel?: 2 | 3;
+  /** 1 when the state is the whole page (it then carries the page's only h1). */
+  headingLevel?: 1 | 2 | 3;
 }
 
 /**
@@ -33,7 +34,7 @@ export function ErrorState({
   className,
   headingLevel = 2,
 }: ErrorStateProps) {
-  const H = headingLevel === 2 ? "h2" : "h3";
+  const H = headingLevel === 1 ? "h1" : headingLevel === 2 ? "h2" : "h3";
   return (
     <div
       role="alert"

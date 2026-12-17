@@ -2,7 +2,7 @@ import { http, HttpResponse } from "msw/http";
 
 import type { components } from "@/api/schema";
 
-import { categories, deliveryZones, filterProducts, mealKits, paginate, products, storeSettings } from "./fixtures/catalogue";
+import { categories, deliveryZones, filterProducts, mealKits, paginate, productDetail, products, storeSettings } from "./fixtures/catalogue";
 import { createMockStore, type MockResponse, type MockStore } from "./fixtures/store";
 
 /**
@@ -108,6 +108,12 @@ export const handlers = [
 
   http.get("*/api/v1/store-settings", () => HttpResponse.json(storeSettings, { headers: mockHeaders })),
 
+  http.get("*/api/v1/products/:slug", ({ params }) => {
+    const slug = String(params.slug);
+    if (slug === "fail-503") return problem(503, "service_unavailable");
+    const detail = productDetail(slug);
+    return detail ? HttpResponse.json(detail, { headers: mockHeaders }) : problem(404, "not_found");
+  }),
   http.get("*/api/v1/products", ({ request }) => {
     const url = new URL(request.url);
     const q = url.searchParams.get("q");

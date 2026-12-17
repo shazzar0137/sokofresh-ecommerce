@@ -22,6 +22,7 @@ import {
   mealKits,
   paginate,
   storeSettings,
+  productDetail,
   products,
 } from "../../../src/mocks/fixtures/catalogue.ts";
 import { createMockStore } from "../../../src/mocks/fixtures/store.ts";
@@ -48,6 +49,17 @@ function paging(url, defaultSize) {
 
 function catalogue(req, res, url) {
   if (req.method !== "GET") return false;
+  const productSlug = /^\/api\/v1\/products\/([^/]+)$/.exec(url.pathname)?.[1];
+  if (productSlug !== undefined) {
+    if (productSlug === "fail-503") {
+      problem(res, 503, "service_unavailable", { "Retry-After": "5" });
+      return true;
+    }
+    const detail = productDetail(decodeURIComponent(productSlug));
+    if (detail) json(res, 200, detail, { "Cache-Control": "public, max-age=30" });
+    else problem(res, 404, "not_found");
+    return true;
+  }
   switch (url.pathname) {
     case "/api/v1/categories":
       json(res, 200, categories);

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useId, type ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -42,6 +43,8 @@ export interface ProductCardProps {
   isDemo?: boolean;
   headingLevel?: 2 | 3;
   className?: string;
+  /** The product's page (D-084): the name becomes a link to it. */
+  href?: string;
 }
 
 export function ProductCard({
@@ -61,6 +64,7 @@ export function ProductCard({
   headingLevel = 3,
   className,
   isDemo = false,
+  href,
 }: ProductCardProps) {
   const H = headingLevel === 2 ? "h2" : "h3";
   const headingId = useId();
@@ -81,7 +85,13 @@ export function ProductCard({
       </div>
       <div className="flex flex-1 flex-col gap-1 p-3 md:p-4">
         <H id={headingId} lang={nameLang} className="font-display text-product font-extrabold wrap-anywhere text-ink">
-          {name}
+          {href ? (
+            <Link href={href} className="underline-offset-4 hover:underline focus-visible:underline">
+              {name}
+            </Link>
+          ) : (
+            name
+          )}
         </H>
         <OriginLine localName={localName} localNameLang={localNameLang} origin={origin} />
         {unit && !name.toLocaleLowerCase().includes(unit.toLocaleLowerCase()) ? (

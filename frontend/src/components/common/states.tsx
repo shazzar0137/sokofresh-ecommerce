@@ -35,11 +35,12 @@ export interface EmptyStateProps {
   icon?: ReactNode;
   className?: string;
   /** Heading level for the title (keeps the page outline correct). */
-  headingLevel?: 2 | 3;
+  /** 1 when the state is the whole page (it then carries the page's only h1). */
+  headingLevel?: 1 | 2 | 3;
 }
 
 export function EmptyState({ title, description, action, icon, className, headingLevel = 2 }: EmptyStateProps) {
-  const H = headingLevel === 2 ? "h2" : "h3";
+  const H = headingLevel === 1 ? "h1" : headingLevel === 2 ? "h2" : "h3";
   return (
     <div className={cn("flex flex-col items-center gap-3 rounded-card bg-tint px-6 py-10 text-center", className)}>
       <span aria-hidden="true" className="text-ink-muted [&_svg]:size-8">

@@ -11,7 +11,7 @@
 //     testimonial is development-only and must be deleted before launch, D-6),
 //   - MSW code is present in .next/static,
 //   - the storefront server key (or its header name) is in .next/static (D-061),
-//   - the first-view JavaScript of /, /shop or /meal-kits is over the budget:
+//   - the first-view JavaScript of /, /shop, /meal-kits or a product page is over the budget:
 //     170 kB Brotli-11, all same-origin scripts loaded without interaction until
 //     the network is idle for 3 s at 360 px (Phase 6 plan §7, O-13 Option B,
 //     D-091; measured by scripts/measure-first-view.mjs; 1 kB = 1000 bytes).
@@ -35,7 +35,8 @@ const BASE = `http://localhost:${PORT}`;
 const FIRST_VIEW_BUDGET_BYTES = 170_000;
 /** Working target with headroom for Phase 6 work (plan §7); reported, not enforced. */
 const FIRST_VIEW_TARGET_BYTES = 165_000;
-const BUDGET_ROUTES = ["/", "/shop", "/meal-kits"];
+// The product page (D-084) is measured on a product the stub backend serves.
+const BUDGET_ROUTES = ["/", "/shop", "/meal-kits", "/products/sukuma-wiki"];
 const REPORTED_ROUTES = ["/basket", "/sign-in"];
 
 const failures = [];

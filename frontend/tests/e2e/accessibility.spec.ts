@@ -11,6 +11,10 @@ const PAGES = [
   "/shop?q=fail-503",
   "/meal-kits",
   "/basket",
+  "/products/sukuma-wiki",
+  "/products/ripe-bananas",
+  "/products/no-such-product",
+  "/products/fail-503",
   "/design-system",
   "/no-such-page",
 ];
@@ -36,7 +40,7 @@ test("every page has exactly one h1 and a main landmark", async ({ page }) => {
 });
 
 test("interactive targets are at least 24×24 CSS px (WCAG 2.5.8)", async ({ page }) => {
-  for (const path of ["/", "/shop", "/meal-kits", "/basket", "/design-system"]) {
+  for (const path of ["/", "/shop", "/meal-kits", "/basket", "/products/sukuma-wiki", "/design-system"]) {
     await page.goto(path);
     // Catalogue pages: measure after the streamed sections have arrived (no loading
     // placeholders left). The design-system page shows a loading placeholder on purpose.
@@ -60,7 +64,7 @@ test("interactive targets are at least 24×24 CSS px (WCAG 2.5.8)", async ({ pag
 
 test("content reflows at 320 CSS px (equivalent to 400% zoom, WCAG 1.4.10)", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  for (const path of ["/", "/shop", "/meal-kits", "/basket", "/design-system"]) {
+  for (const path of ["/", "/shop", "/meal-kits", "/basket", "/products/sukuma-wiki", "/design-system"]) {
     await page.goto(path);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, path).toBeLessThanOrEqual(0);
