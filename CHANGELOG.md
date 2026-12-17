@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
-## [Phase 6 WS-3 backend, Milestones 1–2] - 2026-12-17 (`feature/phase-6-backend`, not merged)
+## [Phase 6 WS-3 backend, Milestones 1–3] - 2026-12-17 (`feature/phase-6-backend`, not merged)
 
 ### Fixed
 - Basket merge (RB-1/RB-2): guest lines moved at sign-in now join after the customer's own lines, so a restocked or recounted product never moves units from the customer's lines to a moved line.
@@ -10,6 +10,15 @@ All notable changes to this project are recorded here. Newest entries first.
 ### Added
 - Contract **v0.4.0 draft** (not agreed): addresses, delivery quote and slots, placing orders (Idempotency-Key, 201/200/422 rules, 409 precedence with fresh totals), order list and detail; new problem codes; the endpoints answer 501 until built.
 - `StoreSettings.payment_hold_minutes` (10–120, default 30; A-1, D-093), in admin and `GET /store-settings`.
+- Contract v0.4.0 agreed (Architect and owner); per-customer limits on address saves and the quote.
+- Order, line, reservation and status-history tables (database rules; history append-only); addresses and delivery slots.
+- GeoService (Google Geocoding/Routes behind one interface; fake for development and CI; production refuses the fake).
+- Saved addresses API with the server-side pin check; delivery quote and slots; slot admin; demo slots and dispatch point.
+
+### Security (Milestone 3 reviews)
+- A pin change racing another change of the same address can no longer save a pin/zone pair that was never checked: under the row lock the pin and zone are compared with the checked ones, and the check runs again (up to 3 times, then 503 `geo_unavailable`, nothing saved).
+- Google errors no longer carry the request URL (and so the Maps key) in the chained exception; logs mask `key=` in URLs; an odd Google answer is a 503, not a 500.
+- More database rules: status-history statuses, order `expired` only for pay now, order pin range, stock-movement sign by reason (orders 0003, inventory 0005).
 
 ## [Phase 5 frontend, integration review §18] - 2026-12-12 (PR #9, not merged)
 

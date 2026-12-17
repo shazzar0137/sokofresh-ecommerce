@@ -116,9 +116,9 @@ Guests and signed-in customers. Writes need `X-CSRFToken`, guests included. Ever
 
 Rules: prices and totals always come from the catalogue (never from the request); stock is checked across the whole basket (kits count their items) but **never reserved**; unavailable lines stay in the basket but are not counted; warnings explain what changed (`unavailable`, `limited_stock`, `price_changed`, `zone_unavailable`, `basket_merged`). At sign-in the guest basket is merged into the account basket (quantities added and capped; the most recently changed basket's area wins). Limit: 60 basket writes per minute. A guest basket lives **30 days since its last change** (every write restarts the session's 30 days, D-078); idle guest baskets are deleted by `purge_guest_baskets`. `insufficient_stock` / `limited_stock` give an exact number only at or below the low-stock number (D-079). An inactive delivery area is ignored with a warning (`zone_unavailable`).
 
-## Endpoints (Phase 6: checkout and orders, contract v0.4.0 **draft**)
+## Endpoints (Phase 6: checkout and orders, contract v0.4.0, agreed)
 
-Signed-in customers only; writes need `X-CSRFToken`. Until built, each answers **501 `not_implemented`** (after the sign-in and CSRF checks). Shapes, statuses and examples: the contract; semantics: `shared/documentation/CONTRACTS.md` ("Phase 6: contract v0.4.0 draft").
+Signed-in customers only; writes need `X-CSRFToken`. **Built (Milestone 3):** addresses, quote, slots. Orders still answer **501 `not_implemented`** (after the sign-in and CSRF checks) until built. Address saves/changes/deletes are limited to 20 per hour and quotes to 60 per hour per customer (429). Shapes, statuses and examples: the contract; semantics: `shared/documentation/CONTRACTS.md` ("Phase 6: contract v0.4.0 draft").
 
 | Method and path | Purpose |
 |---|---|

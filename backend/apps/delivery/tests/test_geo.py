@@ -187,3 +187,58 @@ def test_google_hosts_are_on_the_outbound_allow_list(settings):
     assert {"maps.googleapis.com", "routes.googleapis.com"} <= set(
         settings.OUTBOUND_HTTP_ALLOWED_HOSTS
     )
+
+
+# --- M3 security review SEC-002 / SEC-003 ----------------------------------------------
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [403, 500])
+def test_a_google_error_does_not_carry_the_key_onward(google, status):
+    """httpx puts the whole URL (key included) in its error text; the error we
+    raise must not chain it, so no traceback or error report can show the key."""
+    respx.get(GEOCODE).mock(return_value=httpx.Response(status))
+    with pytest.raises(GeoUnavailable) as caught:
+        google.geocode(*KILIMANI)
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__ is True
+    assert "test-key-not-real" not in str(caught.value)
+
+
+@respx.mock
+def test_a_routes_error_does_not_carry_the_key_onward(google):
+    respx.post(ROUTES).mock(return_value=httpx.Response(500))
+    with pytest.raises(GeoUnavailable) as caught:
+        google.eta_minutes(KILIMANI, THIKA)
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__ is True
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "body",
+    [
+        [],  # an array, not an object
+        {"status": "OK", "results": "nope"},
+        {"status": "OK", "results": [None]},
+        {"status": "OK", "results": [{"address_components": [None]}]},
+        {
+            "status": "OK",
+            "results": [
+                {"address_components": [{"long_name": 7, "types": ["administrative_area_level_1"]}]}
+            ],
+        },
+    ],
+)
+def test_a_strange_google_answer_is_unavailable_not_a_crash(google, body):
+    respx.get(GEOCODE).mock(return_value=httpx.Response(200, json=body))
+    with pytest.raises(GeoUnavailable):
+        google.geocode(*KILIMANI)
+
+
+def test_log_redaction_hides_a_key_in_a_url():
+    from apps.core.logging import redact
+
+    text = "GET https://maps.googleapis.com/maps/api/geocode/json?latlng=1,2&key=AIzaSECRET9 failed"
+    assert "AIzaSECRET9" not in redact(text)
+    assert "key=[redacted]" in redact(text)
+    assert redact("the key=value in prose") == "the key=value in prose"

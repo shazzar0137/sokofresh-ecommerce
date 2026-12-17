@@ -83,6 +83,24 @@ def test_only_pay_now_orders_await_payment():
     _refused(lambda: make_order(UserFactory(), status="awaiting_payment"))
 
 
+def test_only_pay_now_orders_expire():
+    _refused(lambda: make_order(UserFactory(), status="expired"))
+    make_order(
+        UserFactory(),
+        payment_timing="pay_now",
+        status="expired",
+        reserved_until=timezone.now(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("latitude", "longitude"),
+    [(Decimal("90.000001"), Decimal("36")), (Decimal("-1"), Decimal("-180.000001"))],
+)
+def test_order_pin_must_be_on_the_globe(latitude, longitude):
+    _refused(lambda: make_order(UserFactory(), latitude=latitude, longitude=longitude))
+
+
 @pytest.mark.parametrize("bad", ["paid", "", "CONFIRMED"])
 def test_status_must_be_known(bad):
     _refused(lambda: make_order(UserFactory(), status=bad))
@@ -185,6 +203,17 @@ def test_the_database_refuses_a_second_reserve_movement():
     _refused(lambda: _movement(reservation.product, "order_reserved", reservation, change=-2))
 
 
+@pytest.mark.parametrize(
+    ("reason", "wrong_change"),
+    [("order_reserved", 2), ("order_cancelled", -2), ("order_expired", -2)],
+)
+def test_order_movement_sign_matches_its_reason(reason, wrong_change):
+    """DB review M3: a reversed sign would take stock twice instead of returning it."""
+    reservation = _reservation()
+    _refused(lambda: _movement(reservation.product, reason, reservation, change=wrong_change))
+    _movement(reservation.product, reason, reservation, change=-wrong_change)
+
+
 def test_order_movements_name_their_reservation_and_others_do_not():
     reservation = _reservation()
     _refused(lambda: _movement(reservation.product, "order_reserved", None))
@@ -232,6 +261,27 @@ def test_status_event_rules():
         source="command",
         reason="hold_ended",
     )
+
+
+@pytest.mark.parametrize(
+    ("from_status", "to_status"),
+    [
+        ("", "preparing"),  # placement lands only in awaiting_payment or confirmed
+        ("", "paid"),
+        ("shipped", "confirmed"),
+        ("confirmed", "confirmed"),  # not a change
+    ],
+)
+def test_status_event_statuses_are_checked(from_status, to_status):
+    order = make_order(UserFactory())
+    _refused(lambda: _event(order, from_status=from_status, to_status=to_status))
+
+
+def test_status_history_reads_in_write_order():
+    order = make_order(UserFactory())
+    first = _event(order)
+    second = _event(order, from_status="confirmed", to_status="preparing")
+    assert list(order.events.all()) == [first, second]
 
 
 # --- Addresses and slots -------------------------------------------------------------

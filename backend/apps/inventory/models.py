@@ -139,6 +139,16 @@ class StockMovement(models.Model):
                 ),
                 name="inventory_movement_reservation_matches_reason",
             ),
+            # Reserving takes stock away; releasing gives it back (a reversed sign
+            # would silently take it twice).
+            models.CheckConstraint(
+                condition=~Q(reason="order_reserved") | Q(change__lt=0),
+                name="inventory_movement_reserve_is_negative",
+            ),
+            models.CheckConstraint(
+                condition=~Q(reason__in=["order_cancelled", "order_expired"]) | Q(change__gt=0),
+                name="inventory_movement_release_is_positive",
+            ),
             # A-2: stock comes back at most once per reservation, even after a bug.
             models.UniqueConstraint(
                 fields=["reservation"],

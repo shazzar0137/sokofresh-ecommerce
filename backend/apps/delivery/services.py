@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 from django.contrib.auth import get_user_model
@@ -98,7 +99,8 @@ def within_fast_radius(latitude, longitude) -> bool:
 
 
 def _lock_customer(customer) -> None:
-    get_user_model().objects.select_for_update().filter(pk=customer.pk).first()
+    # no_key: does not block inserts that reference the user (FOR KEY SHARE).
+    get_user_model().objects.select_for_update(no_key=True).filter(pk=customer.pk).first()
 
 
 def create_address(customer, data: dict) -> Address:
@@ -141,34 +143,62 @@ def customer_address(customer, public_id) -> Address:
     return address
 
 
+UPDATE_ATTEMPTS = 3
+
+
 def update_address(customer, public_id, data: dict) -> Address:
-    address = customer_address(customer, public_id)
+    """Change an address. A pin or zone change is checked against Google first
+    (outside the transaction); under the row lock the pin and zone are compared
+    with the ones checked, and if a parallel change moved them the check runs
+    again, so a pin/zone pair that was never checked is never saved."""
+    from django.http import Http404
+
     moving = any(name in data for name in PIN_FIELDS)
-    zone = address.zone
-    if moving:
-        if data.get("pin_confirmed") is not True:
-            raise field_error("pin_confirmed", "Confirm the new pin on the map first.")
-        zone = resolve_zone(data["zone"]) if "zone" in data else address.zone
-        if not zone.is_active:
-            raise CheckoutError(
-                409, "zone_unavailable", "We don't deliver to this area at the moment."
-            )
-        check_pin(
-            zone, data.get("latitude", address.latitude), data.get("longitude", address.longitude)
-        )
-    with transaction.atomic():
-        address = Address.objects.select_for_update().get(pk=address.pk)
-        for name in ("label", "address_text", "landmark", "latitude", "longitude"):
-            if name in data:
-                setattr(address, name, data[name])
-        if "place_id" in data:
-            address.place_id = data["place_id"] or ""
+    if moving and data.get("pin_confirmed") is not True:
+        customer_address(customer, public_id)  # 404 first for another customer's id
+        raise field_error("pin_confirmed", "Confirm the new pin on the map first.")
+    for _attempt in range(UPDATE_ATTEMPTS):
+        address = customer_address(customer, public_id)
+        zone = address.zone
+        checked = None
         if moving:
-            address.zone = zone
-            address.county = zone.county
-        address.save()
-    address.zone = zone
-    return address
+            zone = resolve_zone(data["zone"]) if "zone" in data else address.zone
+            if not zone.is_active:
+                raise CheckoutError(
+                    409, "zone_unavailable", "We don't deliver to this area at the moment."
+                )
+            latitude = data.get("latitude", address.latitude)
+            longitude = data.get("longitude", address.longitude)
+            check_pin(zone, latitude, longitude)
+            checked = (Decimal(latitude), Decimal(longitude), zone.pk)
+        with transaction.atomic():
+            locked = (
+                Address.objects.select_for_update().filter(pk=address.pk, customer=customer).first()
+            )
+            if locked is None:
+                raise Http404
+            if moving:
+                final = (
+                    Decimal(data.get("latitude", locked.latitude)),
+                    Decimal(data.get("longitude", locked.longitude)),
+                    zone.pk if "zone" in data else locked.zone_id,
+                )
+                if final != checked:
+                    continue  # a parallel change moved the pin or zone: check again
+            for name in ("label", "address_text", "landmark", "latitude", "longitude"):
+                if name in data:
+                    setattr(locked, name, data[name])
+            if "place_id" in data:
+                locked.place_id = data["place_id"] or ""
+            if moving:
+                locked.zone = zone
+                locked.county = zone.county
+            locked.save()
+        locked.zone = zone if moving else address.zone
+        return locked
+    raise CheckoutError(
+        503, "geo_unavailable", "We can't check the pin right now. Please try again shortly."
+    )
 
 
 def delete_address(customer, public_id) -> None:

@@ -32,10 +32,12 @@ logger = logging.getLogger(__name__)
 SLOT_DAYS = 7
 
 
-def active_orders_q(now) -> Q:
-    """Orders that hold a slot place at ``now``."""
-    return ~Q(orders__status__in=["cancelled", "expired"]) & ~Q(
-        orders__status="awaiting_payment", orders__reserved_until__lte=now
+def active_orders_q(now, prefix: str = "orders__") -> Q:
+    """Orders that hold a slot place at ``now``. One predicate for the quote's
+    count (``prefix="orders__"``, from DeliverySlot) and for placement's count
+    under the slot lock (``prefix=""``, from Order), so the two never drift."""
+    return ~Q(**{f"{prefix}status__in": ["cancelled", "expired"]}) & ~Q(
+        **{f"{prefix}status": "awaiting_payment", f"{prefix}reserved_until__lte": now}
     )
 
 

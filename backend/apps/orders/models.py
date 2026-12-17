@@ -26,6 +26,20 @@ def new_reference() -> str:
     return "SF-" + "".join(secrets.choice(REFERENCE_ALPHABET) for _ in range(REFERENCE_LENGTH))
 
 
+ORDER_STATUS_VALUES = [
+    "awaiting_payment",
+    "confirmed",
+    "preparing",
+    "out_for_delivery",
+    "delivered",
+    "cancelled",
+    "expired",
+]
+# Placement writes the first event: pay now waits for payment, pay on delivery
+# is confirmed at once.
+PLACEMENT_STATUSES = ["awaiting_payment", "confirmed"]
+
+
 class Order(models.Model):
     class Status(models.TextChoices):
         AWAITING_PAYMENT = "awaiting_payment", "Waiting for payment"
@@ -109,17 +123,7 @@ class Order(models.Model):
                 condition=Q(reference__regex=REFERENCE_REGEX), name="order_reference_format"
             ),
             models.CheckConstraint(
-                condition=Q(
-                    status__in=[
-                        "awaiting_payment",
-                        "confirmed",
-                        "preparing",
-                        "out_for_delivery",
-                        "delivered",
-                        "cancelled",
-                        "expired",
-                    ]
-                ),
+                condition=Q(status__in=ORDER_STATUS_VALUES),
                 name="order_status_valid",
             ),
             models.CheckConstraint(
@@ -161,6 +165,18 @@ class Order(models.Model):
                 name="order_total_adds_up",
             ),
             models.CheckConstraint(condition=~Q(address_text=""), name="order_address_set"),
+            # Only pay-now orders can run out of payment time (defence in depth).
+            models.CheckConstraint(
+                condition=~Q(status="expired") | Q(payment_timing="pay_now"),
+                name="order_expired_is_pay_now",
+            ),
+            models.CheckConstraint(
+                condition=Q(latitude__gte=-90) & Q(latitude__lte=90), name="order_latitude_range"
+            ),
+            models.CheckConstraint(
+                condition=Q(longitude__gte=-180) & Q(longitude__lte=180),
+                name="order_longitude_range",
+            ),
         ]
 
     def __str__(self) -> str:
@@ -288,8 +304,19 @@ class OrderStatusEvent(models.Model):
     )
 
     class Meta:
-        ordering = ("order", "changed_at", "id")
+        # By id: per-order writes are serialised by the order row lock, so id
+        # order is change order even if the wall clock steps back.
+        ordering = ("order", "id")
         constraints = [
+            models.CheckConstraint(
+                condition=Q(to_status__in=ORDER_STATUS_VALUES), name="status_event_to_valid"
+            ),
+            # Empty from_status only for placement, and only into a placement status.
+            models.CheckConstraint(
+                condition=(Q(from_status="") & Q(to_status__in=PLACEMENT_STATUSES))
+                | (Q(from_status__in=ORDER_STATUS_VALUES) & ~Q(from_status=F("to_status"))),
+                name="status_event_from_valid",
+            ),
             models.CheckConstraint(
                 condition=Q(actor_kind__in=["customer", "staff", "system"]),
                 name="status_event_actor_kind_valid",

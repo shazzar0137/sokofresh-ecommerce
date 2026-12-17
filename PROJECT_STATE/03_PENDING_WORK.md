@@ -87,7 +87,11 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 
 ## Phase 5 carry-forward (register: `docs/PHASE_5_COMPLETION_REPORT.md` §7; keep each at its own timing)
 - [x] **Phase 6, first backend task (done 2026-12-17, WS-3 M1, `feature/phase-6-backend`):** RB-1 (moved kit with a sold-out part can take the customer's stock) + RB-2 (stock + 1 test).
-- [ ] **WS-3 M2: contract v0.4.0 draft** published 2026-12-17 (501 stubs, CONTRACTS.md CD-1…CD-8): **Architect review + owner approval** needed before WS-3 M3 (models, GeoService, addresses, quote, slots), M4 (reservation/expiry), M5 (place order), M6 (race test), M7 (status history, reads, admin), M8 (integration).
+- [x] **WS-3 M2: contract v0.4.0** agreed 2026-12-17 (Architect + owner, CD-1…CD-9).
+- [x] **WS-3 M3** (2026-12-17): models, GeoService, addresses, quote, slots, slot admin; two reviews, findings fixed.
+- [ ] **WS-3 M4** reservation and expiry (build stock movements from the reservation row + test: DB review M4), M5 place order (reuse `active_orders_q(now, prefix="")`; GET uppercases/strips the reference), M6 race test, M7 status history, reads, admin, M8 integration.
+- [ ] **Architect: CD-10 proposal** — quote re-checks the fast radius and answers 422 `address_outside_zone` (KI-037). Owner/Architect: address audit (KI-038). Restrict the production Maps key to Geocoding + Routes and the server IPs (deploy, Phase 8).
+- [ ] Re-measure the first-view JS budget after PR #16 and the WS-3 PR are both in main (Architect note).
 - [ ] Frontend (WS-4): review placeholder wording for the v0.4.0 error codes in `frontend/src/api/errors.ts` (server codes now derived from `USER_MESSAGES` minus client codes, to stay under the JS budget).
 - [ ] WS-2: first-view JS is 169.9 KB of 170 KB on `feature/phase-6-backend` (was just under on `main`); little room left.
 - [ ] **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007); owner decision O-13 (JS budget: size, compression, measurement); KI-036.

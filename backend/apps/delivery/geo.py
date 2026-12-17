@@ -123,7 +123,16 @@ class GoogleGeoService(BaseGeoService):
         except (httpx.HTTPError, ValueError) as exc:
             # Never log the URL: it carries the key.
             logger.warning("Geocoding failed: %s", type(exc).__name__)
-            raise GeoUnavailable("geocoding failed") from exc
+            # "from None": the httpx error text holds the URL, key included.
+            raise GeoUnavailable("geocoding failed") from None
+        try:
+            return self._parse_geocode(body)
+        except (AttributeError, TypeError) as exc:
+            logger.warning("Geocoding answer had an unexpected shape: %s", type(exc).__name__)
+            raise GeoUnavailable("geocoding answer malformed") from None
+
+    @staticmethod
+    def _parse_geocode(body) -> GeoResult:
         status = body.get("status")
         if status == "ZERO_RESULTS":
             return GeoResult(country_code=None, county=None)
@@ -137,7 +146,10 @@ class GoogleGeoService(BaseGeoService):
                 if "country" in types and country is None:
                     country = component.get("short_name")
                 if "administrative_area_level_1" in types and county is None:
-                    county = county_from_name(component.get("long_name", ""))
+                    name = component.get("long_name", "")
+                    if not isinstance(name, str):
+                        raise TypeError("long_name is not text")
+                    county = county_from_name(name)
         if country != "KE":
             county = None
         return GeoResult(country_code=country, county=county)
@@ -162,7 +174,7 @@ class GoogleGeoService(BaseGeoService):
             seconds = int(str(duration).rstrip("s"))
         except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
             logger.warning("Routes failed: %s", type(exc).__name__)
-            raise GeoUnavailable("routes failed") from exc
+            raise GeoUnavailable("routes failed") from None
         return max(1, math.ceil(seconds / 60))
 
 

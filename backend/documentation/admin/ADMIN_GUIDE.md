@@ -84,8 +84,15 @@ unavailable on the website when any item is inactive or short of stock.
 - **Free delivery from (KES)**: empty means no free delivery.
 - **Payment timing**: at least one of "pay now" and "pay on delivery" must stay
   ticked. A change affects new orders only.
-- Dispatch point and fast-delivery radius are not shown to customers (used from
-  Phase 7).
+- **Payment hold minutes** (10–120, default 30): how long an unpaid "pay now"
+  order keeps its items reserved. After that the order expires and the items go
+  back on sale. "Pay on delivery" orders keep their items until delivered or
+  cancelled.
+- **Dispatch point** (latitude and longitude) and **fast radius km**: not shown to
+  customers. A pin in a *fast* zone must be within this straight-line distance of
+  the dispatch point. **Set the dispatch point before using fast zones**: without
+  it, no address can be saved in a fast zone. The demo seed can fill a sample
+  point (Nairobi CBD).
 
 ## Delivery zones (Admin role)
 
@@ -93,6 +100,30 @@ unavailable on the website when any item is inactive or short of stock.
 Machakos), the areas covered (shown to customers), mode (fast or time slots),
 fee, optional free-delivery amount for that zone, and for fast zones the
 estimated arrival range in minutes.
+
+## Delivery slots (Admin role edits; Staff can view)
+
+**Delivery → Delivery slots** lists the time windows customers can book in
+**slot** zones (times are Nairobi time).
+
+1. Click **Add delivery slot**.
+2. **Zone**: only slot zones are listed.
+3. **Starts at** / **Ends at**: the delivery window, e.g. 09:00 to 12:00.
+4. **Cutoff at**: orders for this slot close at this time (at or before the start),
+   e.g. 07:00.
+5. **Capacity**: the most orders this slot can take.
+6. Click **Save**.
+
+Customers only see whether a slot is available, never how many places are left.
+The list shows **Orders holding a place** (orders not cancelled or expired, and
+unpaid orders still within their payment hold). A slot is never deleted once it
+exists: untick **Is active** to stop offering it.
+
+## Customers' saved addresses (view only)
+
+**Delivery → Addresses** shows the addresses customers saved, for support
+questions. Nobody can change them in admin: customers edit them in the shop,
+where the map pin is checked against the delivery area.
 
 ## Demo data (development and staging only)
 

@@ -37,12 +37,16 @@ _CODE_RE = re.compile(
     r"([\"'\s:=\-]{0,6}(?:is[\"'\s:=\-]{1,6})?)\d{4,8}(?!\d)"
 )
 
+# An API key in a URL query string ("key=..."), e.g. a Google Maps request URL.
+_URL_KEY_RE = re.compile(r"(?i)([?&]key=)[^&\s\"']+")
+
 
 def redact(text: str) -> str:
     # Redact first, then cut: a number straddling the cut would otherwise leak
     # partly (re-review finding R3-2). The patterns are linear, so this is cheap.
     text = _PHONE_RE.sub(lambda m: f"+254{m.group(1)[0]}*****{m.group(3)}", text)
     text = _CODE_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", text)
+    text = _URL_KEY_RE.sub(lambda m: f"{m.group(1)}[redacted]", text)
     if len(text) > MAX_LOG_CHARS:
         text = text[:MAX_LOG_CHARS] + " …[log message truncated]"
     return text

@@ -258,3 +258,84 @@ def test_delete_keeps_placed_orders(client, customer, kilimani):
     order.refresh_from_db()
     assert order.address is None and order.address_text  # the order keeps its copy
     assert client.delete(f"{URL}/{address.public_id}").status_code == 404
+
+
+# --- Parallel changes (M3 security review SEC-001, DB review L6) ---------------------
+
+PARALLEL = []  # callables run inside the next geocode, as if another request committed
+
+
+class ParallelGeo(CountingGeo):
+    def geocode(self, lat, lng):
+        result = super().geocode(lat, lng)
+        pending = PARALLEL[:]  # only what was queued before this check
+        del PARALLEL[:]
+        for change in pending:
+            change()
+        return result
+
+
+@pytest.fixture
+def parallel_geo(settings):
+    PARALLEL.clear()
+    settings.GEO_BACKEND = "apps.delivery.tests.test_addresses_api.ParallelGeo"
+    yield
+    PARALLEL.clear()
+
+
+def test_a_parallel_pin_change_makes_the_check_run_again(client, customer, kilimani, parallel_geo):
+    """Request A moves only the latitude; while Google checks it, request B moves
+    the zone and longitude. A must not save A's latitude + B's longitude + zone
+    unchecked: it checks the combined pin against the current zone again."""
+    thika = DeliveryZoneFactory(slug="thika", county="kiambu", mode="slots")
+    address = make_address(customer, kilimani)
+    PARALLEL.append(
+        lambda: Address.objects.filter(pk=address.pk).update(
+            longitude=Decimal(THIKA[1]), zone=thika, county="kiambu"
+        )
+    )
+    new_latitude = "-1.300000"
+    response = _patch(client, address.public_id, {"latitude": new_latitude, "pin_confirmed": True})
+    assert len(CALLS) == 2  # checked, then checked again after the parallel change
+    assert tuple(map(Decimal, CALLS[1])) == (Decimal(new_latitude), Decimal(THIKA[1]))
+    address.refresh_from_db()
+    if response.status_code == 200:
+        # Whatever was saved is exactly the pin and zone of the second check.
+        assert (address.latitude, address.longitude) == (Decimal(new_latitude), Decimal(THIKA[1]))
+        assert address.zone_id == thika.pk and address.county == "kiambu"
+    else:
+        assert response.status_code == 422
+        assert address.latitude == Decimal("-1.292100")  # A saved nothing
+
+
+def test_a_pin_change_that_keeps_losing_the_race_saves_nothing(
+    client, customer, kilimani, parallel_geo
+):
+    address = make_address(customer, kilimani)
+    step = [0]
+
+    def nudge():
+        step[0] += 1
+        Address.objects.filter(pk=address.pk).update(
+            longitude=Decimal("36.787600") + Decimal(step[0]) / 1_000_000
+        )
+        PARALLEL.append(nudge)  # and again on the next check
+
+    PARALLEL.append(nudge)
+    response = _patch(client, address.public_id, {"latitude": "-1.300000", "pin_confirmed": True})
+    assert response.status_code == 503 and response.json()["code"] == "geo_unavailable"
+    address.refresh_from_db()
+    assert address.latitude == Decimal("-1.292100")
+
+
+def test_an_address_deleted_during_the_check_is_404_not_500(
+    client, customer, kilimani, parallel_geo
+):
+    address = make_address(customer, kilimani)
+    PARALLEL.append(lambda: Address.objects.filter(pk=address.pk).delete())
+    response = _patch(
+        client,
+        address.public_id,
+        {"latitude": KILIMANI[0], "longitude": KILIMANI[1], "pin_confirmed": True},
+    )
+    assert response.status_code == 404
