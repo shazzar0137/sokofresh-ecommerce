@@ -26,6 +26,9 @@ TEN_APPS = [
 # A complete, valid production configuration (fake values; nothing real).
 PROD_ENV = {
     "DJANGO_SETTINGS_MODULE": "config.settings.prod",
+    # Maps (Phase 6): the real backend with a placeholder key (nothing is called).
+    "GEO_BACKEND": "apps.delivery.geo.GoogleGeoService",
+    "GOOGLE_MAPS_SERVER_KEY": "test-placeholder-not-a-real-key",
     "DJANGO_SECRET_KEY": "x" * 20 + "prod-like-random-value-for-tests-only" + "y" * 20,
     "DJANGO_PHONE_HASH_KEY": "p" * 20 + "phone-hash-key-for-tests-only-not-real" + "q" * 20,
     "DJANGO_ALLOWED_HOSTS": "api.sokofresh.example",
@@ -46,7 +49,8 @@ def run_manage(*args: str, env_overrides: dict[str, str]) -> subprocess.Complete
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("DJANGO_", "SMS_", "TURNSTILE_", "AFRICASTALKING_"))
+        if not k.startswith(("DJANGO_", "SMS_", "TURNSTILE_", "AFRICASTALKING_", "GEO_", "GOOGLE_"))
+        and k != "CI"
     }
     env.update(env_overrides)
     return subprocess.run(  # noqa: S603 - fixed arguments, test only
@@ -526,3 +530,50 @@ def test_production_allows_sign_up_with_live_africas_talking():
 def test_ci_simulated_sms_allows_sign_up_in_ci():
     env = {**PROD_ENV, **CI_SMS, "DJANGO_ACCOUNT_SIGNUP_OPEN": "true"}
     assert _prod_setting("ACCOUNT_SIGNUP_OPEN", env) == "True"
+
+
+# --- Maps backend in production (Phase 6, ADR-0013) ---------------------------------
+
+_FAKE = "apps.delivery.geo.FakeGeoService"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"GEO_BACKEND": _FAKE, "GOOGLE_MAPS_SERVER_KEY": ""}, "GEO_BACKEND must be"),
+        (  # the flag without a CI runner
+            {
+                "GEO_BACKEND": _FAKE,
+                "GOOGLE_MAPS_SERVER_KEY": "",
+                "DJANGO_ALLOW_CI_FAKE_GEO": "true",
+            },
+            "GEO_BACKEND must be",
+        ),
+        (  # the fake next to a real key
+            {"GEO_BACKEND": _FAKE, "DJANGO_ALLOW_CI_FAKE_GEO": "true", "CI": "true"},
+            "cannot be used with a real Google key",
+        ),
+        ({"GOOGLE_MAPS_SERVER_KEY": ""}, "GOOGLE_MAPS_SERVER_KEY must be set"),
+        (
+            {"DJANGO_ALLOW_CI_FAKE_GEO": "true", "CI": "true"},
+            "DJANGO_ALLOW_CI_FAKE_GEO is for CI only",
+        ),
+        ({"GEO_BACKEND": "apps.delivery.geo.Nope"}, "GEO_BACKEND cannot be imported"),
+    ],
+)
+def test_production_refuses_unsafe_maps_settings(overrides, message):
+    result = run_manage("check", env_overrides={**PROD_ENV, **overrides})
+    assert result.returncode != 0
+    assert message in result.stderr
+
+
+def test_ci_may_use_the_fake_maps_backend_with_the_flag():
+    env = {
+        **PROD_ENV,
+        "GEO_BACKEND": _FAKE,
+        "GOOGLE_MAPS_SERVER_KEY": "",
+        "DJANGO_ALLOW_CI_FAKE_GEO": "true",
+        "CI": "true",
+    }
+    result = run_manage("check", env_overrides=env)
+    assert result.returncode == 0, result.stderr

@@ -19,6 +19,8 @@ from .base import (
     AFRICASTALKING_SANDBOX,
     AFRICASTALKING_USERNAME,
     DEMO_SEED_ALLOWED,
+    GEO_BACKEND,
+    GOOGLE_MAPS_SERVER_KEY,
     GUEST_BASKET_MAX_IDLE_DAYS,
     MEDIA_URL,
     PHONE_HASH_KEY,
@@ -267,3 +269,25 @@ SECURE_HSTS_PRELOAD = False
 SILENCED_SYSTEM_CHECKS = ["security.W005", "security.W021"]
 
 API_DOCS_ENABLED = False
+
+# Phase 6 (ADR-0013): the address pin check and fast-delivery estimate need
+# Google. The fake (no network) is refused, except on a CI runner with an
+# explicit flag and no real key (the real-stack job runs production settings).
+try:
+    _geo_backend = import_string(GEO_BACKEND)
+except ImportError as exc:
+    raise ImproperlyConfigured(f"GEO_BACKEND cannot be imported: {GEO_BACKEND!r}") from exc
+_ci_fake_geo = env.bool("DJANGO_ALLOW_CI_FAKE_GEO", default=False)
+if getattr(_geo_backend, "never_calls_google", False):
+    if not (_ci_fake_geo and env("CI", default="").lower() == "true"):
+        raise ImproperlyConfigured(
+            "GEO_BACKEND must be apps.delivery.geo.GoogleGeoService in production "
+            "(the fake is allowed only on a CI runner with DJANGO_ALLOW_CI_FAKE_GEO=true)."
+        )
+    if GOOGLE_MAPS_SERVER_KEY:
+        raise ImproperlyConfigured("The fake GEO_BACKEND cannot be used with a real Google key.")
+else:
+    if _ci_fake_geo:
+        raise ImproperlyConfigured("DJANGO_ALLOW_CI_FAKE_GEO is for CI only (with the fake).")
+    if not GOOGLE_MAPS_SERVER_KEY:
+        raise ImproperlyConfigured("GOOGLE_MAPS_SERVER_KEY must be set (server-side Maps key).")

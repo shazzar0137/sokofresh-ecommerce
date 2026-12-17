@@ -65,6 +65,10 @@ jobs:
       # no Africa's Talking credentials (config/settings/prod.py).
       SMS_BACKEND: apps.notifications.sms.CiFileSmsBackend
       DJANGO_ALLOW_CI_SIMULATED_SMS: "true"
+      # Phase 6: no real Google calls in CI. Production refuses the fake GEO
+      # backend unless this flag is set on a CI runner with no Google key.
+      GEO_BACKEND: apps.delivery.geo.FakeGeoService
+      DJANGO_ALLOW_CI_FAKE_GEO: "true"
       # S-1 (D-077): on in CI so a new number can sign in; production default stays off.
       DJANGO_ACCOUNT_SIGNUP_OPEN: "true"
       # Image links must be absolute https in production (KI-023); nothing is fetched from it here.

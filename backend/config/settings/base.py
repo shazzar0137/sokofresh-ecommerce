@@ -345,9 +345,17 @@ OUTBOUND_HTTP_ALLOWED_HOSTS: list[str] = [
     "challenges.cloudflare.com",  # Turnstile siteverify
     "api.africastalking.com",  # SMS, live
     "api.sandbox.africastalking.com",  # SMS, sandbox
+    "maps.googleapis.com",  # Geocoding (address pin check, Phase 6)
+    "routes.googleapis.com",  # Routes (fast-delivery estimate, Phase 6)
     *env.list("OUTBOUND_HTTP_ALLOWED_HOSTS", default=[]),
 ]
 OUTBOUND_HTTP_TIMEOUT_SECONDS = env.float("OUTBOUND_HTTP_TIMEOUT_SECONDS", default=10.0)
+
+# --- Maps (Phase 6, ADR-0013): only apps.delivery.geo calls Google ------------------
+# Development and tests use the fake (no network). Production needs
+# GoogleGeoService and a server key (prod.py); CI may use the fake under a flag.
+GEO_BACKEND = env("GEO_BACKEND", default="apps.delivery.geo.FakeGeoService").strip()
+GOOGLE_MAPS_SERVER_KEY = env("GOOGLE_MAPS_SERVER_KEY", default="")
 
 # --- Security headers --------------------------------------------------------------
 
