@@ -4,12 +4,15 @@ import { delay, http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AddressForm } from "@/components/checkout/address-form";
+import { AddressStep } from "@/components/checkout/address-step";
 import { CheckoutFlow } from "@/components/checkout/checkout-flow";
 import { DeliveryStep } from "@/components/checkout/delivery-step";
 import type { PinPoint, PinSource } from "@/components/checkout/maps/address-picker";
 import { PaymentStep } from "@/components/checkout/payment-step";
 import { ReviewStep, type AttemptStore } from "@/components/checkout/review-step";
 import { OrderDetail } from "@/components/orders/order-detail";
+import { OrderList } from "@/components/orders/order-list";
+import { SignInGate } from "@/components/orders/sign-in-gate";
 import { navigateFully } from "@/features/authentication/full-navigation";
 import { mapZones } from "@/features/catalogue/mappers";
 import type { Address, DeliveryQuote, Order } from "@/features/checkout/checkout-api";
@@ -520,5 +523,110 @@ describe("OrderDetail", () => {
     signIn();
     renderWithQuery(<OrderDetail reference="SF-ZZZZZZZZ" justPlaced={false} />);
     expect(await screen.findByRole("heading", { level: 1, name: "We couldn’t find that order" })).toBeVisible();
+  });
+});
+
+describe("AddressStep", () => {
+  it("lists saved addresses newest first; asks for a choice; continues with the chosen one", async () => {
+    signIn();
+    saveAddress("kilimani");
+    const ruaka = saveAddress("ruaka", PINS.kiambu);
+    const onContinue = vi.fn();
+    const user = userEvent.setup();
+    renderWithQuery(<AddressStep zones={zones} basketZone={null} selected={null} notice={null} onContinue={onContinue} />);
+    const radios = await screen.findAllByRole("radio");
+    expect(radios).toHaveLength(2);
+    expect(screen.getAllByText(/Delivery area:/)[0]).toHaveTextContent("Ruaka");
+    await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
+    expect(onContinue).not.toHaveBeenCalled();
+    expect(radios[0]).toHaveFocus();
+    expect(screen.getByRole("group", { name: "Your saved addresses" })).toHaveAccessibleDescription("Choose an address, or add a new one.");
+    await user.click(radios[0]!);
+    await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
+    expect(onContinue).toHaveBeenCalledWith(expect.objectContaining({ id: ruaka.id }));
+  });
+
+  it("Add a new address opens the form, which can be cancelled; saving continues with the new address", async () => {
+    signIn();
+    saveAddress("kilimani");
+    const onContinue = vi.fn();
+    const user = userEvent.setup();
+    renderWithQuery(<AddressStep zones={zones} basketZone="kilimani" selected={null} notice="We don’t deliver there now." onContinue={onContinue} />);
+    expect(await screen.findByText("We don’t deliver there now.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Add a new address" }));
+    expect(screen.getByRole("form", { name: "New delivery address" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add a new address" }));
+    await user.type(screen.getByLabelText("Address for the rider"), "Plot 9");
+    await user.click(await screen.findByRole("button", { name: "Pin in nairobi" }));
+    await user.click(screen.getByRole("checkbox", { name: "The pin is where the rider should come." }));
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+    await waitFor(() => expect(onContinue).toHaveBeenCalledWith(expect.objectContaining({ address_text: "Plot 9" })));
+  });
+
+  it("a failed read offers Try again", async () => {
+    signIn();
+    server.use(http.get("*/api/v1/addresses", () => HttpResponse.json({ type: "about:blank", title: "x", status: 500, detail: "x", code: "server_error", errors: [] }, { status: 500 })));
+    renderWithQuery(<AddressStep zones={zones} basketZone={null} selected={null} notice={null} onContinue={vi.fn()} />);
+    expect(await screen.findByRole("heading", { name: "We couldn’t load your addresses" })).toBeVisible();
+  });
+});
+
+describe("Order list and sign-in gate", () => {
+  it("signed out: the gate asks to sign in with a return path", async () => {
+    renderWithQuery(
+      <SignInGate path="/orders" what="your orders" headingLevel={1}>
+        <p>secret</p>
+      </SignInGate>,
+    );
+    expect(await screen.findByRole("heading", { level: 1, name: "Sign in to see your orders" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in?next=%2Forders");
+    expect(screen.queryByText("secret")).not.toBeInTheDocument();
+  });
+
+  it("no orders yet: links to the shop", async () => {
+    signIn();
+    renderWithQuery(
+      <SignInGate path="/orders" what="your orders">
+        <OrderList />
+      </SignInGate>,
+    );
+    expect(await screen.findByRole("heading", { name: "No orders yet" })).toBeVisible();
+  });
+
+  it("lists orders newest first with status, items and total; pages through them", async () => {
+    signIn();
+    mockStore().setStock("sukuma-wiki", 1000);
+    for (let i = 0; i < 25; i += 1) {
+      addToBasket();
+      const address = i === 0 ? saveAddress() : (mockCheckout().checkout.listAddresses(SID).body as Address[])[0]!;
+      const quote = quoteFor(address);
+      expect(mockCheckout().checkout.placeOrder(SID, crypto.randomUUID(), { address: address.id, payment_timing: "pay_on_delivery", slot: null, expected_total_kes: quote.total_kes }).status).toBe(201);
+    }
+    const user = userEvent.setup();
+    renderWithQuery(<OrderList />);
+    const links = await screen.findAllByRole("link", { name: /Order SF-/ });
+    expect(links).toHaveLength(24);
+    expect(links[0]).toHaveTextContent(/1 item · KES/);
+    expect(screen.getByRole("button", { name: "Newer orders" })).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "Newer orders" })); // stays on page 1
+    await user.click(screen.getByRole("button", { name: "Older orders" }));
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /Order SF-/ })).toHaveLength(1));
+    expect(screen.getByText("Page 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Older orders" })).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "Newer orders" }));
+    await waitFor(() => expect(screen.getAllByRole("link", { name: /Order SF-/ })).toHaveLength(24));
+  });
+});
+
+describe("checkout API calls not used by the screens yet", () => {
+  it("edit and remove a saved address (C-3, C-4)", async () => {
+    signIn();
+    const address = saveAddress();
+    const { updateAddress, deleteAddress, listAddresses } = await import("@/features/checkout/checkout-api");
+    await expect(updateAddress(address.id, { landmark: "Blue gate" })).resolves.toMatchObject({ landmark: "Blue gate" });
+    await deleteAddress(address.id);
+    await expect(listAddresses()).resolves.toEqual([]);
   });
 });

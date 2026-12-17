@@ -249,7 +249,11 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
   const inputId = useId();
   const listId = `${inputId}-list`;
   const [query, setQuery] = useState("");
-  const [found, setFound] = useState<Suggestion[]>([]);
+  /** Suggestions and the text they answer: shown only while the box still holds that text. */
+  const [found, setFound] = useState<{ query: string; items: Suggestion[] }>({
+    query: "",
+    items: [],
+  });
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [failed, setFailed] = useState(false);
@@ -279,8 +283,10 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
           });
         if (id !== request.current) return; // an older answer arriving late
         setFailed(false);
-        setFound(
-          results
+        const asked = query.trim();
+        setFound({
+          query: asked,
+          items: results
             .flatMap((s) => (s.placePrediction ? [s.placePrediction] : []))
             .slice(0, MAX_SUGGESTIONS)
             .map((prediction) => ({
@@ -288,13 +294,13 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
               text: prediction.text.text,
               prediction,
             })),
-        );
+        });
         setActive(-1);
         setOpen(true);
       } catch {
         if (id === request.current) {
           setFailed(true);
-          setFound([]);
+          setFound({ query: "", items: [] });
         }
       }
     }, DEBOUNCE_MS);
@@ -303,7 +309,11 @@ function PlaceSearch({ onChoose }: { onChoose: (place: ChosenPlace) => void }) {
 
   // Fewer than 3 letters, or the chosen place's own text: no list.
   const suggestions =
-    query.trim().length >= MIN_QUERY && query !== chosenText ? found : [];
+    query.trim().length >= MIN_QUERY &&
+    query !== chosenText &&
+    found.query === query.trim()
+      ? found.items
+      : [];
 
   async function choose(suggestion: Suggestion) {
     setOpen(false);
