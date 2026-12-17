@@ -2,6 +2,15 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-2, frontend Stage 0] - 2026-12-16 (branch `feature/phase-6-frontend-stage-0`, PR to `main`, not merged)
+
+### Changed
+- The JavaScript budget is measured as agreed (first-view scripts, Brotli-11, 170 kB ceiling); CI enforces it (D-094).
+- Add buttons load their − n + stepper only when the item is in the basket or on intent; storefront 172.7 → 164.4 kB.
+
+### Fixed
+- KI-036: a basket read during sign-in could sign the customer out again or lose the "baskets combined" message; basket reads now wait for the sign-in hold.
+
 ## [Phase 5 frontend, integration review §18] - 2026-12-12 (PR #9, not merged)
 
 ### Fixed

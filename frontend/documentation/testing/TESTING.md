@@ -38,6 +38,15 @@ npx playwright test visual --update-snapshots   # after an intended visual chang
 
 Playwright reuses a server already running on port 3100 when not in CI; stop old servers first if results look stale. `PLAYWRIGHT_CHROMIUM_EXECUTABLE` can point at an installed Chromium on machines that cannot download browsers.
 
+## JavaScript budget (Phase 6, D-094)
+
+`npm run check:production` (after `npm run build`) measures first-view JavaScript with `scripts/measure-first-view.mjs`. It follows plan §7:
+- every same-origin script loaded without interaction until the network has been idle for 3 s, at 360 px;
+- chunks loaded after the load event or on idle count; prefetches are excluded and reported;
+- each file is compressed with Brotli-11; 1 kB = 1000 bytes.
+
+It fails above **170 kB** on `/`, `/shop` and `/meal-kits`, and reports `/basket` and `/sign-in`. The stub backend is started when nothing answers at `BACKEND_ORIGIN`. To look at a single page: `node scripts/measure-first-view.mjs http://localhost:3999 /shop` (add `DETAIL=1` for per-file sizes). Measured with an empty basket (first visit).
+
 ## CI
 
 `.github/workflows/frontend-ci.yml`: lint, type check, contract drift check, Vitest with coverage, production build and production check (JS budget, no MSW, no placeholder testimonial), `npm audit --audit-level=high`, then Playwright (Chromium, desktop and Pixel 7 projects; flaky tests fail the run). The HTML report and the CI visual baselines are uploaded. `real-stack-ci.yml` seeds the demo catalogue (development settings, throw-away database) and checks the catalogue through the Next.js rewrite.
