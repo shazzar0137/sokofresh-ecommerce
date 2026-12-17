@@ -25,9 +25,17 @@ import {
   productDetail,
   products,
 } from "../../../src/mocks/fixtures/catalogue.ts";
+import { createCheckoutMock } from "../../../src/mocks/fixtures/checkout.ts";
 import { createMockStore } from "../../../src/mocks/fixtures/store.ts";
 
 const store = createMockStore({ products, mealKits, deliveryZones });
+const checkoutSettings = {
+  allow_pay_now: storeSettings.allow_pay_now,
+  allow_pay_on_delivery: storeSettings.allow_pay_on_delivery,
+  payment_hold_minutes: storeSettings.payment_hold_minutes,
+  free_delivery_threshold_kes: storeSettings.free_delivery_threshold_kes,
+};
+const checkout = createCheckoutMock(store.checkoutDeps(checkoutSettings));
 
 const port = Number(process.env.STUB_BACKEND_PORT ?? 8765);
 
@@ -68,7 +76,7 @@ function catalogue(req, res, url) {
       json(res, 200, deliveryZones);
       return true;
     case "/api/v1/store-settings":
-      json(res, 200, storeSettings);
+      json(res, 200, { ...storeSettings, ...checkoutSettings });
       return true;
     case "/api/v1/products": {
       const q = url.searchParams.get("q");
@@ -134,7 +142,7 @@ async function readBody(req) {
   }
 }
 
-const SHOP_PATHS = /^\/(api\/v1\/basket|_allauth\/browser\/v1\/(auth|config))/;
+const SHOP_PATHS = /^\/(api\/v1\/(basket|addresses|delivery\/(quote|slots)|orders)|_allauth\/browser\/v1\/(auth|config))/;
 
 async function shop(req, res, url) {
   if (!SHOP_PATHS.test(url.pathname)) return false;
@@ -148,7 +156,7 @@ async function shop(req, res, url) {
   if (!jar.csrftoken) setCookies.push(`csrftoken=${randomUUID().replaceAll("-", "")}; Path=/; SameSite=Lax`);
   const send = ({ status, body, headers = {} }) => {
     res.writeHead(status, { "Content-Type": "application/json", ...headers, ...(setCookies.length ? { "Set-Cookie": setCookies } : {}) });
-    res.end(JSON.stringify(body));
+    res.end(status === 204 ? undefined : JSON.stringify(body));
   };
   if (url.pathname === "/_allauth/browser/v1/config") {
     send({ status: 200, body: { status: 200, data: {} } });
@@ -166,8 +174,25 @@ async function shop(req, res, url) {
     setCookies.push(`sessionid=${next}; Path=/; HttpOnly; SameSite=Lax`, `csrftoken=${randomUUID().replaceAll("-", "")}; Path=/; SameSite=Lax`);
   };
   const line = url.pathname.match(/^\/api\/v1\/basket\/lines\/([^/]+)$/)?.[1];
-  const route = `${req.method} ${line ? "/api/v1/basket/lines/:id" : url.pathname}`;
+  const addressId = url.pathname.match(/^\/api\/v1\/addresses\/([^/]+)$/)?.[1];
+  const reference = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)$/)?.[1];
+  const path = line ? "/api/v1/basket/lines/:id" : addressId ? "/api/v1/addresses/:id" : reference ? "/api/v1/orders/:reference" : url.pathname;
+  const route = `${req.method} ${path}`;
   switch (route) {
+    // Checkout (contract v0.4.0, C-1…C-9)
+    case "GET /api/v1/addresses": return send(checkout.listAddresses(sid)), true;
+    case "POST /api/v1/addresses": return send(checkout.createAddress(sid, body)), true;
+    case "PATCH /api/v1/addresses/:id": return send(checkout.updateAddress(sid, decodeURIComponent(addressId), body)), true;
+    case "DELETE /api/v1/addresses/:id": return send(checkout.deleteAddress(sid, decodeURIComponent(addressId))), true;
+    case "POST /api/v1/delivery/quote": return send(checkout.quote(sid, body)), true;
+    case "GET /api/v1/delivery/slots": return send(checkout.slots(sid, url.searchParams.get("zone"))), true;
+    case "POST /api/v1/orders": return send(checkout.placeOrder(sid, req.headers["idempotency-key"] ?? null, body)), true;
+    case "GET /api/v1/orders": {
+      const p = paging(url, 24);
+      if (!p) return problem(res, 422, "validation_error"), true;
+      return send(checkout.listOrders(sid, p.page, p.pageSize)), true;
+    }
+    case "GET /api/v1/orders/:reference": return send(checkout.getOrder(sid, decodeURIComponent(reference))), true;
     case "GET /api/v1/basket": return send(store.getBasket(sid)), true;
     case "POST /api/v1/basket/lines": return send(store.addLine(sid, body)), true;
     case "PATCH /api/v1/basket/lines/:id": return send(store.updateLine(sid, line, body)), true;
