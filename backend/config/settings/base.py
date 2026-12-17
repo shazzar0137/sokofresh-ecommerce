@@ -241,6 +241,10 @@ REST_FRAMEWORK = {
         "user": env("DJANGO_THROTTLE_USER", default="240/min"),
         # Basket changes per signed-in user, or per IP for guests (Phase 5).
         "basket": env("DJANGO_THROTTLE_BASKET", default="60/min"),
+        # Per customer, for endpoints that call Google (Phase 6, v0.4.0 review):
+        # saving or moving an address (Geocoding) and the delivery quote (Routes).
+        "address_write": env("DJANGO_THROTTLE_ADDRESS_WRITE", default="20/hour"),
+        "delivery_quote": env("DJANGO_THROTTLE_DELIVERY_QUOTE", default="60/hour"),
         # Public catalogue reads (Phase 4). Server-rendered storefront pages share
         # the Next.js server's IP address, so this per-IP limit is higher (KI-022).
         "catalogue": env("DJANGO_THROTTLE_CATALOGUE", default="600/min"),

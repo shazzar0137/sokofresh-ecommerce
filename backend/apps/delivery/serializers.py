@@ -116,7 +116,9 @@ class DeliverySlotSerializer(serializers.Serializer):
     )
 
 
-class DeliveryQuoteRequestSerializer(serializers.Serializer):
+class QuoteAddressSerializer(serializers.Serializer):
+    """Body of POST /delivery/quote (component name: QuoteAddressRequest)."""
+
     address = serializers.UUIDField(help_text="One of the customer's saved addresses.")
 
 

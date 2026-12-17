@@ -340,7 +340,7 @@ export interface paths {
         };
         /**
          * One order with its status history
-         * @description Only the customer's own orders; any other reference gives 404 (A-7).
+         * @description Only the customer's own orders; any other reference gives 404 (A-7). The reference is read case-insensitively and surrounding spaces are ignored (`sf-7k3m9qx2 ` finds `SF-7K3M9QX2`).
          */
         get: operations["orders_retrieve"];
         put?: never;
@@ -613,13 +613,6 @@ export interface components {
             eta_max_minutes: number | null;
             /** @description Slot zones: the next 7 days' slots; empty for fast zones. */
             slots: components["schemas"]["DeliverySlot"][];
-        };
-        DeliveryQuoteRequestRequest: {
-            /**
-             * Format: uuid
-             * @description One of the customer's saved addresses.
-             */
-            address: string;
         };
         DeliverySlot: {
             /** Format: uuid */
@@ -996,6 +989,14 @@ export interface components {
             readonly tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
             /** @description Sample data from the demo seed command (not real prices or stock). */
             readonly is_demo: boolean;
+        };
+        /** @description Body of POST /delivery/quote (component name: QuoteAddressRequest). */
+        QuoteAddressRequest: {
+            /**
+             * Format: uuid
+             * @description One of the customer's saved addresses.
+             */
+            address: string;
         };
         /**
          * @description * `not_sold` - not_sold
@@ -2004,7 +2005,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeliveryQuoteRequestRequest"];
+                "application/json": components["schemas"]["QuoteAddressRequest"];
             };
         };
         responses: {

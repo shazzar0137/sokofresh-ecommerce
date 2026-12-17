@@ -180,3 +180,23 @@ class BasketWriteThrottle(AtomicScopeThrottle):
         if request.user and request.user.is_authenticated:
             return f"u{request.user.pk}"
         return f"ip{self.get_ident(request)}"
+
+
+class CustomerActionThrottle(AtomicScopeThrottle):
+    """Writes of one kind per signed-in customer, the scope named by the view's
+    ``customer_action_scope`` (Phase 6: endpoints that call Google, so each
+    customer's use is bounded: address saves and the delivery quote)."""
+
+    def scope_for(self, request) -> str:
+        return self._scope
+
+    def allow_request(self, request, view) -> bool:
+        self._scope = getattr(view, "customer_action_scope", "")
+        return super().allow_request(request, view)
+
+    def ident(self, request, view) -> str | None:
+        if not self._scope or request.method in ("GET", "HEAD", "OPTIONS"):
+            return None
+        if request.user and request.user.is_authenticated:
+            return f"u{request.user.pk}"
+        return None

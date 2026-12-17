@@ -14,16 +14,16 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 4. Endpoints not built yet are mocked with MSW, shaped from the same file.
 5. Breaking changes need `/api/v2/` and Architect approval.
 
-## What the contract contains today (v0.4.0 **draft**; v0.3.3 agreed)
+## What the contract contains today (v0.4.0, agreed 2026-12-17)
 
-> **v0.4.0 is a draft** (Phase 6 checkout, 2026-12-17): the new endpoints are in the file but answer **501 `not_implemented`** until built. It becomes agreed only after Architect review and owner approval (section "Phase 6: contract v0.4.0 draft" below). Everything listed here under v0.3.3 is unchanged.
+> **v0.4.0 is agreed** (Architect review of `8713e35`, owner approval, 2026-12-17). The checkout endpoints answer **501 `not_implemented`** until each is built; the frontend builds against the agreed schema and mocks. Everything listed here under v0.3.3 is unchanged.
 
 
 - `GET /api/v1/health` (Phase 3).
 - Public catalogue and store (Phase 4, read-only, no sign-in): `GET /api/v1/categories`, `/products`, `/products/{slug}`, `/meal-kits`, `/meal-kits/{slug}`, `/store-settings`, `/delivery-zones`. Details: `backend/documentation/api/API.md`.
 - Server basket (Phase 5, guests and customers): `GET /api/v1/basket`, `POST /api/v1/basket/lines`, `PATCH|DELETE /api/v1/basket/lines/{line_id}`, `PUT /api/v1/basket/zone`, `POST /api/v1/basket/review`. Points F-21 to F-33 below.
 - `ProblemDetail` and `FieldError` schemas: every operation documents `4XX` and `5XX` responses as `application/problem+json`; basket operations also list their specific statuses (403, 404, 409, 422, 429) with examples. `ProblemDetail.max_quantity` appears on `insufficient_stock` and `quantity_limit`.
-- **v0.4.0 draft (Phase 6):** `GET|POST /api/v1/addresses`, `PATCH|DELETE /api/v1/addresses/{address_id}`, `POST /api/v1/delivery/quote`, `GET /api/v1/delivery/slots`, `GET|POST /api/v1/orders`, `GET /api/v1/orders/{reference}`; `store-settings.payment_hold_minutes`; new problem codes and `ProblemDetail.totals`, `.lines`, `.pin_county`.
+- **v0.4.0 (Phase 6):** `GET|POST /api/v1/addresses`, `PATCH|DELETE /api/v1/addresses/{address_id}`, `POST /api/v1/delivery/quote`, `GET /api/v1/delivery/slots`, `GET|POST /api/v1/orders`, `GET /api/v1/orders/{reference}`; `store-settings.payment_hold_minutes`; new problem codes and `ProblemDetail.totals`, `.lines`, `.pin_county`.
 - **Not in the file:** the allauth sign-in endpoints. They are documented below ("Sign-in flow, Phase 5") and pinned by tests (arrangement S-0).
 
 ## Points for the Frontend (agree or raise)
@@ -190,7 +190,8 @@ Oldest first. Each later change to a published contract is announced here.
 | 2026-12-09 | Merge, second round (re-review SB-1): "sold out" means the shop has none at all. When the item is in stock but the customer's other lines use all of it, a combined line keeps the customer's own quantity (never raised) and a guest-only line is not moved and is listed in `items_not_merged` (meaning widened from "basket full" only). No schema change | The basket could still ask for more than stock after a merge (kit overlap: demand 45 at stock 40). **Architect to confirm this definition** |
 | 2026-12-09 | `PATCH /basket/lines/{id}` error examples: 409 is only `insufficient_stock` or `item_unavailable` (above 99 is a 422 validation error, never 409 `quantity_limit`). Examples only, schema unchanged (v0.3.3) | Stage B R-5 (ADV-4) |
 | 2026-12-17 | Basket merge (RB-1): moved guest lines join **after** the customer's own lines (`created_at` = merge time), so they never take stock the customer's lines are counted on. Line order in `GET /basket` changes accordingly; no schema change | Phase 5 review RB-1 (Phase 6 WS-3 Milestone 1) |
-| 2026-12-17 | **v0.4.0 DRAFT** published (not agreed): checkout endpoints answering 501 until built; additive `store-settings.payment_hold_minutes` (required) and new problem codes. See "Phase 6: contract v0.4.0 draft" | Plan §6; for Architect review and owner approval |
+| 2026-12-17 | **v0.4.0 DRAFT** published (not agreed): checkout endpoints answering 501 until built; additive `store-settings.payment_hold_minutes` (required) and new problem codes. See "Phase 6: contract v0.4.0" | Plan §6; for Architect review and owner approval |
+| 2026-12-17 | **v0.4.0 AGREED** (Architect review of `8713e35`, owner agrees; CD-1…CD-9 accepted). Folded in: quote body component renamed `QuoteAddressRequest` (was `DeliveryQuoteRequestRequest`); per-customer limits on address saves/changes (20 per hour) and the quote (60 per hour), 429 `rate_limited`; `GET /orders/{reference}` reads the reference case-insensitively, ignoring surrounding spaces; a generated reference that collides is regenerated (database unique constraint). Endpoints still answer 501 until built | Architect review, owner approval |
 
 ### Basket points for the Frontend (F-21 … F-33)
 
@@ -250,9 +251,9 @@ Built against contract **v0.3.2** on `feature/phase-5-frontend` (which includes 
 | FB-7 | Avoid one database-backed rate-limit hit on every page view: the header's basket count reads `GET /basket` per page, and each read counts against the anonymous limit in PostgreSQL. Options: exempt `GET /basket` for visitors without a basket, or send a small "has basket" hint (e.g. a non-HttpOnly cookie with no data) so the browser skips the read | Review ARC-8; with KI-014/KI-027 the per-IP counting through the rewrite is also not yet right |
 | FB-8 | Item **names** (not only slugs) in `items_not_merged` | The merge notice must show names; today the frontend turns each slug into words ("sukuma-wiki" → "sukuma wiki"), which is readable but not the shop's real name |
 
-## Phase 6: contract v0.4.0 draft (backend, 2026-12-17)
+## Phase 6: contract v0.4.0 (backend, 2026-12-17)
 
-**Status: DRAFT, not agreed.** Published for Architect review (fidelity to `docs/PHASE_6_PLAN.md` §5–6) and Frontend usability review, then owner approval. Until then the endpoints answer **501 `not_implemented`** after the sign-in and CSRF checks, and the backend does not finish them. Once agreed, any change needs a version bump, a row in the change log above and both sides' agreement.
+**Status: AGREED 2026-12-17** (Architect review of `8713e35`, owner approval; CD-1…CD-9 accepted). Endpoints answer **501 `not_implemented`** after the sign-in and CSRF checks until each is built. Any change now needs a version bump, a row in the change log above and both sides' agreement.
 
 All checkout endpoints need a signed-in customer (401 `not_authenticated`) and `X-CSRFToken` on writes (403 `csrf_failed`). Money is whole KES. Times are ISO 8601 with the `+03:00` offset (Africa/Nairobi).
 
@@ -260,15 +261,15 @@ All checkout endpoints need a signed-in customer (401 `not_authenticated`) and `
 
 | # | Method and path | Success | Errors (all RFC 9457 with `code`) |
 |---|---|---|---|
-| C-1 | `GET /addresses` | 200 `Address[]` (newest first, at most 20, not paginated) | 401, 429 |
-| C-2 | `POST /addresses` (`AddressWrite`, `pin_confirmed: true`) | 201 `Address` | 422 `validation_error` / `address_outside_zone` (+`pin_county`); 409 `zone_unavailable` / `address_limit` (20); 503 `geo_unavailable` |
-| C-3 | `PATCH /addresses/{address_id}` (any subset; moving the pin or zone needs `pin_confirmed: true` and is checked again) | 200 `Address` | as C-2, plus 404 for an id that is not the customer's |
-| C-4 | `DELETE /addresses/{address_id}` | 204 | 404 |
-| C-5 | `POST /delivery/quote` `{"address": id}` | 200 `DeliveryQuote` | 400 `basket_empty`; 422 (unknown or other customer's address → field `address`); 409 `zone_unavailable` |
+| C-1 | `GET /addresses` | 200 `Address[]` (newest first, at most 20, not paginated) | 401; 429 |
+| C-2 | `POST /addresses` (`AddressWrite`, `pin_confirmed: true`) | 201 `Address` | 422 `validation_error` / `address_outside_zone` (+`pin_county`); 409 `zone_unavailable` / `address_limit` (20); 429 `rate_limited` (20 address saves, changes or deletions per hour per customer); 503 `geo_unavailable` |
+| C-3 | `PATCH /addresses/{address_id}` (any subset; moving the pin or zone needs `pin_confirmed: true` and is checked again) | 200 `Address` | as C-2 (including 429), plus 404 for an id that is not the customer's |
+| C-4 | `DELETE /addresses/{address_id}` | 204 | 404; 429 (shares C-2's limit) |
+| C-5 | `POST /delivery/quote` `{"address": id}` | 200 `DeliveryQuote` | 400 `basket_empty`; 422 (unknown or other customer's address → field `address`); 409 `zone_unavailable`; 429 `rate_limited` (60 quotes per hour per customer) |
 | C-6 | `GET /delivery/slots?zone=slug` | 200 `DeliverySlot[]` (next 7 days, time order; fast zone → `[]`) | 422 (zone missing / not active) |
 | C-7 | `POST /orders` + header `Idempotency-Key` | **201** `Order` (placed) / **200** `Order` (identical retry) | 400 `basket_empty` / `idempotency_key_invalid`; 409 (below); 422 `validation_error` / `address_outside_zone` / `idempotency_key_reused` |
 | C-8 | `GET /orders?page=&page_size=` | 200 `PaginatedOrderSummaryList`, newest first | 422 (page not a whole number ≥ 1, page_size not 1–100); 404 (page past the end), as the catalogue lists |
-| C-9 | `GET /orders/{reference}` | 200 `Order` with `history` | 404 for any reference that is not the customer's |
+| C-9 | `GET /orders/{reference}` | 200 `Order` with `history` | 404 for any reference that is not the customer's; the reference is read case-insensitively, surrounding spaces ignored |
 | C-10 | `GET /store-settings` | adds `payment_hold_minutes` (10–120, default 30) | — |
 
 ### Addresses and the pin (A-4)
@@ -325,7 +326,7 @@ Every 409 carries **`totals`** (`OrderTotals`) recalculated at that moment with 
 
 ### Order reads
 
-- **Reference (A-7):** `SF-` + 8 characters of Crockford base32 (no I, L, O, U), e.g. `SF-7K3M9QX2`; random, unguessable; the only id in customer URLs. Any reference that is not the customer's (including a real one) is 404.
+- **Reference (A-7):** `SF-` + 8 characters of Crockford base32 (no I, L, O, U), e.g. `SF-7K3M9QX2`; random, unguessable; the only id in customer URLs; unique (database constraint: a generated reference that collides is regenerated). Lookups ignore letter case and surrounding spaces. Any reference that is not the customer's (including a real one) is 404.
 - **Statuses:** `awaiting_payment`, `confirmed`, `preparing`, `out_for_delivery`, `delivered`, `cancelled`, `expired` (Phase 7 adds payment states). `history` lists `{status, changed_at}` oldest first; staff notes, actors and reasons are never shown to customers.
 - `lines` are snapshots taken at placement (name, unit price, quantity, line total; a kit line lists its `parts`); later catalogue changes never alter an order.
 - `delivery.slot` (`OrderSlot`: date, start, end) is the booked slot as placed, without an availability flag; `delivery.eta_*` is the fast zone's own estimate copied at placement (no Google call while placing), null for slot zones.

@@ -74,3 +74,47 @@ def test_payment_hold_boundaries_are_allowed(minutes):
     StoreSettings.objects.filter(pk=settings_row.pk).update(payment_hold_minutes=minutes)
     settings_row.refresh_from_db()
     assert settings_row.payment_hold_minutes == minutes
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "scope"),
+    [
+        ("post", "/api/v1/addresses", "address_write"),
+        ("patch", ADDRESS, "address_write"),
+        ("delete", ADDRESS, "address_write"),
+        ("post", "/api/v1/delivery/quote", "delivery_quote"),
+    ],
+)
+def test_google_calling_endpoints_have_a_per_customer_limit(client, settings, method, path, scope):
+    """v0.4.0 review: address saves and the quote call Google, so each customer's
+    use is bounded (429 rate_limited)."""
+    from rest_framework.throttling import SimpleRateThrottle
+
+    rates = {**settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"], scope: "2/hour"}
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": rates}
+    original = SimpleRateThrottle.THROTTLE_RATES
+    SimpleRateThrottle.THROTTLE_RATES = rates
+    try:
+        client.force_login(UserFactory())
+        assert [_call(client, method, path).status_code for _ in range(3)] == [501, 501, 429]
+        assert _call(client, method, path).json()["code"] == "rate_limited"
+        # Another customer has their own allowance.
+        other = Client()
+        other.force_login(UserFactory())
+        assert _call(other, method, path).status_code == 501
+    finally:
+        SimpleRateThrottle.THROTTLE_RATES = original
+
+
+def test_reading_addresses_does_not_use_the_save_limit(client, settings):
+    from rest_framework.throttling import SimpleRateThrottle
+
+    rates = {**settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"], "address_write": "1/hour"}
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": rates}
+    original = SimpleRateThrottle.THROTTLE_RATES
+    SimpleRateThrottle.THROTTLE_RATES = rates
+    try:
+        client.force_login(UserFactory())
+        assert [client.get("/api/v1/addresses").status_code for _ in range(3)] == [501] * 3
+    finally:
+        SimpleRateThrottle.THROTTLE_RATES = original

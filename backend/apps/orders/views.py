@@ -20,12 +20,13 @@ from rest_framework.views import APIView
 
 from apps.core.exceptions import problem_response
 from apps.core.openapi import x_errors
+from apps.core.ratelimit import AnonAtomicThrottle, CustomerActionThrottle, UserAtomicThrottle
 from apps.delivery.serializers import (
     AddressSerializer,
     AddressWriteSerializer,
-    DeliveryQuoteRequestSerializer,
     DeliveryQuoteSerializer,
     DeliverySlotSerializer,
+    QuoteAddressSerializer,
 )
 
 from .serializers import (
@@ -100,6 +101,9 @@ _GEO = (
 class CheckoutDraftView(APIView):
     """Draft endpoint: signed-in customers only; answers 501 until built."""
 
+    throttle_classes = [AnonAtomicThrottle, UserAtomicThrottle, CustomerActionThrottle]
+    customer_action_scope = ""
+
     def not_built(self) -> Response:
         return problem_response(501, "not_implemented", "This endpoint is not built yet.")
 
@@ -108,6 +112,8 @@ class CheckoutDraftView(APIView):
 
 
 class AddressListView(CheckoutDraftView):
+    customer_action_scope = "address_write"  # POST only (Google Geocoding)
+
     @extend_schema(
         operation_id="addresses_list",
         summary="The customer's saved addresses",
@@ -155,6 +161,8 @@ class AddressListView(CheckoutDraftView):
 
 
 class AddressDetailView(CheckoutDraftView):
+    customer_action_scope = "address_write"  # PATCH/DELETE (PATCH may call Google)
+
     @extend_schema(
         operation_id="addresses_partial_update",
         summary="Change a saved address",
@@ -206,6 +214,8 @@ class AddressDetailView(CheckoutDraftView):
 
 
 class DeliveryQuoteView(CheckoutDraftView):
+    customer_action_scope = "delivery_quote"  # Google Routes for fast zones
+
     @extend_schema(
         operation_id="delivery_quote",
         summary="Delivery mode, fee and options for an address",
@@ -215,7 +225,7 @@ class DeliveryQuoteView(CheckoutDraftView):
             "error). Slot zones: the next 7 days' slots. `total_kes` is the value to send as "
             "`expected_total_kes` when placing the order. Read-only: nothing is reserved."
         ),
-        request=DeliveryQuoteRequestSerializer,
+        request=QuoteAddressSerializer,
         responses={200: DeliveryQuoteSerializer},
         examples=[
             OpenApiExample(
@@ -460,7 +470,11 @@ class OrderDetailView(CheckoutDraftView):
     @extend_schema(
         operation_id="orders_retrieve",
         summary="One order with its status history",
-        description="Only the customer's own orders; any other reference gives 404 (A-7).",
+        description=(
+            "Only the customer's own orders; any other reference gives 404 (A-7). The "
+            "reference is read case-insensitively and surrounding spaces are ignored "
+            "(`sf-7k3m9qx2 ` finds `SF-7K3M9QX2`)."
+        ),
         parameters=[
             OpenApiParameter(
                 "reference", str, OpenApiParameter.PATH, description="e.g. SF-7K3M9QX2."

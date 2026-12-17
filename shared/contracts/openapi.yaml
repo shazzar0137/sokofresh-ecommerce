@@ -1146,7 +1146,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/DeliveryQuoteRequestRequest'
+              $ref: '#/components/schemas/QuoteAddressRequest'
             examples:
               Quote:
                 value:
@@ -1873,6 +1873,8 @@ paths:
     get:
       operationId: orders_retrieve
       description: Only the customer's own orders; any other reference gives 404 (A-7).
+        The reference is read case-insensitively and surrounding spaces are ignored
+        (`sf-7k3m9qx2 ` finds `SF-7K3M9QX2`).
       summary: One order with its status history
       parameters:
       - in: path
@@ -2623,15 +2625,6 @@ components:
       - slots
       - total_kes
       - zone
-    DeliveryQuoteRequestRequest:
-      type: object
-      properties:
-        address:
-          type: string
-          format: uuid
-          description: One of the customer's saved addresses.
-      required:
-      - address
     DeliverySlot:
       type: object
       properties:
@@ -3565,6 +3558,16 @@ components:
       - stock
       - tile_tone
       - unit_label
+    QuoteAddressRequest:
+      type: object
+      description: 'Body of POST /delivery/quote (component name: QuoteAddressRequest).'
+      properties:
+        address:
+          type: string
+          format: uuid
+          description: One of the customer's saved addresses.
+      required:
+      - address
     ReasonEnum:
       enum:
       - not_sold
