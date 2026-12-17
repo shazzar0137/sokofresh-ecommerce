@@ -126,6 +126,8 @@ export interface StoreInfo {
   freeDeliveryThreshold: number | null;
   allowPayNow: boolean;
   allowPayOnDelivery: boolean;
+  /** How long a pay-now order holds stock while waiting for payment (C-10, A-1: 10–120, default 30). */
+  paymentHoldMinutes: number;
 }
 
 /** Whole, non-negative shillings (integer KES, ADR-0003). */
@@ -363,6 +365,8 @@ export function mapStoreSettings(settings: StoreSettings): StoreInfo {
     freeDeliveryThreshold: isPositiveKes(settings.free_delivery_threshold_kes) ? settings.free_delivery_threshold_kes : null,
     allowPayNow: settings.allow_pay_now === true,
     allowPayOnDelivery: settings.allow_pay_on_delivery === true,
+    paymentHoldMinutes:
+      Number.isSafeInteger(settings.payment_hold_minutes) && settings.payment_hold_minutes >= 10 && settings.payment_hold_minutes <= 120 ? settings.payment_hold_minutes : 30,
   };
 }
 

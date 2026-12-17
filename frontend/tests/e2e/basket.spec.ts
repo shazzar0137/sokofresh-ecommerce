@@ -122,9 +122,7 @@ test.describe("guest basket", () => {
     await expect(panel.getByRole("region", { name: "Basket summary" })).toContainText("Delivery to Kilimani");
     await expect(panel.getByText(/more for free delivery/)).toBeVisible();
 
-    await panel.getByRole("button", { name: "Checkout" }).click();
-    await expect(panel.getByText(/Checkout opens soon/)).toBeVisible();
-    await expect(page).toHaveURL(/\/shop/); // no checkout route
+    await expect(panel.getByRole("link", { name: "Checkout" })).toHaveAttribute("href", "/checkout");
 
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();

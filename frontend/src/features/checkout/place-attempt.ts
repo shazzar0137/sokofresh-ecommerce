@@ -45,6 +45,18 @@ export function isNoAnswer(error: unknown): boolean {
   return error instanceof ApiError && error.isRetryable;
 }
 
+/**
+ * Whether the outcome is unknown: no answer, any 5xx, or an answer that
+ * couldn't be read. The order might have been placed, so the next press must
+ * repeat the same attempt (same key), never start a new one. Any 4xx is an
+ * answer that recorded nothing (contract), so the next press is a new attempt.
+ */
+export function outcomeUnknown(error: unknown): boolean {
+  if (isNoAnswer(error)) return true;
+  if (!(error instanceof ApiError)) return true; // not an API answer at all
+  return error.status >= 500 || error.code === "invalid_response";
+}
+
 export interface SendOptions {
   /** Automatic retries after the first try (default 2). */
   retries?: number;

@@ -88,6 +88,11 @@ export function buildNextConfig({
         source: "/sign-in",
         headers: buildSecurityHeaders({ isDev, isHttps, allowTurnstile: true }),
       },
+      // Only the checkout page may load Google Maps (ADR-0013; address step).
+      {
+        source: "/checkout",
+        headers: buildSecurityHeaders({ isDev, isHttps, allowGoogleMaps: true }),
+      },
     ];
   },
 

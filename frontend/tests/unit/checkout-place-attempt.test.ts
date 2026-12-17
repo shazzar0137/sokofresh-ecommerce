@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/errors";
 import type { Order, PlaceOrderBody } from "@/features/checkout/checkout-api";
-import { bodySignature, isNoAnswer, sendAttempt, startAttempt } from "@/features/checkout/place-attempt";
+import { bodySignature, isNoAnswer, outcomeUnknown, sendAttempt, startAttempt } from "@/features/checkout/place-attempt";
 
 const BODY: PlaceOrderBody = { address: "1B4E28BA-2FA1-41D2-883F-0016D3CCA427", payment_timing: "pay_now", slot: null, expected_total_kes: 210 };
 const ORDER = { reference: "SF-7K3M9QX2" } as Order;
@@ -22,8 +22,7 @@ describe("Idempotency-Key lifecycle (C-7 client rule)", () => {
   it("the signature ignores letter case and an absent slot, but not totals, payment or slot", () => {
     const base = bodySignature(BODY);
     expect(bodySignature({ ...BODY, address: BODY.address.toLowerCase() })).toBe(base);
-    const { slot: _slot, ...noSlot } = BODY;
-    expect(bodySignature(noSlot)).toBe(base);
+    expect(bodySignature({ address: BODY.address, payment_timing: "pay_now", expected_total_kes: 210 })).toBe(base);
     expect(bodySignature({ ...BODY, expected_total_kes: 211 })).not.toBe(base);
     expect(bodySignature({ ...BODY, payment_timing: "pay_on_delivery" })).not.toBe(base);
     expect(bodySignature({ ...BODY, slot: "6fa459ea-ee8a-4ca4-894e-db77e160355e" })).not.toBe(base);
@@ -68,5 +67,17 @@ describe("Idempotency-Key lifecycle (C-7 client rule)", () => {
     expect(isNoAnswer(new ApiError({ status: 0, code: "timeout", title: "t", detail: "d" }))).toBe(true);
     expect(isNoAnswer(answer(409, "slot_full"))).toBe(false);
     expect(isNoAnswer(new Error("boom"))).toBe(false);
+  });
+});
+
+describe("outcomeUnknown (keep the key for the next press)", () => {
+  it("no answer, 5xx and unreadable answers keep the key; 4xx answers start fresh", () => {
+    expect(outcomeUnknown(noAnswer())).toBe(true);
+    expect(outcomeUnknown(answer(500, "server_error"))).toBe(true);
+    expect(outcomeUnknown(new ApiError({ status: 201, code: "invalid_response", title: "t", detail: "d" }))).toBe(true);
+    expect(outcomeUnknown(new TypeError("boom"))).toBe(true);
+    expect(outcomeUnknown(answer(409, "price_changed"))).toBe(false);
+    expect(outcomeUnknown(answer(422, "validation_error"))).toBe(false);
+    expect(outcomeUnknown(answer(401, "not_authenticated"))).toBe(false);
   });
 });

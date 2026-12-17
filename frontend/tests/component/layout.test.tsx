@@ -117,6 +117,7 @@ describe("SiteFooter", () => {
           freeDeliveryThreshold: null,
           allowPayNow: true,
           allowPayOnDelivery: true,
+    paymentHoldMinutes: 30,
         }}
       />,
     );
@@ -131,6 +132,7 @@ describe("SiteFooter", () => {
     const base = {
       storeName: "SokoFresh", tagline: null, openingHours: null, announcement: null, heroHeading: null, heroSubheading: null,
       freeDeliveryThreshold: null, allowPayNow: true, allowPayOnDelivery: true,
+    paymentHoldMinutes: 30,
     };
     renderWithQuery(<SiteFooter info={{ ...base, whatsappPhone: "call us!", supportPhone: "javascript:alert(1)", supportEmail: "a@b.co?bcc=x@evil.test" }} />);
     expect(screen.queryByRole("list", { name: "Contact us" })).not.toBeInTheDocument();
@@ -140,7 +142,7 @@ describe("SiteFooter", () => {
   it("links WhatsApp with the international number wa.me needs, whatever the format staff typed (A11Y-2)", () => {
     const base = {
       storeName: "SokoFresh", tagline: null, openingHours: null, announcement: null, heroHeading: null, heroSubheading: null,
-      freeDeliveryThreshold: null, allowPayNow: true, allowPayOnDelivery: true, supportPhone: null, supportEmail: null,
+      freeDeliveryThreshold: null, allowPayNow: true, allowPayOnDelivery: true, supportPhone: null, supportEmail: null, paymentHoldMinutes: 30,
     };
     const { rerender } = renderWithQuery(<SiteFooter info={{ ...base, whatsappPhone: "0712 345 678" }} />);
     expect(screen.getByRole("link", { name: "0712 345 678" })).toHaveAttribute("href", "https://wa.me/254712345678");

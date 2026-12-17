@@ -39,8 +39,23 @@ describe("Content-Security-Policy", () => {
     }
   });
 
-  it("does not load Google Maps anywhere yet (ADR-0013: never on home or catalogue)", () => {
-    expect(buildContentSecurityPolicy({ isDev: false, isHttps: true })).not.toMatch(/google|gstatic/);
+  it("does not load Google Maps by default (ADR-0013: never on home or catalogue)", () => {
+    expect(buildContentSecurityPolicy({ isDev: false, isHttps: true })).not.toMatch(/google|gstatic|ggpht/);
+    expect(buildContentSecurityPolicy({ isDev: false, isHttps: true, allowTurnstile: true })).not.toMatch(/google|gstatic|ggpht/);
+  });
+
+  it("checkout: adds exactly Google's documented Maps hosts, https only, no eval, nothing else widened", () => {
+    const maps = directives(buildContentSecurityPolicy({ isDev: false, isHttps: true, allowGoogleMaps: true }));
+    expect(maps.get("script-src")).toEqual([
+      "'self'", "'unsafe-inline'", "https://*.googleapis.com", "https://*.gstatic.com", "https://*.google.com", "https://*.ggpht.com", "https://*.googleusercontent.com", "blob:",
+    ]);
+    expect(maps.get("script-src")).not.toContain("'unsafe-eval'");
+    expect(maps.get("connect-src")).toEqual(["'self'", "https://*.googleapis.com", "https://*.google.com", "https://*.gstatic.com", "data:", "blob:"]);
+    expect(maps.get("frame-src")).toEqual(["https://*.google.com"]);
+    expect(maps.get("worker-src")).toEqual(["'self'", "blob:"]);
+    expect(maps.get("font-src")).toEqual(["'self'", "https://fonts.gstatic.com"]);
+    for (const values of maps.values()) for (const value of values) expect(value).not.toMatch(/^(http:|\*\.)/);
+    for (const name of ["object-src", "base-uri", "form-action", "frame-ancestors", "script-src-attr", "default-src"]) expect(maps.get(name)).toEqual(prod.get(name));
   });
 
   it("upgrades insecure requests only on HTTPS sites", () => {

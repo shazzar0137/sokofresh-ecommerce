@@ -254,13 +254,7 @@ test("guest basket on the real API: add, reload, fee from the chosen area, total
   expect(text).toContain(kes(basket.total_kes!));
   expect(text).toContain(`Delivery to ${basket.zone!.name}`);
 
-  await page.getByRole("button", { name: "Checkout" }).click();
-  // Scoped to the basket: the same words are also in the screen-reader-only message area (R-10).
-  await expect(
-    page
-      .getByRole("region", { name: "Your basket" })
-      .getByText(/Checkout opens soon/),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your basket" }).getByRole("link", { name: "Checkout" })).toHaveAttribute("href", "/checkout");
 });
 
 /**

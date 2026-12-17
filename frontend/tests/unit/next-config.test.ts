@@ -47,7 +47,7 @@ describe("security headers on every route (reviewed literal, QA-7)", () => {
 
   it("widens the CSP for Turnstile on /sign-in only, with exactly Cloudflare's two entries (D-070)", async () => {
     const rules = await prod.headers!();
-    expect(rules.map((r) => r.source)).toEqual(["/:path*", "/sign-in"]);
+    expect(rules.map((r) => r.source)).toEqual(["/:path*", "/sign-in", "/checkout"]);
     const everywhere = rules[0]!.headers.find((h) => h.key === "Content-Security-Policy")!.value;
     const signIn = rules[1]!.headers.find((h) => h.key === "Content-Security-Policy")!.value;
     expect(everywhere).not.toContain("cloudflare");
@@ -59,6 +59,17 @@ describe("security headers on every route (reviewed literal, QA-7)", () => {
     // Every other header on the sign-in page is the same as everywhere else.
     const others = (i: number) => rules[i]!.headers.filter((h) => h.key !== "Content-Security-Policy");
     expect(others(1)).toEqual(others(0));
+  });
+
+  it("allows Google Maps on /checkout only, with every other header unchanged (ADR-0013)", async () => {
+    const rules = await prod.headers!();
+    const csp = (i: number) => rules[i]!.headers.find((h) => h.key === "Content-Security-Policy")!.value;
+    expect(csp(0)).not.toMatch(/google/);
+    expect(csp(1)).not.toMatch(/google/);
+    expect(csp(2)).toContain("script-src 'self' 'unsafe-inline' https://*.googleapis.com");
+    expect(csp(2)).not.toContain("cloudflare");
+    const others = (i: number) => rules[i]!.headers.filter((h) => h.key !== "Content-Security-Policy");
+    expect(others(2)).toEqual(others(0));
   });
 
   it("hides the framework and keeps no remote image hosts unless configured", () => {

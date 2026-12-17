@@ -203,7 +203,12 @@ describe("store settings and categories", () => {
       announcement: "Closed on Monday",
       freeDeliveryThreshold: 1500,
       allowPayOnDelivery: true,
+      paymentHoldMinutes: 30,
     });
+    // C-10: 10–120 minutes; anything else falls back to the default 30.
+    for (const [value, expected] of [[45, 45], [10, 10], [120, 120], [9, 30], [121, 30], [30.5, 30]] as const) {
+      expect(mapStoreSettings({ ...storeSettings, payment_hold_minutes: value }).paymentHoldMinutes).toBe(expected);
+    }
     expect(mapStoreSettings({ ...storeSettings, free_delivery_threshold_kes: 0, store_name: "" })).toMatchObject({
       freeDeliveryThreshold: null,
       storeName: "SokoFresh",
