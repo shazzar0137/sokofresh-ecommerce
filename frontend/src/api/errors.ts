@@ -92,6 +92,8 @@ export class ApiError extends Error {
   readonly retryAfterSeconds: number | undefined;
   /** Basket `insufficient_stock` / `quantity_limit` only: the most the line can hold now (0 = sold out). */
   readonly maxQuantity: number | undefined;
+  /** The problem body as received (untrusted): checkout reads `totals`, `lines` and `pin_county` from it with its own checks. */
+  readonly problem: ProblemDetail | undefined;
 
   constructor(init: {
     status: number;
@@ -101,6 +103,7 @@ export class ApiError extends Error {
     fieldErrors?: readonly FieldError[];
     retryAfterSeconds?: number;
     maxQuantity?: number;
+    problem?: ProblemDetail;
     cause?: unknown;
   }) {
     super(init.detail, { cause: init.cause });
@@ -112,6 +115,7 @@ export class ApiError extends Error {
     this.fieldErrors = init.fieldErrors ?? [];
     this.retryAfterSeconds = init.retryAfterSeconds;
     this.maxQuantity = init.maxQuantity;
+    this.problem = init.problem;
   }
 
   /** Whether trying the same request again might succeed. */
@@ -192,6 +196,7 @@ export function apiErrorFromResponse(response: Response, body: unknown): ApiErro
       fieldErrors: body.errors,
       retryAfterSeconds,
       maxQuantity: readMaxQuantity(body.max_quantity),
+      problem: body,
     });
   }
 
