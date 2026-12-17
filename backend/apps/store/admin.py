@@ -53,7 +53,7 @@ class StoreSettingsAdmin(admin.ModelAdmin):
         ("Stock", {"fields": ("low_stock_threshold",)}),
         (
             "Payment timing (new orders only)",
-            {"fields": ("allow_pay_now", "allow_pay_on_delivery")},
+            {"fields": ("allow_pay_now", "allow_pay_on_delivery", "payment_hold_minutes")},
         ),
         ("Record", {"fields": ("updated_at",)}),
     )

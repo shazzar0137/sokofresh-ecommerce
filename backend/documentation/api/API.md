@@ -72,6 +72,14 @@ Every error from `/api/v1/` and `/_allauth/` paths that Django itself produces (
 | 500 | `server_error` | Unexpected error; details are only in server logs |
 | 503 | `service_unavailable` | Database unreachable (health check, and any API request since Phase 4); `Retry-After: 5` |
 | any | `error` | Fallback for an unexpected API exception type |
+| 409 | `item_unavailable`, `insufficient_stock`, `quantity_limit`, `basket_full` | Basket (Phase 5) |
+| 400 | `basket_empty`, `idempotency_key_invalid` | Place order (v0.4.0 draft) |
+| 409 | `zone_unavailable`, `payment_timing_unavailable`, `out_of_stock`, `slot_full`, `slot_unavailable`, `price_changed` | Place order (with `totals`; `out_of_stock` also `lines`); `zone_unavailable` also on addresses and the quote |
+| 409 | `address_limit` | More than 20 saved addresses |
+| 422 | `address_outside_zone` | Pin does not fit the zone (with `pin_county`) |
+| 422 | `idempotency_key_reused` | Same `Idempotency-Key`, different order request |
+| 501 | `not_implemented` | v0.4.0 draft endpoint not built yet |
+| 503 | `geo_unavailable` | Map check unavailable when saving an address |
 
 The complete list is published as an enum on `ProblemDetail.code` in the contract (from `PROBLEM_CODES` in `apps/core/exceptions.py`); a new code must be added there.
 
@@ -107,6 +115,21 @@ Guests and signed-in customers. Writes need `X-CSRFToken`, guests included. Ever
 | `POST /api/v1/basket/review` | Accept today's prices (clears `price_changed` warnings) | — |
 
 Rules: prices and totals always come from the catalogue (never from the request); stock is checked across the whole basket (kits count their items) but **never reserved**; unavailable lines stay in the basket but are not counted; warnings explain what changed (`unavailable`, `limited_stock`, `price_changed`, `zone_unavailable`, `basket_merged`). At sign-in the guest basket is merged into the account basket (quantities added and capped; the most recently changed basket's area wins). Limit: 60 basket writes per minute. A guest basket lives **30 days since its last change** (every write restarts the session's 30 days, D-078); idle guest baskets are deleted by `purge_guest_baskets`. `insufficient_stock` / `limited_stock` give an exact number only at or below the low-stock number (D-079). An inactive delivery area is ignored with a warning (`zone_unavailable`).
+
+## Endpoints (Phase 6: checkout and orders, contract v0.4.0 **draft**)
+
+Signed-in customers only; writes need `X-CSRFToken`. Until built, each answers **501 `not_implemented`** (after the sign-in and CSRF checks). Shapes, statuses and examples: the contract; semantics: `shared/documentation/CONTRACTS.md` ("Phase 6: contract v0.4.0 draft").
+
+| Method and path | Purpose |
+|---|---|
+| `GET`, `POST /api/v1/addresses` | List / save addresses (pin checked on the server, A-4) |
+| `PATCH`, `DELETE /api/v1/addresses/{id}` | Change / delete one (others' ids: 404) |
+| `POST /api/v1/delivery/quote` `{"address": id}` | Mode, fee, total, ETA or slots for an address |
+| `GET /api/v1/delivery/slots?zone=slug` | A slot zone's next 7 days' slots (`is_available` only) |
+| `GET`, `POST /api/v1/orders` | List orders (paginated) / place an order (`Idempotency-Key` header) |
+| `GET /api/v1/orders/{reference}` | One order with its status history (others' references: 404) |
+
+`GET /api/v1/store-settings` also returns `payment_hold_minutes` (10–120, default 30; A-1).
 
 ## Endpoints (Phase 3)
 

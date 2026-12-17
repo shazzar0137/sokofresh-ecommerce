@@ -1,5 +1,7 @@
 # 01 Current State
 
+_Branch `feature/phase-6-backend` (WS-3, not merged, 2026-12-17): RB-1/RB-2 fixed and tested; contract v0.4.0 **draft** (checkout endpoints answer 501), `StoreSettings.payment_hold_minutes` (migration store 0004). Backend 990 passed, frontend 801 passed. Main unchanged below._
+
 _Last verified: 2026-12-16 (`origin/main` = `45c21cc`, PR #12 Phase 5 closeout docs on top of `5487b34`: Phase 5 merged by the owner on 2026-12-14 via PR #8, #11, #10; Phase 5 closed 2026-12-16. Report: `docs/PHASE_5_COMPLETION_REPORT.md`)_
 
 ## Verified on disk

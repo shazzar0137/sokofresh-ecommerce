@@ -261,7 +261,7 @@ SPECTACULAR_SETTINGS = {
         "they are not in this file. Their paths, payloads and errors are documented "
         "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.3.3",
+    "VERSION": "0.4.0",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
@@ -269,6 +269,8 @@ SPECTACULAR_SETTINGS = {
         "HealthStatusEnum": ["ok"],
         # Basket line kind, also used by basket_merged.items_not_merged (v0.3.3).
         "BasketLineKindEnum": ["product", "meal_kit"],
+        # Orders (v0.4.0).
+        "OrderStatusEnum": "apps.orders.serializers.ORDER_STATUSES",
         "SourceKindEnum": "apps.catalogue.models.Source.Kind",
         "DeliveryModeEnum": "apps.delivery.models.DeliveryZone.Mode",
         "DeliveryCountyEnum": "apps.delivery.models.DeliveryZone.County",

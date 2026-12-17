@@ -212,6 +212,7 @@ export const storeSettings = {
   free_delivery_threshold_kes: 1500,
   allow_pay_now: true,
   allow_pay_on_delivery: true,
+  payment_hold_minutes: 30,
   // Contract v0.3.1 (FB-2), added by the backend session so the types still match;
   // the frontend decides how to use it.
   has_demo_data: false,

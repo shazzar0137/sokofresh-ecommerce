@@ -86,7 +86,9 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [ ] Integration-review Low items left open (report §7): BSEC-2/3/4/8/9, INT-6, API-5..8, PERF-4..8. **Done by the Phase 5 frontend:** A11Y-3, A11Y-4/API-9, INT-3, INT-5, INT-7, QA-5/11/12, PERF-1; API-4 partly (new basket and allauth mocks follow the backend and are validated against the contract; older catalogue mock differences not re-checked). INT-8/FSEC-3: only the title "error wording" is recorded; basket and sign-in wording was reviewed (UX-10), the original detail could not be found.
 
 ## Phase 5 carry-forward (register: `docs/PHASE_5_COMPLETION_REPORT.md` §7; keep each at its own timing)
-- [ ] **Phase 6, first backend task:** RB-1 (moved kit with a sold-out part can take the customer's stock) + RB-2 (stock + 1 test).
+- [x] **Phase 6, first backend task (done 2026-12-17, WS-3 M1, `feature/phase-6-backend`):** RB-1 (moved kit with a sold-out part can take the customer's stock) + RB-2 (stock + 1 test).
+- [ ] **WS-3 M2: contract v0.4.0 draft** published 2026-12-17 (501 stubs, CONTRACTS.md CD-1…CD-8): **Architect review + owner approval** needed before WS-3 M3 (models, GeoService, addresses, quote, slots), M4 (reservation/expiry), M5 (place order), M6 (race test), M7 (status history, reads, admin), M8 (integration).
+- [ ] Frontend (WS-4): review placeholder wording for the v0.4.0 error codes in `frontend/src/api/errors.ts`.
 - [ ] **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007); owner decision O-13 (JS budget: size, compression, measurement); KI-036.
 - [ ] **Before go-live:** O-14 (quantities in the not-merged notice; additive contract change).
 - [ ] **Phase 7:** D-082 account deletion request.

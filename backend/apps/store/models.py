@@ -72,6 +72,13 @@ class StoreSettings(models.Model):
     allow_pay_on_delivery = models.BooleanField(
         default=True, help_text="Customers may pay when the order arrives."
     )
+    # A-1 (owner, D-093): how long an unpaid pay-now order holds its stock.
+    payment_hold_minutes = models.PositiveSmallIntegerField(
+        default=30,
+        validators=[MinValueValidator(10), MaxValueValidator(120)],
+        help_text="Pay now: minutes an unpaid order holds its stock before it expires (10–120). "
+        "Pay-on-delivery orders hold stock until delivered or cancelled.",
+    )
 
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -87,6 +94,10 @@ class StoreSettings(models.Model):
             models.CheckConstraint(
                 condition=Q(fast_radius_km__gte=1) & Q(fast_radius_km__lte=200),
                 name="store_settings_fast_radius_range",
+            ),
+            models.CheckConstraint(
+                condition=Q(payment_hold_minutes__gte=10) & Q(payment_hold_minutes__lte=120),
+                name="store_settings_payment_hold_range",
             ),
             models.CheckConstraint(
                 condition=(Q(dispatch_latitude__isnull=True) & Q(dispatch_longitude__isnull=True))

@@ -1,0 +1,76 @@
+"""Contract v0.4.0 draft: the checkout endpoints exist, need sign-in and CSRF,
+and answer 501 `not_implemented` until they are built (docs/PHASE_6_PLAN.md §6)."""
+
+import uuid
+
+import pytest
+from django.db import IntegrityError, transaction
+from django.test import Client
+
+from apps.accounts.tests.factories import UserFactory
+from apps.store.models import StoreSettings
+
+pytestmark = pytest.mark.django_db
+
+ADDRESS = f"/api/v1/addresses/{uuid.uuid4()}"
+ENDPOINTS = [
+    ("get", "/api/v1/addresses"),
+    ("post", "/api/v1/addresses"),
+    ("patch", ADDRESS),
+    ("delete", ADDRESS),
+    ("post", "/api/v1/delivery/quote"),
+    ("get", "/api/v1/delivery/slots?zone=kilimani"),
+    ("get", "/api/v1/orders"),
+    ("post", "/api/v1/orders"),
+    ("get", "/api/v1/orders/SF-7K3M9QX2"),
+]
+WRITES = [(m, p) for m, p in ENDPOINTS if m != "get"]
+
+
+def _call(client, method, path, **extra):
+    return getattr(client, method)(path, {}, content_type="application/json", **extra)
+
+
+@pytest.mark.parametrize(("method", "path"), ENDPOINTS)
+def test_checkout_endpoints_need_sign_in(method, path):
+    response = _call(Client(), method, path)
+    assert response.status_code == 401
+    assert response.json()["code"] == "not_authenticated"
+
+
+@pytest.mark.parametrize(("method", "path"), ENDPOINTS)
+def test_checkout_endpoints_are_not_built_yet(client, method, path):
+    client.force_login(UserFactory())
+    response = _call(client, method, path)
+    assert response.status_code == 501
+    assert response["Content-Type"] == "application/problem+json"
+    assert response.json()["code"] == "not_implemented"
+
+
+@pytest.mark.parametrize(("method", "path"), WRITES)
+def test_checkout_writes_need_csrf(method, path):
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(UserFactory())
+    response = _call(client, method, path)
+    assert response.status_code == 403
+    assert response.json()["code"] == "csrf_failed"
+
+
+def test_store_settings_publish_the_payment_hold(client):
+    body = client.get("/api/v1/store-settings").json()
+    assert body["payment_hold_minutes"] == 30
+
+
+@pytest.mark.parametrize("minutes", [9, 121])
+def test_payment_hold_outside_10_to_120_is_refused_by_the_database(minutes):
+    settings_row = StoreSettings.current()
+    with pytest.raises(IntegrityError), transaction.atomic():
+        StoreSettings.objects.filter(pk=settings_row.pk).update(payment_hold_minutes=minutes)
+
+
+@pytest.mark.parametrize("minutes", [10, 120])
+def test_payment_hold_boundaries_are_allowed(minutes):
+    settings_row = StoreSettings.current()
+    StoreSettings.objects.filter(pk=settings_row.pk).update(payment_hold_minutes=minutes)
+    settings_row.refresh_from_db()
+    assert settings_row.payment_hold_minutes == minutes

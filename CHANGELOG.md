@@ -2,6 +2,15 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-3 backend, Milestones 1–2] - 2026-12-17 (`feature/phase-6-backend`, not merged)
+
+### Fixed
+- Basket merge (RB-1/RB-2): guest lines moved at sign-in now join after the customer's own lines, so a restocked or recounted product never moves units from the customer's lines to a moved line.
+
+### Added
+- Contract **v0.4.0 draft** (not agreed): addresses, delivery quote and slots, placing orders (Idempotency-Key, 201/200/422 rules, 409 precedence with fresh totals), order list and detail; new problem codes; the endpoints answer 501 until built.
+- `StoreSettings.payment_hold_minutes` (10–120, default 30; A-1, D-093), in admin and `GET /store-settings`.
+
 ## [Phase 5 frontend, integration review §18] - 2026-12-12 (PR #9, not merged)
 
 ### Fixed

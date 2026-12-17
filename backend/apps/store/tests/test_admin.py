@@ -220,6 +220,7 @@ def test_admin_role_can_edit_store_settings(boss):
             "fast_radius_km": "42",
             "allow_pay_now": "on",
             "allow_pay_on_delivery": "",
+            "payment_hold_minutes": "45",
         },
     )
     assert response.status_code == 302, response.context["adminform"].form.errors
@@ -228,6 +229,7 @@ def test_admin_role_can_edit_store_settings(boss):
         row.free_delivery_threshold_kes == 1500
         and row.allow_pay_now
         and not row.allow_pay_on_delivery
+        and row.payment_hold_minutes == 45
     )
 
 
