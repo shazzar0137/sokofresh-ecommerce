@@ -25,6 +25,8 @@ ENDPOINTS = [
     ("get", "/api/v1/orders/SF-7K3M9QX2"),
 ]
 WRITES = [(m, p) for m, p in ENDPOINTS if m != "get"]
+BUILT = {"/api/v1/addresses", ADDRESS}  # Milestone 3; the rest answer 501 until built
+NOT_BUILT = [(m, p) for m, p in ENDPOINTS if p not in BUILT]
 
 
 def _call(client, method, path, **extra):
@@ -38,7 +40,7 @@ def test_checkout_endpoints_need_sign_in(method, path):
     assert response.json()["code"] == "not_authenticated"
 
 
-@pytest.mark.parametrize(("method", "path"), ENDPOINTS)
+@pytest.mark.parametrize(("method", "path"), NOT_BUILT)
 def test_checkout_endpoints_are_not_built_yet(client, method, path):
     client.force_login(UserFactory())
     response = _call(client, method, path)
@@ -96,12 +98,13 @@ def test_google_calling_endpoints_have_a_per_customer_limit(client, settings, me
     SimpleRateThrottle.THROTTLE_RATES = rates
     try:
         client.force_login(UserFactory())
-        assert [_call(client, method, path).status_code for _ in range(3)] == [501, 501, 429]
+        codes = [_call(client, method, path).status_code for _ in range(3)]
+        assert 429 not in codes[:2] and codes[2] == 429
         assert _call(client, method, path).json()["code"] == "rate_limited"
         # Another customer has their own allowance.
         other = Client()
         other.force_login(UserFactory())
-        assert _call(other, method, path).status_code == 501
+        assert _call(other, method, path).status_code != 429
     finally:
         SimpleRateThrottle.THROTTLE_RATES = original
 
@@ -115,6 +118,6 @@ def test_reading_addresses_does_not_use_the_save_limit(client, settings):
     SimpleRateThrottle.THROTTLE_RATES = rates
     try:
         client.force_login(UserFactory())
-        assert [client.get("/api/v1/addresses").status_code for _ in range(3)] == [501] * 3
+        assert [client.get("/api/v1/addresses").status_code for _ in range(3)] == [200] * 3
     finally:
         SimpleRateThrottle.THROTTLE_RATES = original

@@ -14,6 +14,7 @@ from drf_spectacular.utils import (
     OpenApiResponse,
     extend_schema,
 )
+from rest_framework.exceptions import ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -21,6 +22,8 @@ from rest_framework.views import APIView
 from apps.core.exceptions import problem_response
 from apps.core.openapi import x_errors
 from apps.core.ratelimit import AnonAtomicThrottle, CustomerActionThrottle, UserAtomicThrottle
+from apps.delivery import services as address_services
+from apps.delivery.models import MAX_ADDRESSES_PER_CUSTOMER, Address
 from apps.delivery.serializers import (
     AddressSerializer,
     AddressWriteSerializer,
@@ -28,6 +31,7 @@ from apps.delivery.serializers import (
     DeliverySlotSerializer,
     QuoteAddressSerializer,
 )
+from apps.delivery.services import CheckoutError, address_data
 
 from .serializers import (
     OrderSerializer,
@@ -99,13 +103,23 @@ _GEO = (
 
 
 class CheckoutDraftView(APIView):
-    """Draft endpoint: signed-in customers only; answers 501 until built."""
+    """Checkout endpoint: signed-in customers only; ``not_built`` answers 501 for
+    the parts of v0.4.0 not built yet. ``CheckoutError`` becomes a problem response."""
 
     throttle_classes = [AnonAtomicThrottle, UserAtomicThrottle, CustomerActionThrottle]
     customer_action_scope = ""
 
     def not_built(self) -> Response:
         return problem_response(501, "not_implemented", "This endpoint is not built yet.")
+
+    def handle_exception(self, exc):
+        if isinstance(exc, CheckoutError):
+            if exc.field_errors:
+                return super().handle_exception(ValidationError(exc.field_errors))
+            return problem_response(
+                exc.status, exc.code, exc.message, extensions=exc.extensions or None
+            )
+        return super().handle_exception(exc)
 
 
 # --- Addresses ------------------------------------------------------------------------
@@ -123,7 +137,9 @@ class AddressListView(CheckoutDraftView):
         tags=["addresses"],
     )
     def get(self, request: Request) -> Response:
-        return self.not_built()
+        addresses = Address.objects.select_related("zone").filter(customer=request.user)
+        data = [address_data(a) for a in addresses[:MAX_ADDRESSES_PER_CUSTOMER]]
+        return Response(AddressSerializer(data, many=True).data)
 
     @extend_schema(
         operation_id="addresses_create",
@@ -157,7 +173,10 @@ class AddressListView(CheckoutDraftView):
         tags=["addresses"],
     )
     def post(self, request: Request) -> Response:
-        return self.not_built()
+        body = AddressWriteSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        address = address_services.create_address(request.user, body.validated_data)
+        return Response(AddressSerializer(address_data(address)).data, status=201)
 
 
 class AddressDetailView(CheckoutDraftView):
@@ -191,7 +210,10 @@ class AddressDetailView(CheckoutDraftView):
         tags=["addresses"],
     )
     def patch(self, request: Request, address_id) -> Response:
-        return self.not_built()
+        body = AddressWriteSerializer(data=request.data, partial=True)
+        body.is_valid(raise_exception=True)
+        address = address_services.update_address(request.user, address_id, body.validated_data)
+        return Response(AddressSerializer(address_data(address)).data)
 
     @extend_schema(
         operation_id="addresses_destroy",
@@ -207,7 +229,8 @@ class AddressDetailView(CheckoutDraftView):
         tags=["addresses"],
     )
     def delete(self, request: Request, address_id) -> Response:
-        return self.not_built()
+        address_services.delete_address(request.user, address_id)
+        return Response(status=204)
 
 
 # --- Delivery quote and slots ---------------------------------------------------------
