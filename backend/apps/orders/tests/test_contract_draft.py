@@ -25,7 +25,12 @@ ENDPOINTS = [
     ("get", "/api/v1/orders/SF-7K3M9QX2"),
 ]
 WRITES = [(m, p) for m, p in ENDPOINTS if m != "get"]
-BUILT = {"/api/v1/addresses", ADDRESS}  # Milestone 3; the rest answer 501 until built
+BUILT = {  # Milestone 3; the rest answer 501 until built
+    "/api/v1/addresses",
+    ADDRESS,
+    "/api/v1/delivery/quote",
+    "/api/v1/delivery/slots?zone=kilimani",
+}
 NOT_BUILT = [(m, p) for m, p in ENDPOINTS if p not in BUILT]
 
 

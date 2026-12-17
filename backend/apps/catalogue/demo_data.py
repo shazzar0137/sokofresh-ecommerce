@@ -238,3 +238,12 @@ STORE_SETTINGS = {
     # Not set any more (FB-3); kept so --remove can clear it from older seeds.
     "announcement_text": "Demo data: prices and stock are samples.",
 }
+
+# Phase 6 (Q-6): demo delivery for slot zones and a demo dispatch point.
+# Slots for the next 7 days in every demo slot zone, Nairobi time.
+SLOT_TIMES = [(9, 12), (14, 17)]  # start hour, end hour
+SLOT_CUTOFF_HOURS = 2  # orders close this long before the start
+SLOT_CAPACITY = 10
+SLOT_DAYS = 7
+# Nairobi CBD (sample; the owner sets the real dispatch point in store settings).
+DISPATCH_POINT = ("-1.286389", "36.817223")

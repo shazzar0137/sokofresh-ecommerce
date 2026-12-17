@@ -608,3 +608,39 @@ def build_view(basket: Basket | None, request=None) -> BasketView:
         total_kes=total,
         warnings=warnings,
     )
+
+
+# --- Checkout figures (Phase 6, contract v0.4.0) -------------------------------------
+
+
+@dataclass
+class RequestedTotals:
+    """Totals over the quantities the customer asked for (not the counted ones):
+    the same rule an order is charged by (CONTRACTS.md, CD-8)."""
+
+    subtotal_kes: int
+    kit_savings_kes: int
+    has_stock_problems: bool
+    line_count: int
+
+
+def requested_totals(view: BasketView) -> RequestedTotals:
+    subtotal = savings = 0
+    problems = False
+    for lv in view.lines:
+        subtotal += lv.unit_price_kes * lv.line.quantity
+        if lv.kind == "meal_kit":
+            per_kit = catalogue.kit_pricing(lv.item, _kit_items(lv.item)).saving_kes or 0
+            savings += per_kit * lv.line.quantity
+        if not lv.is_available or lv.counted_quantity < lv.line.quantity:
+            problems = True
+    return RequestedTotals(subtotal, savings, problems, len(view.lines))
+
+
+def delivery_fee(zone: DeliveryZone, subtotal_kes: int) -> tuple[int, int | None]:
+    """(fee, effective free-delivery threshold) for a zone and a subtotal."""
+    threshold = zone.effective_free_delivery_threshold(
+        StoreSettings.current().free_delivery_threshold_kes
+    )
+    free = threshold is not None and subtotal_kes >= threshold
+    return (0 if free else zone.fee_kes), threshold

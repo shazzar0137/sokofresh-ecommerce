@@ -22,6 +22,7 @@ from rest_framework.views import APIView
 from apps.core.exceptions import problem_response
 from apps.core.openapi import x_errors
 from apps.core.ratelimit import AnonAtomicThrottle, CustomerActionThrottle, UserAtomicThrottle
+from apps.delivery import quote as delivery_quote
 from apps.delivery import services as address_services
 from apps.delivery.models import MAX_ADDRESSES_PER_CUSTOMER, Address
 from apps.delivery.serializers import (
@@ -276,7 +277,10 @@ class DeliveryQuoteView(CheckoutDraftView):
         tags=["delivery"],
     )
     def post(self, request: Request) -> Response:
-        return self.not_built()
+        body = QuoteAddressSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        data = delivery_quote.quote(request.user, body.validated_data["address"])
+        return Response(DeliveryQuoteSerializer(data).data)
 
 
 class DeliverySlotListView(CheckoutDraftView):
@@ -308,7 +312,8 @@ class DeliverySlotListView(CheckoutDraftView):
         tags=["delivery"],
     )
     def get(self, request: Request) -> Response:
-        return self.not_built()
+        zone = delivery_quote.zone_for_slots(request.query_params.get("zone"))
+        return Response(DeliverySlotSerializer(delivery_quote.slots_for(zone), many=True).data)
 
 
 # --- Orders ---------------------------------------------------------------------------

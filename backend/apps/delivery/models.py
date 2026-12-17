@@ -205,3 +205,14 @@ class DeliverySlot(models.Model):
     def __str__(self) -> str:
         local = timezone.localtime(self.starts_at)
         return f"{self.zone} {local:%a %d %b %H:%M}"
+
+    def clean(self) -> None:
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        if self.zone_id and self.zone.mode != DeliveryZone.Mode.SLOTS:
+            raise ValidationError({"zone": "Slots belong to slot zones; this is a fast zone."})
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            raise ValidationError({"ends_at": "The slot must end after it starts."})
+        if self.starts_at and self.cutoff_at and self.cutoff_at > self.starts_at:
+            raise ValidationError({"cutoff_at": "The cut-off must be at or before the start."})
