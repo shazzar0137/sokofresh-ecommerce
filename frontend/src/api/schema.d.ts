@@ -317,8 +317,10 @@ export interface paths {
          *     - first success: **201** with the order;
          *     - same key and the same request (same `address`, `payment_timing`, `slot`, `expected_total_kes`): **200** with the original order, nothing reserved again, even if the basket changed since;
          *     - same key, different request: **422** `idempotency_key_reused`;
-         *     - a refused request (any 4xx) records nothing, so an identical retry is checked again.
-         *     Reuse a key only to retry the identical request (e.g. after a network error). Accepting new totals (a new `expected_total_kes`) or changing anything else is a new request with a new key.
+         *     - a refused request (any 4xx) records nothing, so the same key may be sent again; only a key that already placed an order gives 422 for a different request.
+         *     Client rule: make a new key each time the customer presses Place order, and reuse it only for automatic retries of that press (timeout, network error). Accepting new totals or changing anything else is a new press, so a new key.
+         *
+         *     **Checks, in this order** (the first that fails answers): sign-in 401 → CSRF 403 → rate 429 → header 400 `idempotency_key_invalid` → body 422 `validation_error` → (customer's basket locked) existing key: 200 replay or 422 `idempotency_key_reused` → 400 `basket_empty` → 422 `validation_error` for address / slot fields → 422 `address_outside_zone` → 409 `zone_unavailable` → `payment_timing_unavailable` → `out_of_stock` → `slot_full` / `slot_unavailable` → `price_changed`. So a retry after success gets the 200 replay even though the basket is now empty.
          *
          *     Pay now: the order is `awaiting_payment` and holds its stock until `reserved_until` (store setting `payment_hold_minutes`, default 30). Pay on delivery: `confirmed`, held until delivered or cancelled. Payment itself is Phase 7.
          */
@@ -594,8 +596,10 @@ export interface components {
         DeliveryQuote: {
             zone: components["schemas"]["ZoneRef"];
             mode: components["schemas"]["DeliveryModeEnum"];
-            /** @description The basket's counted total now (as in GET /basket). */
+            /** @description Current prices × the quantities in the basket (the same rule as placing the order, so total_kes can be sent as expected_total_kes). */
             basket_subtotal_kes: number;
+            /** @description True when any basket line cannot be supplied in full now (sold out, not on sale, or limited stock): placing the order would give 409 out_of_stock, so send the customer back to the basket first. */
+            has_stock_problems: boolean;
             /** @description The zone's delivery fee. */
             base_fee_kes: number;
             /** @description Zone threshold, else the store default; null = none. */
@@ -746,7 +750,7 @@ export interface components {
             payment_timing: components["schemas"]["PaymentTimingEnum"];
             /**
              * Format: date-time
-             * @description Pay now, while awaiting payment: stock is held until this time (A-1); otherwise null.
+             * @description Pay now: when the stock hold ends (placement + payment_hold_minutes, A-1); kept after the order moves on. Show a countdown only while status is awaiting_payment. Pay on delivery: null.
              */
             reserved_until: string | null;
             /** Format: date-time */
@@ -774,8 +778,9 @@ export interface components {
         OrderDelivery: {
             zone: components["schemas"]["ZoneRef"];
             mode: components["schemas"]["DeliveryModeEnum"];
-            /** @description Slot zones only. */
-            slot: components["schemas"]["DeliverySlot"] | null;
+            /** @description Slot zones: the booked slot; else null. */
+            slot: components["schemas"]["OrderSlot"] | null;
+            /** @description Fast zones: the zone's arrival estimate copied at placement (no Google call while placing); null for slot zones. */
             eta_min_minutes: number | null;
             eta_max_minutes: number | null;
         };
@@ -804,6 +809,15 @@ export interface components {
             /** @description Units per one kit. */
             quantity: number;
         };
+        /** @description The booked slot, as it was at placement (no availability flag). */
+        OrderSlot: {
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+        };
         /**
          * @description * `awaiting_payment` - Waiting for payment (pay now)
          *     * `confirmed` - Confirmed (pay on delivery)
@@ -825,7 +839,10 @@ export interface components {
             reference: string;
             status: components["schemas"]["OrderStatusEnum"];
             payment_timing: components["schemas"]["PaymentTimingEnum"];
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description As on Order: pay now only; countdown only while awaiting_payment.
+             */
             reserved_until: string | null;
             /** Format: date-time */
             placed_at: string;
@@ -833,14 +850,16 @@ export interface components {
             item_count: number;
             total_kes: number;
         };
+        /** @description A placed order's totals (never null). */
         OrderTotals: {
             /** @description Sum of the line totals. */
             subtotal_kes: number;
+            /** @description Information only: already inside the kit prices. */
             kit_savings_kes: number;
             /** @description After the free-delivery threshold. */
-            delivery_fee_kes: number | null;
+            delivery_fee_kes: number;
             /** @description subtotal_kes + delivery_fee_kes. */
-            total_kes: number | null;
+            total_kes: number;
         };
         PaginatedMealKitList: {
             /** @example 123 */
@@ -1092,7 +1111,12 @@ export interface components {
              */
             max_quantity?: number;
             /** @description On every 409 from `POST /orders`: the totals recalculated now from the basket, today's prices and the delivery fee. `delivery_fee_kes` and `total_kes` are null on `zone_unavailable` (no fee can be worked out). */
-            totals?: components["schemas"]["OrderTotals"];
+            totals?: {
+                subtotal_kes: number;
+                kit_savings_kes: number;
+                delivery_fee_kes: number | null;
+                total_kes: number | null;
+            };
             /** @description Only on `out_of_stock`: every basket line that cannot be supplied in full. */
             lines?: components["schemas"]["OutOfStockLine"][];
             /**
@@ -2356,6 +2380,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Identical retry (same key, same request): the original order; nothing reserved again. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2364,6 +2389,7 @@ export interface operations {
                     "application/json": components["schemas"]["Order"];
                 };
             };
+            /** @description Placed: stock reserved, basket emptied. */
             201: {
                 headers: {
                     [name: string]: unknown;

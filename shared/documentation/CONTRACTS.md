@@ -264,10 +264,10 @@ All checkout endpoints need a signed-in customer (401 `not_authenticated`) and `
 | C-2 | `POST /addresses` (`AddressWrite`, `pin_confirmed: true`) | 201 `Address` | 422 `validation_error` / `address_outside_zone` (+`pin_county`); 409 `zone_unavailable` / `address_limit` (20); 503 `geo_unavailable` |
 | C-3 | `PATCH /addresses/{address_id}` (any subset; moving the pin or zone needs `pin_confirmed: true` and is checked again) | 200 `Address` | as C-2, plus 404 for an id that is not the customer's |
 | C-4 | `DELETE /addresses/{address_id}` | 204 | 404 |
-| C-5 | `POST /delivery/quote` `{"address": id}` | 200 `DeliveryQuote` | 422 (unknown or other customer's address → field `address`); 409 `zone_unavailable` |
+| C-5 | `POST /delivery/quote` `{"address": id}` | 200 `DeliveryQuote` | 400 `basket_empty`; 422 (unknown or other customer's address → field `address`); 409 `zone_unavailable` |
 | C-6 | `GET /delivery/slots?zone=slug` | 200 `DeliverySlot[]` (next 7 days, time order; fast zone → `[]`) | 422 (zone missing / not active) |
 | C-7 | `POST /orders` + header `Idempotency-Key` | **201** `Order` (placed) / **200** `Order` (identical retry) | 400 `basket_empty` / `idempotency_key_invalid`; 409 (below); 422 `validation_error` / `address_outside_zone` / `idempotency_key_reused` |
-| C-8 | `GET /orders?page=&page_size=` | 200 `PaginatedOrderSummaryList`, newest first | 422 (bad page) |
+| C-8 | `GET /orders?page=&page_size=` | 200 `PaginatedOrderSummaryList`, newest first | 422 (page not a whole number ≥ 1, page_size not 1–100); 404 (page past the end), as the catalogue lists |
 | C-9 | `GET /orders/{reference}` | 200 `Order` with `history` | 404 for any reference that is not the customer's |
 | C-10 | `GET /store-settings` | adds `payment_hold_minutes` (10–120, default 30) | — |
 
@@ -280,7 +280,7 @@ All checkout endpoints need a signed-in customer (401 `not_authenticated`) and `
 
 ### Delivery quote and slots
 
-- `DeliveryQuote`: `zone`, `mode`, `basket_subtotal_kes` (the basket's counted subtotal, as in `GET /basket`), `base_fee_kes`, `free_delivery_threshold_kes` (zone's, else the store's; null = none), `delivery_fee_kes` (0 at or above the threshold), `total_kes` = subtotal + fee (**send this as `expected_total_kes`**), `eta_min_minutes`/`eta_max_minutes` (fast zones: Google Routes when available, else the zone's own estimate; never an error), `slots` (slot zones, next 7 days).
+- `DeliveryQuote`: `zone`, `mode`, `basket_subtotal_kes` (current prices × the **requested** quantities: the same rule as placing the order), `has_stock_problems` (true when any line cannot be supplied in full now: placing would give 409 `out_of_stock`, so send the customer to the basket first), `base_fee_kes`, `free_delivery_threshold_kes` (zone's, else the store's; null = none), `delivery_fee_kes` (0 at or above the threshold), `total_kes` = subtotal + fee (**send this as `expected_total_kes`**), `eta_min_minutes`/`eta_max_minutes` (fast zones: Google Routes when available, else the zone's own estimate; never an error), `slots` (slot zones, next 7 days).
 - A slot shows only `is_available` (false when full or past `cutoff_at`); **remaining capacity is never exposed**. Capacity is checked again under the slot lock at placement.
 
 ### Placing an order (C-7)
@@ -293,19 +293,21 @@ All checkout endpoints need a signed-in customer (401 `not_authenticated`) and `
 |---|---|
 | First success | **201** + `Order`; stock reserved, basket emptied |
 | Same key, same request | **200** + the original `Order`; nothing reserved again, even if the basket changed since |
-| Same key, different request | **422 `idempotency_key_reused`** |
+| Same key, different request, after that key **placed an order** | **422 `idempotency_key_reused`** |
 | Header missing or not a UUID | **400 `idempotency_key_invalid`** |
-| A refused request (any 4xx) | Records nothing: an identical retry with the same key is checked afresh |
+| A refused request (any 4xx) | Records nothing: the same key may be sent again (identical or not) and is checked afresh |
 | Two identical requests in parallel | The customer's basket row is locked first, so the second waits and then gets the 200 replay (never 409 or `basket_empty`) |
 
-- **"Same request"** = same canonical hash: SHA-256 of the JSON object `{"address", "expected_total_kes", "payment_timing", "slot"}` with keys sorted, no spaces, UUIDs as lower-case hyphenated strings, `slot` `null` when absent. Header case and UUID letter case do not matter.
-- **Client rule:** reuse a key **only** to retry the identical request (timeout, network error). When the customer accepts new totals (a new `expected_total_kes`) or changes the address, slot or payment option, it is a **new request with a new key**; reusing the old key correctly returns 422.
+- **"Same request"** = same canonical hash: SHA-256 of the UTF-8 JSON object `{"address", "expected_total_kes", "payment_timing", "slot"}` with keys sorted, no spaces, UUIDs as lower-case hyphenated strings, `expected_total_kes` as a plain JSON integer, `slot` `null` when absent. Fields not in the contract are ignored and not hashed. Header case and UUID letter case do not matter. The basket's contents are **not** in the hash: a replay returns the original order even if the basket changed since (expected, see the client rule).
+- **Client rule:** make a **new key each time the customer presses Place order**, and reuse it only for automatic retries of that press (timeout, network error). Accepting new totals or changing the address, slot or payment option is a new press, so a new key. (The server cannot enforce this after a 409, because refused requests record nothing; it enforces 422 only for a key that already placed an order.)
 
 **Recalculation (server-authoritative):** prices, quantities, kit parts, fee and slot are worked out again from current data, with stock read **from locked stock rows only**. Client totals are never trusted.
 
 - `subtotal_kes` = Σ (current unit price × **requested** quantity) over the basket's lines (a kit line uses the kit's own price); `kit_savings_kes` = Σ kit saving × quantity (information only, already inside the kit price); `delivery_fee_kes` = 0 if `subtotal_kes` ≥ the effective free-delivery threshold, else the zone fee; `total_kes` = `subtotal_kes` + `delivery_fee_kes`.
 - `expected_total_kes` must equal `total_kes` **exactly**; any difference (higher or lower) is `price_changed`.
 - **A line is never shrunk.** If any line's requested quantity cannot be supplied (sold out, not on sale, or stock used by earlier lines; kits count their parts), the whole order is refused.
+
+**All checks, in order (the first that fails answers):** 401 sign-in → 403 CSRF → 429 rate → 400 `idempotency_key_invalid` → 422 body shape → (customer's basket row locked) existing key: 200 replay / 422 `idempotency_key_reused` → 400 `basket_empty` → 422 `validation_error` on `address` / `slot` (not the customer's, slot missing or not allowed, slot of another zone) → 422 `address_outside_zone` → the 409s below. So a retry after success gets the 200 replay although the basket is now empty.
 
 **409 answers (one per request, in this order of precedence):**
 
@@ -326,6 +328,10 @@ Every 409 carries **`totals`** (`OrderTotals`) recalculated at that moment with 
 - **Reference (A-7):** `SF-` + 8 characters of Crockford base32 (no I, L, O, U), e.g. `SF-7K3M9QX2`; random, unguessable; the only id in customer URLs. Any reference that is not the customer's (including a real one) is 404.
 - **Statuses:** `awaiting_payment`, `confirmed`, `preparing`, `out_for_delivery`, `delivered`, `cancelled`, `expired` (Phase 7 adds payment states). `history` lists `{status, changed_at}` oldest first; staff notes, actors and reasons are never shown to customers.
 - `lines` are snapshots taken at placement (name, unit price, quantity, line total; a kit line lists its `parts`); later catalogue changes never alter an order.
+- `delivery.slot` (`OrderSlot`: date, start, end) is the booked slot as placed, without an availability flag; `delivery.eta_*` is the fast zone's own estimate copied at placement (no Google call while placing), null for slot zones.
+- `reserved_until`: pay-now orders only (null for pay on delivery); kept after the order moves on. Show a countdown only while `status` is `awaiting_payment`.
+- `totals` (`OrderTotals`) are never null on an order; the nullable variant appears only as `ProblemDetail.totals` on 409s.
+- **Line order** ("earlier lines" for stock): the basket's order, oldest line first (`created_at`, then id), as in `GET /basket`.
 
 ### Points for the Architect (proposals in this draft, not in the plan's wording)
 
@@ -338,6 +344,9 @@ Every 409 carries **`totals`** (`OrderTotals`) recalculated at that moment with 
 | CD-5 | At most 20 saved addresses (409 `address_limit`) | Bounds storage and abuse |
 | CD-6 | Quote is `POST` (body: address id) | Keeps the address id out of URLs and logs; it reserves nothing |
 | CD-7 | Draft endpoints answer 501 | Plan §6 ("stubs may return 501") |
-| CD-8 | Fresh totals use **requested** quantities | Same figures a successful order would charge; `out_of_stock` lists what cannot be supplied |
+| CD-8 | Fresh totals and the quote subtotal use **requested** quantities | Same figures a successful order would charge; the quote's `has_stock_problems` and `out_of_stock.lines` say what cannot be supplied |
+| CD-9 | Quote refuses an empty basket (400 `basket_empty`) | Nothing to deliver |
+
+**Notes for v0.3.3 consumers:** no path removed or renamed. `ProblemDetail.code` gains values (exhaustive switches or maps must add them; `errors.ts` done). `store-settings.payment_hold_minutes` is new and **required**: old mocks and fixtures need it (done in this commit). `GET /basket` line order changes after a merge (RB-1). `out_of_stock.available_quantity` is often `null` (D-079): send the customer back to the basket rather than suggesting a number.
 
 **For the Frontend:** the generated types and `src/api/errors.ts` already include the new codes, with placeholder wording added by the backend so the build compiles; please review the wording (WS-4). `store-settings.payment_hold_minutes` is new and required; fixtures were updated.

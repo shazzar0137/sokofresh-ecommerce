@@ -7,7 +7,7 @@ Kenyan shillings (integers) everywhere.
 from rest_framework import serializers
 
 from apps.delivery.models import DeliveryZone
-from apps.delivery.serializers import DeliverySlotSerializer, ZoneRefSerializer
+from apps.delivery.serializers import ZoneRefSerializer
 
 ORDER_STATUSES = (
     ("awaiting_payment", "Waiting for payment (pay now)"),
@@ -43,14 +43,16 @@ class PlaceOrderSerializer(serializers.Serializer):
 
 
 class OrderTotalsSerializer(serializers.Serializer):
+    """A placed order's totals (never null)."""
+
     subtotal_kes = serializers.IntegerField(min_value=0, help_text="Sum of the line totals.")
-    kit_savings_kes = serializers.IntegerField(min_value=0)
+    kit_savings_kes = serializers.IntegerField(
+        min_value=0, help_text="Information only: already inside the kit prices."
+    )
     delivery_fee_kes = serializers.IntegerField(
-        min_value=0, allow_null=True, help_text="After the free-delivery threshold."
+        min_value=0, help_text="After the free-delivery threshold."
     )
-    total_kes = serializers.IntegerField(
-        min_value=0, allow_null=True, help_text="subtotal_kes + delivery_fee_kes."
-    )
+    total_kes = serializers.IntegerField(min_value=0, help_text="subtotal_kes + delivery_fee_kes.")
 
 
 class OrderLinePartSerializer(serializers.Serializer):
@@ -84,11 +86,24 @@ class OrderAddressSerializer(serializers.Serializer):
     longitude = serializers.DecimalField(max_digits=9, decimal_places=6)
 
 
+class OrderSlotSerializer(serializers.Serializer):
+    """The booked slot, as it was at placement (no availability flag)."""
+
+    date = serializers.DateField()
+    starts_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()
+
+
 class OrderDeliverySerializer(serializers.Serializer):
     zone = ZoneRefSerializer()
     mode = serializers.ChoiceField(choices=DeliveryZone.Mode.choices)
-    slot = DeliverySlotSerializer(allow_null=True, help_text="Slot zones only.")
-    eta_min_minutes = serializers.IntegerField(min_value=1, allow_null=True)
+    slot = OrderSlotSerializer(allow_null=True, help_text="Slot zones: the booked slot; else null.")
+    eta_min_minutes = serializers.IntegerField(
+        min_value=1,
+        allow_null=True,
+        help_text="Fast zones: the zone's arrival estimate copied at placement (no Google call "
+        "while placing); null for slot zones.",
+    )
     eta_max_minutes = serializers.IntegerField(min_value=1, allow_null=True)
 
 
@@ -108,8 +123,9 @@ class OrderSerializer(serializers.Serializer):
     payment_timing = serializers.ChoiceField(choices=PAYMENT_TIMINGS)
     reserved_until = serializers.DateTimeField(
         allow_null=True,
-        help_text="Pay now, while awaiting payment: stock is held until this time (A-1); "
-        "otherwise null.",
+        help_text="Pay now: when the stock hold ends (placement + payment_hold_minutes, A-1); "
+        "kept after the order moves on. Show a countdown only while status is "
+        "awaiting_payment. Pay on delivery: null.",
     )
     placed_at = serializers.DateTimeField()
     address = OrderAddressSerializer()
@@ -122,10 +138,13 @@ class OrderSerializer(serializers.Serializer):
 
 
 class OrderSummarySerializer(serializers.Serializer):
-    reference = serializers.CharField()
+    reference = serializers.RegexField(r"^SF-[0-9A-HJKMNP-TV-Z]{8}$")
     status = serializers.ChoiceField(choices=ORDER_STATUSES)
     payment_timing = serializers.ChoiceField(choices=PAYMENT_TIMINGS)
-    reserved_until = serializers.DateTimeField(allow_null=True)
+    reserved_until = serializers.DateTimeField(
+        allow_null=True,
+        help_text="As on Order: pay now only; countdown only while awaiting_payment.",
+    )
     placed_at = serializers.DateTimeField()
     item_count = serializers.IntegerField(min_value=1, help_text="Sum of line quantities.")
     total_kes = serializers.IntegerField(min_value=0)

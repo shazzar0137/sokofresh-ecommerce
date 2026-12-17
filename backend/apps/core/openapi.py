@@ -35,7 +35,14 @@ PROBLEM_DETAIL_SCHEMA: dict[str, Any] = {
         },
         # Checkout (Phase 6, v0.4.0). Absent on other errors.
         "totals": {
-            "allOf": [{"$ref": "#/components/schemas/OrderTotals"}],
+            "type": "object",
+            "properties": {
+                "subtotal_kes": {"type": "integer", "minimum": 0},
+                "kit_savings_kes": {"type": "integer", "minimum": 0},
+                "delivery_fee_kes": {"type": "integer", "minimum": 0, "nullable": True},
+                "total_kes": {"type": "integer", "minimum": 0, "nullable": True},
+            },
+            "required": ["subtotal_kes", "kit_savings_kes", "delivery_fee_kes", "total_kes"],
             "description": (
                 "On every 409 from `POST /orders`: the totals recalculated now from the "
                 "basket, today's prices and the delivery fee. `delivery_fee_kes` and "

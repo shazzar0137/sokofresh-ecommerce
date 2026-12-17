@@ -124,7 +124,14 @@ class DeliveryQuoteSerializer(serializers.Serializer):
     zone = ZoneRefSerializer()
     mode = serializers.ChoiceField(choices=DeliveryZone.Mode.choices)
     basket_subtotal_kes = serializers.IntegerField(
-        min_value=0, help_text="The basket's counted total now (as in GET /basket)."
+        min_value=0,
+        help_text="Current prices × the quantities in the basket (the same rule as placing "
+        "the order, so total_kes can be sent as expected_total_kes).",
+    )
+    has_stock_problems = serializers.BooleanField(
+        help_text="True when any basket line cannot be supplied in full now (sold out, not on "
+        "sale, or limited stock): placing the order would give 409 out_of_stock, so send the "
+        "customer back to the basket first.",
     )
     base_fee_kes = serializers.IntegerField(min_value=0, help_text="The zone's delivery fee.")
     free_delivery_threshold_kes = serializers.IntegerField(

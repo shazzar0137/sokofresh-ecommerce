@@ -8,7 +8,12 @@ a signed-in customer (checkout requires sign-in) and CSRF on writes.
 """
 
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import OpenApiExample, OpenApiParameter, extend_schema
+from drf_spectacular.utils import (
+    OpenApiExample,
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+)
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -387,10 +392,18 @@ class OrderListView(CheckoutDraftView):
             "`expected_total_kes`): **200** with the original order, nothing reserved again, "
             "even if the basket changed since;\n"
             "- same key, different request: **422** `idempotency_key_reused`;\n"
-            "- a refused request (any 4xx) records nothing, so an identical retry is checked again.\n"
-            "Reuse a key only to retry the identical request (e.g. after a network error). "
-            "Accepting new totals (a new `expected_total_kes`) or changing anything else is a new "
-            "request with a new key.\n\n"
+            "- a refused request (any 4xx) records nothing, so the same key may be sent again; "
+            "only a key that already placed an order gives 422 for a different request.\n"
+            "Client rule: make a new key each time the customer presses Place order, and reuse "
+            "it only for automatic retries of that press (timeout, network error). Accepting new "
+            "totals or changing anything else is a new press, so a new key.\n\n"
+            "**Checks, in this order** (the first that fails answers): sign-in 401 → CSRF 403 → "
+            "rate 429 → header 400 `idempotency_key_invalid` → body 422 `validation_error` → "
+            "(customer's basket locked) existing key: 200 replay or 422 `idempotency_key_reused` "
+            "→ 400 `basket_empty` → 422 `validation_error` for address / slot fields → 422 "
+            "`address_outside_zone` → 409 `zone_unavailable` → `payment_timing_unavailable` → "
+            "`out_of_stock` → `slot_full` / `slot_unavailable` → `price_changed`. So a retry after "
+            "success gets the 200 replay even though the basket is now empty.\n\n"
             "Pay now: the order is `awaiting_payment` and holds its stock until `reserved_until` "
             "(store setting `payment_hold_minutes`, default 30). Pay on delivery: `confirmed`, "
             "held until delivered or cancelled. Payment itself is Phase 7."
@@ -398,14 +411,22 @@ class OrderListView(CheckoutDraftView):
         parameters=[
             OpenApiParameter(
                 "Idempotency-Key",
-                str,
+                OpenApiTypes.UUID,
                 OpenApiParameter.HEADER,
                 required=True,
                 description="A new UUID for each new order request; the same one only for an identical retry.",
             )
         ],
         request=PlaceOrderSerializer,
-        responses={201: OrderSerializer, 200: OrderSerializer},
+        responses={
+            201: OpenApiResponse(
+                OrderSerializer, description="Placed: stock reserved, basket emptied."
+            ),
+            200: OpenApiResponse(
+                OrderSerializer,
+                description="Identical retry (same key, same request): the original order; nothing reserved again.",
+            ),
+        },
         examples=[
             OpenApiExample(
                 "Slot zone, pay now",
@@ -423,7 +444,7 @@ class OrderListView(CheckoutDraftView):
                     "address": "0d6c1f3e-5b8a-4c62-9f3e-2a7b1c9d4e10",
                     "payment_timing": "pay_on_delivery",
                     "slot": None,
-                    "expected_total_kes": 1450,
+                    "expected_total_kes": 1600,
                 },
                 request_only=True,
             ),

@@ -124,7 +124,7 @@ Signed-in customers only; writes need `X-CSRFToken`. Until built, each answers *
 |---|---|
 | `GET`, `POST /api/v1/addresses` | List / save addresses (pin checked on the server, A-4) |
 | `PATCH`, `DELETE /api/v1/addresses/{id}` | Change / delete one (others' ids: 404) |
-| `POST /api/v1/delivery/quote` `{"address": id}` | Mode, fee, total, ETA or slots for an address |
+| `POST /api/v1/delivery/quote` `{"address": id}` | Mode, fee, total, ETA or slots for an address; `has_stock_problems`; 400 `basket_empty` |
 | `GET /api/v1/delivery/slots?zone=slug` | A slot zone's next 7 days' slots (`is_available` only) |
 | `GET`, `POST /api/v1/orders` | List orders (paginated) / place an order (`Idempotency-Key` header) |
 | `GET /api/v1/orders/{reference}` | One order with its status history (others' references: 404) |
