@@ -92,7 +92,8 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [x] **WS-3 M4** reservation, release, expiry, payment-window rule, shelf counts (2026-12-18); review fixed.
 - [x] **KI-042** resolved by D-097 (count before packing; all open orders held until delivered, cancelled or expired).
 - [x] **WS-3 M5** place order (2026-12-18).
-- [ ] **WS-3** M6 race-for-last-item test with a deterministic negative control (exit criterion); M7 status history, reads (GET uppercases/strips the reference), staff admin; M8 integration, four reviewers, completion report.
+- [x] **WS-3 M6** race-for-last-item test + deterministic negative control (2026-12-18; 20/20 runs).
+- [ ] **WS-3** Real-stack CI race over HTTP (plan §5.3 second check), with M8; M7 status history, reads (GET uppercases/strips the reference), staff admin; M8 integration, four reviewers, completion report.
 - [ ] **Architect: CD-10 proposal** — quote re-checks the fast radius and answers 422 `address_outside_zone` (KI-040). Owner/Architect: address audit (KI-041). Restrict the production Maps key to Geocoding + Routes and the server IPs (deploy, Phase 8).
 - [ ] Re-measure the first-view JS budget after PR #16 and the WS-3 PR are both in main (Architect note).
 - [ ] Frontend (WS-4): review placeholder wording for the v0.4.0 error codes in `frontend/src/api/errors.ts` (server codes now derived from `USER_MESSAGES` minus client codes, to stay under the JS budget).

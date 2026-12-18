@@ -81,6 +81,6 @@ def order_data(order: Order) -> dict:
         },
         "history": [
             {"status": event.to_status, "changed_at": timezone.localtime(event.changed_at)}
-            for event in order.events.order_by("id")
+            for event in order.events.all()  # prefetched by id (orders_for)
         ],
     }

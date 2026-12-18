@@ -611,3 +611,220 @@ def test_two_identical_requests_in_parallel_give_one_order_and_one_replay():
     assert statuses == [200, 201], results  # never 409 or basket_empty
     assert results[0][1] == results[1][1]
     assert Order.objects.count() == 1 and available(item) == 3
+
+
+# --- M5 review follow-ups --------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_pay_on_delivery_switched_off_is_409(client, customer, slots_zone):
+    store(allow_pay_on_delivery=False)
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, slots_zone)
+    answer = place(
+        client, body_for(address, slot=make_slot(slots_zone), total=250, timing="pay_on_delivery")
+    ).json()
+    assert answer["code"] == "payment_timing_unavailable"
+
+
+@pytest.mark.django_db
+def test_a_slot_both_past_its_cutoff_and_full_answers_slot_unavailable(
+    client, customer, slots_zone
+):
+    slot = make_slot(slots_zone, starts_in=timedelta(hours=1), capacity=1)  # cut-off passed
+    make_order(
+        UserFactory(),
+        zone=slots_zone,
+        delivery_mode="slots",
+        slot=slot,
+        slot_starts_at=slot.starts_at,
+        slot_ends_at=slot.ends_at,
+    )
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, slots_zone)
+    answer = place(client, body_for(address, slot=slot, total=250)).json()
+    assert answer["code"] == "slot_unavailable"
+
+
+@pytest.mark.django_db
+def test_a_slot_removed_while_placing_is_slot_unavailable_not_500(client, customer, slots_zone):
+    from apps.delivery.models import DeliverySlot
+
+    slot = make_slot(slots_zone)
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, slots_zone)
+    real = placement._slot_problem
+
+    def removed_first(found, now):
+        DeliverySlot.objects.filter(pk=found.pk).delete()  # staff deleted it meanwhile
+        return real(found, now)
+
+    with mock.patch.object(placement, "_slot_problem", side_effect=removed_first):
+        response = place(client, body_for(address, slot=slot, total=250))
+    assert response.status_code == 409 and response.json()["code"] == "slot_unavailable"
+
+
+@pytest.mark.django_db
+def test_the_slot_date_is_the_nairobi_date(client, customer, slots_zone):
+    """22:30 UTC is 01:30 the next day in Nairobi: the slot's date is that next day."""
+    from datetime import UTC, datetime
+
+    tomorrow = (timezone.now() + timedelta(days=2)).date()
+    starts = datetime(tomorrow.year, tomorrow.month, tomorrow.day, 22, 30, tzinfo=UTC)
+    slot = make_slot(
+        slots_zone,
+        starts_at=starts,
+        ends_at=starts + timedelta(hours=2),
+        cutoff_at=starts - timedelta(hours=2),
+    )
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, slots_zone)
+    data = place(client, body_for(address, slot=slot, total=250)).json()
+    assert data["delivery"]["slot"]["date"] == (tomorrow + timedelta(days=1)).isoformat()
+    assert data["delivery"]["slot"]["starts_at"].startswith(
+        f"{(tomorrow + timedelta(days=1)).isoformat()}T01:30:00"
+    )
+
+
+@pytest.mark.django_db
+def test_exact_numbers_for_sold_out_and_low_kits(client, customer, slots_zone):
+    store(low_stock_threshold=3)
+    sold_out = product(stock=0)
+    meal_kit, (part_a, part_b) = kit(parts=((1, 2), (1, 3)))  # both parts low
+    put_in_basket(customer, sold_out, 1, minutes_ago=5)
+    put_in_basket(customer, meal_kit, 4)
+    address = make_address(customer, slots_zone)
+    answer = place(client, body_for(address, slot=make_slot(slots_zone), total=1)).json()
+    assert answer["code"] == "out_of_stock"
+    assert [(line["kind"], line["available_quantity"]) for line in answer["lines"]] == [
+        ("product", 0),  # sold out: the catalogue says so exactly
+        ("meal_kit", 2),  # every part low: exact
+    ]
+
+
+@pytest.mark.django_db
+def test_a_kit_with_a_part_no_longer_on_sale_is_out_of_stock(client, customer, slots_zone):
+    meal_kit, (part_a, _part_b) = kit()
+    type(part_a).objects.filter(pk=part_a.pk).update(is_active=False)
+    put_in_basket(customer, meal_kit, 1)
+    address = make_address(customer, slots_zone)
+    answer = place(client, body_for(address, slot=make_slot(slots_zone), total=400)).json()
+    assert answer["code"] == "out_of_stock" and answer["lines"][0]["available_quantity"] == 0
+
+
+@pytest.mark.django_db
+def test_a_replay_works_even_with_no_basket_row_left(client, customer, slots_zone):
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, slots_zone)
+    body = body_for(address, slot=make_slot(slots_zone), total=250)
+    key = str(uuid.uuid4())
+    first = place(client, body, key)
+    Basket.objects.filter(user=customer).delete()
+    second = place(client, body, key)
+    assert (first.status_code, second.status_code) == (201, 200)
+    assert second.json()["reference"] == first.json()["reference"]
+
+
+@pytest.mark.django_db
+def test_the_placement_event_time_is_the_order_time(client, customer, slots_zone):
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, slots_zone)
+    data = place(client, body_for(address, slot=make_slot(slots_zone), total=250)).json()
+    assert data["history"][0]["changed_at"] == data["placed_at"]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_lazy_expiry_runs_outside_any_transaction():
+    """Plan: lazy expiry runs before the placement transaction, in its own short
+    transactions, so it never waits for an order lock while holding stock."""
+    from django.db import connection
+
+    from apps.orders import services
+
+    customer = UserFactory()
+    zone = DeliveryZoneFactory(slug="lazy", county="nairobi", mode="slots")
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, zone)
+    seen = []
+    real = services.expire_overdue
+
+    def record(**kwargs):
+        seen.append(connection.in_atomic_block)
+        return real(**kwargs)
+
+    c = Client()
+    c.force_login(customer)
+    with mock.patch.object(services, "expire_overdue", side_effect=record):
+        response = place(c, body_for(address, slot=make_slot(zone), total=250))
+    assert response.status_code == 201, response.json()
+    assert seen == [False]
+
+
+def _parallel(calls):
+    barrier = threading.Barrier(len(calls))
+    results: list = [None] * len(calls)
+    errors: list = []
+
+    def run(index, call):
+        try:
+            barrier.wait(timeout=10)
+            response = call()
+            results[index] = (response.status_code, response.json().get("code"))
+        except BaseException as exc:  # noqa: BLE001
+            errors.append(exc)
+        finally:
+            connections.close_all()
+
+    threads = [threading.Thread(target=run, args=(i, c)) for i, c in enumerate(calls)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    if errors:
+        raise errors[0]
+    return results
+
+
+@pytest.mark.django_db(transaction=True)
+def test_one_customer_two_different_keys_in_parallel_gives_one_order_and_basket_empty():
+    customer = UserFactory()
+    zone = DeliveryZoneFactory(slug="two-keys", county="nairobi", mode="slots")
+    put_in_basket(customer, product(stock=5), 1)
+    address = make_address(customer, zone)
+    body = body_for(address, slot=make_slot(zone), total=250)
+
+    def send():
+        c = Client()
+        c.force_login(customer)
+        return place(c, body)  # a new key each time
+
+    results = _parallel([send, send])
+    assert sorted(results) == [(201, None), (400, "basket_empty")], results
+    assert Order.objects.count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("run", range(1, 4))
+def test_baskets_in_opposite_order_never_deadlock(run):
+    """A's basket lists p1 then p2, B's lists p2 then p1: stock rows are locked in
+    product-id order, so both finish (no deadlock, no 500)."""
+    zone = DeliveryZoneFactory(slug=f"opposite-{run}", county="nairobi", mode="slots")
+    slot = make_slot(zone, capacity=10)
+    p1, p2 = product(stock=10), product(stock=10)
+    calls = []
+    for first, second in ((p1, p2), (p2, p1)) * 3:
+        customer = UserFactory()
+        put_in_basket(customer, first, 1, minutes_ago=5)
+        put_in_basket(customer, second, 1)
+        address = make_address(customer, zone)
+        body = body_for(address, slot=slot, total=350)
+
+        def send(customer=customer, body=body):
+            c = Client()
+            c.force_login(customer)
+            return place(c, body)
+
+        calls.append(send)
+    results = _parallel(calls)
+    assert results == [(201, None)] * 6, results
+    assert (available(p1), available(p2)) == (4, 4)

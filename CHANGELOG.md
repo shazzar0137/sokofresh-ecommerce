@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
-## [Phase 6 WS-3 backend, Milestones 1–5] - 2026-12-17 (`feature/phase-6-backend`, not merged)
+## [Phase 6 WS-3 backend, Milestones 1–6] - 2026-12-17 (`feature/phase-6-backend`, not merged)
 
 ### Fixed
 - Basket merge (RB-1/RB-2): guest lines moved at sign-in now join after the customer's own lines, so a restocked or recounted product never moves units from the customer's lines to a moved line.
@@ -14,6 +14,14 @@ All notable changes to this project are recorded here. Newest entries first.
 - Order, line, reservation and status-history tables (database rules; history append-only); addresses and delivery slots.
 - GeoService (Google Geocoding/Routes behind one interface; fake for development and CI; production refuses the fake).
 - Saved addresses API with the server-side pin check; delivery quote and slots; slot admin; demo slots and dispatch point.
+
+### Added (Milestone 6: race for the last item, the exit criterion)
+- `apps/orders/tests/test_race_last_item.py`: 10 customers, one thread and one database connection each, CSRF on, released together, for the last unit. A test-only wrapper holds the first lock holder until every other request is queued at the stock lock (no sleeps). Asserts exactly one 201 and nine 409 `out_of_stock`, stock 0, one `order_reserved` movement, no order without its hold, and a stock history that adds up. Runs 20 times (`RACE_RUNS`).
+- Deterministic negative control: the same race with the stock lock removed and every request paused after reading stock finds several winners on every run, and the race checks catch it. Removing the real lock from `lock_levels` also makes the race test fail.
+- Variations: last unit shared by a kit and a loose item; last slot place; one customer double-submitting with one key.
+
+### Fixed (Milestone 5 review)
+- Placement locks the address row (no-key) so a parallel delete cannot cause a 500; a slot removed while placing is `slot_unavailable`, not a 500; reference collisions are matched by constraint name; the placement event time equals the order time; documented why the order row is inserted after the slot lock.
 
 ### Added (Milestone 5: placing an order)
 - `POST /api/v1/orders` (C-7): checks in the contract's order; idempotency (201 / 200 replay / 422 reused / 400 bad key; refused requests record nothing); the customer's basket row locked first; lazy expiry of overdue holds for the basket's products before any lock; stock read from locked rows only, line by line in basket order (kits count their parts, a line is never shrunk); slot locked last and checked with the quote's rule; order, line snapshots, one reservation per product, placement event and the emptied basket in one transaction; no Google call while placing.

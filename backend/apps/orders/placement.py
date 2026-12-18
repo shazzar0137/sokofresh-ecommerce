@@ -2,7 +2,12 @@
 
 One transaction, locks taken in the one order used everywhere:
 
-    basket row -> (new order row) -> stock rows by product id -> slot row
+    basket row -> address row -> stock rows by product id -> slot row
+
+The new order row is inserted only **after** the slot lock, on purpose: the
+insert takes a KEY SHARE lock on the slot row (foreign key). Inserting before
+locking the slot would let two placements for one slot both hold KEY SHARE and
+then both wait for FOR UPDATE: a deadlock (M5 review L4).
 
 1. Lazy expiry first, **outside** the transaction: overdue unpaid orders that
    hold this basket's products are expired, each in its own short transaction
@@ -50,6 +55,7 @@ from . import services
 from .models import Order, OrderLine, OrderReservation, OrderStatusEvent, new_reference
 
 REFERENCE_ATTEMPTS = 5
+REFERENCE_CONSTRAINT = "orders_order_reference_key"  # unique=True on Order.reference
 S = Order.Status
 
 
@@ -173,13 +179,10 @@ def _shortages(
         for product, per_item in line.parts:
             allocated[product.pk] += supplied * per_item
         if supplied < line.quantity:
-            exact = (
-                free == 0
-                and not _on_sale(line)
-                or all(
-                    _shows_exact(levels.get(product.pk), store_threshold)
-                    for product, _ in line.parts
-                )
+            # Not on sale: an exact 0. Otherwise exact only where every part is
+            # (D-079), judged on the locked rows.
+            exact = (free == 0 and not _on_sale(line)) or all(
+                _shows_exact(levels.get(product.pk), store_threshold) for product, _ in line.parts
             )
             short.append(
                 {
@@ -247,8 +250,11 @@ def place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> P
             raise CheckoutError(400, "basket_empty", "Your basket is empty.")
 
         # 3c. Address and slot fields.
+        # Locked (no-key) so a parallel delete waits and the order's address
+        # link stays valid until commit (M5 review L2).
         address = (
-            Address.objects.select_related("zone")
+            Address.objects.select_for_update(no_key=True, of=("self",))
+            .select_related("zone")
             .filter(customer=customer, public_id=data["address"])
             .first()
         )
@@ -334,6 +340,7 @@ def place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> P
         _reserve(order, lines, levels)
         OrderStatusEvent.objects.create(
             order=order,
+            changed_at=order.placed_at,  # not the transaction start (M5 review L5)
             from_status="",
             to_status=order.status,
             actor_kind="customer",
@@ -377,8 +384,8 @@ def _payment_allowed(store: StoreSettings, timing: str) -> bool:
 
 def _slot_problem(slot: DeliverySlot, now) -> _Problem | None:
     """Lock the slot row (last in the lock order) and check it again."""
-    locked = DeliverySlot.objects.select_for_update().get(pk=slot.pk)
-    if not locked.is_active or locked.cutoff_at <= now:
+    locked = DeliverySlot.objects.select_for_update().filter(pk=slot.pk).first()
+    if locked is None or not locked.is_active or locked.cutoff_at <= now:  # removed meanwhile
         return _Problem(
             409, "slot_unavailable", "This delivery slot is no longer offered. Choose another."
         )
@@ -432,7 +439,8 @@ def _create_order(
             with transaction.atomic():  # savepoint: a collision does not end the outer one
                 return Order.objects.create(reference=new_reference(), **fields)
         except IntegrityError as exc:
-            if "reference" not in str(exc):
+            diag = getattr(exc.__cause__, "diag", None)
+            if getattr(diag, "constraint_name", None) != REFERENCE_CONSTRAINT:
                 raise
     raise RuntimeError("Could not make a unique order reference")  # ~never: 40 random bits
 
