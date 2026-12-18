@@ -9,6 +9,7 @@ from unittest import mock
 import pytest
 from django.db import IntegrityError, connections
 from django.test import Client
+from django.utils import timezone
 
 from apps.accounts.tests.factories import UserFactory
 from apps.basket.models import BasketLine
@@ -248,3 +249,172 @@ def test_the_quote_total_places_and_its_stock_flag_predicts_out_of_stock(
         assert response.status_code == 201, response.json()
         assert response.json()["totals"]["total_kes"] == quote["total_kes"]
         assert not BasketLine.objects.filter(basket__user=customer).exists()
+
+
+# --- QA review M1-M3: exact boundaries decided in the database -------------------------------
+
+
+def _held_pay_now_order(zone, slot, product_item, quantity=1, minutes=30):
+    """A pay-now order holding stock and a slot place, as placement leaves it."""
+    from django.db import transaction
+
+    from apps.orders.models import OrderReservation
+
+    order = make_order(
+        UserFactory(),
+        zone=zone,
+        delivery_mode="slots",
+        slot=slot,
+        slot_starts_at=slot.starts_at,
+        slot_ends_at=slot.ends_at,
+        payment_timing="pay_now",
+        status="awaiting_payment",
+        reserved_until=timezone.now() + timedelta(minutes=minutes),
+    )
+    with transaction.atomic():
+        reservation = OrderReservation.objects.create(
+            order=order, product=product_item, quantity=quantity
+        )
+        stock.take_for_reservation(
+            reservation, stock.lock_levels([product_item.pk])[product_item.pk]
+        )
+    return order
+
+
+def _at(moment):
+    return mock.patch("django.utils.timezone.now", return_value=moment)
+
+
+@pytest.mark.parametrize("offset_us", [0, -1])
+def test_the_expiry_command_uses_the_exact_hold_end(zone, offset_us):
+    """reserved_until <= now is overdue: at the hold end exactly the command expires
+    the order and returns its stock; 1 µs before, it does nothing."""
+    from django.core.management import call_command
+
+    from apps.inventory.models import StockLevel
+
+    item = product(stock=1)
+    order = _held_pay_now_order(zone, make_slot(zone), item)
+    with _at(order.reserved_until + timedelta(microseconds=offset_us)):
+        call_command("expire_unpaid_orders")
+    order.refresh_from_db()
+    expired = offset_us == 0
+    assert order.status == ("expired" if expired else "awaiting_payment")
+    assert StockLevel.objects.get(product=item).quantity_available == (1 if expired else 0)
+
+
+@pytest.mark.parametrize("offset_us", [0, -1])
+def test_a_slot_place_frees_at_the_exact_hold_end(client, customer, zone, offset_us):
+    """The same boundary in the slot count: the quote and placement agree."""
+    slot = make_slot(zone, capacity=1)
+    held = _held_pay_now_order(zone, slot, product(stock=5))
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, zone)
+    free = offset_us == 0
+    with _at(held.reserved_until + timedelta(microseconds=offset_us)):
+        quote = client.post(
+            "/api/v1/delivery/quote",
+            {"address": str(address.public_id)},
+            content_type="application/json",
+        ).json()
+        response = place(client, body_for(address, slot=slot, total=250))
+    offered = next(s for s in quote["slots"] if s["id"] == str(slot.public_id))
+    assert offered["is_available"] is free
+    if free:
+        assert response.status_code == 201, response.json()
+    else:
+        assert response.json()["code"] == "slot_full"
+
+
+@pytest.mark.parametrize("offset_us", [0, -1])
+def test_a_slot_closes_at_its_exact_cutoff(client, customer, zone, offset_us):
+    """cutoff_at <= now is closed: at the cut-off exactly placement says
+    slot_unavailable and the quote shows it unavailable; 1 µs before, both accept."""
+    slot = make_slot(zone)
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, zone)
+    closed = offset_us == 0
+    with _at(slot.cutoff_at + timedelta(microseconds=offset_us)):
+        quote = client.post(
+            "/api/v1/delivery/quote",
+            {"address": str(address.public_id)},
+            content_type="application/json",
+        ).json()
+        response = place(client, body_for(address, slot=slot, total=250))
+    offered = next(s for s in quote["slots"] if s["id"] == str(slot.public_id))
+    assert offered["is_available"] is not closed
+    if closed:
+        assert response.json()["code"] == "slot_unavailable"
+    else:
+        assert response.status_code == 201, response.json()
+
+
+@pytest.mark.parametrize(
+    ("status", "timing", "hold_open", "fills_slot"),
+    [
+        ("cancelled", "pay_on_delivery", None, False),
+        ("expired", "pay_now", False, False),
+        ("awaiting_payment", "pay_now", False, False),  # hold ended, not yet expired
+        ("awaiting_payment", "pay_now", True, True),
+        ("confirmed", "pay_on_delivery", None, True),
+        ("preparing", "pay_on_delivery", None, True),
+        ("out_for_delivery", "pay_on_delivery", None, True),
+        ("delivered", "pay_on_delivery", None, True),
+    ],
+)
+def test_which_orders_fill_a_slot_place(
+    client, customer, zone, status, timing, hold_open, fills_slot
+):
+    slot = make_slot(zone, capacity=1)
+    make_order(
+        UserFactory(),
+        zone=zone,
+        delivery_mode="slots",
+        slot=slot,
+        slot_starts_at=slot.starts_at,
+        slot_ends_at=slot.ends_at,
+        payment_timing=timing,
+        status=status,
+        reserved_until=None
+        if hold_open is None
+        else timezone.now() + timedelta(minutes=30 if hold_open else -1),
+    )
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, zone)
+    response = place(client, body_for(address, slot=slot, total=250))
+    if fills_slot:
+        assert response.json()["code"] == "slot_full", status
+    else:
+        assert response.status_code == 201, (status, response.json())
+
+
+# --- QA L2: the customer history shape is fixed before serialisation ---------------------------
+
+
+def test_order_data_history_holds_status_and_time_only(customer):
+    from apps.orders import reads
+
+    order = make_order(customer)
+    staff = Actor("staff", UserFactory(is_staff=True), "admin")
+    services.transition(order, Order.Status.CANCELLED, staff, reason="other", note="secret")
+    loaded = reads.orders_for(customer).get(pk=order.pk)
+    assert [set(h) for h in reads.order_data(loaded)["history"]] == [{"status", "changed_at"}]
+
+
+# --- QA L8: shelf-count input checks ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "code"),
+    [
+        (True, "invalid_quantity"),
+        (2.0, "invalid_quantity"),
+        (-1, "negative_stock"),
+        (stock.MAX_STOCK + 1, "quantity_too_large"),
+    ],
+)
+def test_shelf_count_input_is_checked(value, code):
+    item = product(stock=3)
+    with pytest.raises(stock.StockError) as caught:
+        stock.set_stock_from_count(item, value)
+    assert caught.value.code == code

@@ -44,6 +44,7 @@ def test_every_checkout_endpoint_is_built(client, method, path):
     client.force_login(UserFactory())
     response = _call(client, method, path, HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()))
     assert response.status_code != 501, response.content
+    assert response.status_code < 500, response.content  # QA L1: not a crash either
 
 
 @pytest.mark.parametrize(("method", "path"), WRITES)

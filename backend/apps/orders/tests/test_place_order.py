@@ -172,8 +172,10 @@ def test_slot_zone_pay_now_places_reserves_and_empties_the_basket(client, custom
         "delivery_fee_kes": 150,
         "total_kes": 670,
     }
-    hold = order.reserved_until - before
-    assert timedelta(minutes=29, seconds=59) < hold < timedelta(minutes=30, seconds=10)
+    # QA L3: measured from the order's own time, not from how slow the runner is.
+    hold = order.reserved_until - order.placed_at
+    assert abs(hold - timedelta(minutes=30)) < timedelta(seconds=1)
+    assert order.placed_at >= before
     assert [(line["slug"], line["quantity"]) for line in data["lines"]] == [
         (tomatoes.slug, 3),
         (kale.slug, 2),
@@ -780,6 +782,7 @@ def _parallel(calls):
         thread.start()
     for thread in threads:
         thread.join(timeout=30)
+    assert not [t for t in threads if t.is_alive()], "a request did not finish"  # QA L6
     if errors:
         raise errors[0]
     return results

@@ -197,13 +197,16 @@ def main() -> int:
     )
     barrier = threading.Barrier(CUSTOMERS)
     results: list = [None] * CUSTOMERS
+    spans: list = [None] * CUSTOMERS  # (sent, answered) per request
 
     def press(index: int, shopper: Shopper) -> None:
         try:
             barrier.wait(timeout=TIMEOUT)
+            sent = time.monotonic()
             results[index] = shopper.call(
                 "POST", "/api/v1/orders", shopper.body, {"Idempotency-Key": str(uuid.uuid4())}
             )
+            spans[index] = (sent, time.monotonic())
         except Exception as error:  # noqa: BLE001 - reported as a failure below
             results[index] = (0, {"error": type(error).__name__})
 
@@ -219,6 +222,19 @@ def main() -> int:
         f"INFO  {CUSTOMERS} parallel orders answered in {elapsed:.2f} s: "
         f"{sorted(str(a) for a in answers)}"
     )
+    # Evidence the requests really overlapped (QA review M4): the most requests
+    # in flight at one moment. 1 would mean the server took them one by one.
+    points = sorted(
+        [(start, 1) for start, _end in filter(None, spans)]
+        + [(end, -1) for _start, end in filter(None, spans)],
+        key=lambda point: (point[0], point[1]),
+    )
+    in_flight = busiest = 0
+    for _moment, change in points:
+        in_flight += change
+        busiest = max(busiest, in_flight)
+    print(f"INFO  at most {busiest} of {CUSTOMERS} orders were in flight at the same moment")
+    check("the orders really overlapped (at least 2 in flight at once)", busiest >= 2)
     winners = [body for status, body in results if status == 201]
     check("exactly one order placed (201)", len(winners) == 1)
     check(

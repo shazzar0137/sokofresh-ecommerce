@@ -18,6 +18,7 @@ All notable changes to this project are recorded here. Newest entries first.
 ### Milestone 8: integration and the four reviews
 - Real-stack CI: the race for the last item over real HTTP (`next start` → Django, production settings): ten customers sign in, one order wins, nine get `out_of_stock`.
 - Review fixes: a per-customer limit of 10 order placements an hour (`DJANGO_THROTTLE_ORDER_PLACE`, 429); deleting an address while an order is placed with it no longer gives a 500; the order copies slot times from the locked slot row; an idempotency-key clash is a replay or 422, never a 500; no Google call for a customer at the address limit; checkout answers `Cache-Control: private, no-store`; history events use one clock; the Maps key variable is `DJANGO_GOOGLE_MAPS_SERVER_KEY` (plan Appendix A); every held status is shown on the stock page.
+- After the QA review: exact-boundary tests (hold end in both database queries, slot cut-off, which order states fill a slot), the HTTP race checks that orders were in flight together, no wall-clock assertions.
 - Docs: one authoritative lock-order table (`backend/documentation/database/DATABASE.md`), Phase 6 rows in `SECURITY.md`, staff guide expiry wording corrected; KI-043 (expired holds and the scheduler), KI-044 (open-order cap), KI-045 (staff view of addresses) for owner decisions.
 
 ### Added (Milestone 7: order reads and staff admin)
