@@ -71,6 +71,37 @@ Three branches had used the same decision and issue numbers for different things
 
   This review has **not** yet verified Milestone 4's behaviour itself. That is done in §2, against PostgreSQL, after the merge.
 
+### 1.8 Decisions on the WS-3 report §5 (2026-12-18)
+
+Numbers reserved here: **D-098** (owner) and **D-099** (Architect). The WS-3 session records both rows in `02_DECISIONS_AND_CHANGES.md` when it builds them. Next free numbers are then **D-100** and **KI-046**.
+
+**D-098: owner decisions (2026-12-18)**
+
+| Issue | Decision |
+|---|---|
+| KI-043, expired pay-now holds | **Option (a):** return overdue holds lazily before basket add/change, the delivery quote and catalogue stock reads, so correct stock never depends on a scheduler. A scheduled `expire_unpaid_orders` becomes a **Phase 8 deployment requirement**. |
+| KI-044, open-order cap | **Yes, cap at 5** open orders per customer, as a store setting the owner can change in admin. |
+| KI-045, staff view of saved addresses | **Only through orders.** The saved-address admin is removed. Staff see the address copy and map link on each order. |
+| KI-041, address audit | **Log the change, not the address:** who, when, which address id, and created/changed/deleted. The street, landmark, pin and place id are not copied into the log. |
+
+**D-099: Architect decisions**
+
+1. **Contract v0.4.1** (one version, adopted by the frontend once). There are no changes to paths, fields or success responses.
+   - Remove **501 `not_implemented`** from the nine checkout operations. The code stays in the enum, unused.
+   - **C-5 quote:**
+     - the generated file gains the agreed **400 `basket_empty`** (CD-9);
+     - it also gains **422 `address_outside_zone`** (**CD-10 accepted**, KI-040). The quote re-checks the fast radius exactly as placement does, so a quote never promises what placement refuses. The body is the same as C-7's.
+   - **C-7 place order:** new **409 `too_many_open_orders`** (KI-044).
+     - **Open** means `awaiting_payment` and not yet overdue, plus `confirmed`, `preparing` and `out_for_delivery`.
+     - It is checked **after** the idempotency replay (a retry still gets its original order) and **before** the other 409s. It is counted while the customer's basket row is locked, so two parallel placements cannot both slip under the cap.
+     - The body adds `limit` and `open_orders`, and carries fresh totals like every 409.
+   - **Store setting** `max_open_orders`: default 5, range 1–20, editable in admin.
+   - **Frontend action:** regenerate types; show `too_many_open_orders` with a link to the order list; handle `address_outside_zone` on the quote step the same way as at placement.
+2. **KI-043 build note:** catalogue lists are the busiest read. Lazy expiry there must be a cheap indexed check that writes only when something is overdue, uses `skip_locked`, and runs at most once every ~30 s per process (cache key), so shop pages never queue behind it.
+3. **Compare-and-set as a second oversell guard:** not required. The locked rows are the guard, proven by the race test and the negative control. It stays recorded as a possible hardening.
+
+**Where it is built:** in PR #17, which is still a draft. It is then one reviewed backend PR and one contract version for the frontend. The decision work gets its own focused review before hand-over.
+
 ### 1.7 Working copies
 
 Implementation sessions must not edit the same shared working copy at the same time (plan §9). The Architect works in its own cloud copies. Owner to keep WS-3 the only implementation session in the shared working copy until it hands over.
