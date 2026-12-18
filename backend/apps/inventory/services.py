@@ -113,6 +113,109 @@ def adjust_stock(product: Product, change: int, *, actor=None, note: str = "") -
     return movement
 
 
+# --- Order holds (Phase 6, A-2) ------------------------------------------------------
+#
+# Order stock movements are always built from the OrderReservation row: its
+# product, its quantity and a link to it (DB review M3-M4). Callers hold the
+# order row lock and lock stock rows in product-id order (one lock order on every
+# path: basket -> order -> stock rows by product id -> slot).
+
+
+def lock_levels(product_ids) -> dict[int, StockLevel]:
+    """Lock the StockLevel rows of these products in product-id order. A missing
+    row is simply absent (counts as 0); this never creates one."""
+    ids = sorted(set(product_ids))
+    return {
+        level.product_id: level
+        for level in StockLevel.objects.select_for_update()
+        .filter(product_id__in=ids)
+        .order_by("product_id")
+    }
+
+
+def take_for_reservation(reservation, level: StockLevel) -> StockMovement:
+    """Subtract a new reservation's units from its (locked) stock row."""
+    if level.product_id != reservation.product_id:
+        raise StockError("Stock row and reservation are for different products.", "mismatch")
+    new_quantity = level.quantity_available - reservation.quantity
+    if new_quantity < 0:
+        raise StockError("Not enough stock for this reservation.", "negative_stock")
+    level.quantity_available = new_quantity
+    level.save(update_fields=["quantity_available", "updated_at"])
+    return StockMovement.objects.create(
+        product_id=reservation.product_id,
+        change=-reservation.quantity,
+        quantity_after=new_quantity,
+        reason=StockMovement.Reason.ORDER_RESERVED,
+        reservation=reservation,
+    )
+
+
+def return_for_reservation(reservation, reason: str, actor=None) -> StockMovement:
+    """Add a released reservation's units back. Call only after the conditional
+    update that set ``released_at`` changed the row; the database also refuses a
+    second release movement for the same reservation."""
+    if reason not in (StockMovement.Reason.ORDER_CANCELLED, StockMovement.Reason.ORDER_EXPIRED):
+        raise StockError("Not a release reason.", "invalid_reason")
+    level = _lock(reservation.product)
+    new_quantity = level.quantity_available + reservation.quantity
+    level.quantity_available = new_quantity
+    level.save(update_fields=["quantity_available", "updated_at"])
+    return StockMovement.objects.create(
+        product_id=reservation.product_id,
+        change=reservation.quantity,
+        quantity_after=new_quantity,
+        reason=reason,
+        reservation=reservation,
+        actor=actor,
+    )
+
+
+def held_quantity(product) -> int:
+    """Units of this product held by open orders (neither released nor consumed)."""
+    from django.db.models import Sum
+
+    from apps.orders.models import OrderReservation
+
+    total = OrderReservation.objects.filter(
+        product=product, released_at__isnull=True, consumed_at__isnull=True
+    ).aggregate(total=Sum("quantity"))["total"]
+    return total or 0
+
+
+def set_stock_from_count(
+    product: Product, counted: int, *, actor=None, note: str = ""
+) -> StockMovement | None:
+    """Staff count what is on the shelf; units held by open orders are on the
+    shelf too, so sellable = counted - held (plan §5.2 item 5). Without this a
+    later release would count held units twice."""
+    if not isinstance(counted, int) or isinstance(counted, bool):
+        raise StockError("Stock must be a whole number.", "invalid_quantity")
+    if counted < 0:
+        raise StockError("Stock cannot be negative.", "negative_stock")
+    if counted > MAX_STOCK:
+        raise StockError("That stock number is too large.", "quantity_too_large")
+    with transaction.atomic():
+        level = _lock(product)  # holds and releases change under this same lock
+        held = held_quantity(product)
+        if counted < held:
+            raise StockError(
+                f"{held} are held by open orders, so the shelf count cannot be {counted}. "
+                "Count again, or cancel the orders whose items are gone.",
+                "count_below_held",
+            )
+        sellable = counted - held
+        detail = f"counted {counted} = sellable {sellable} + held {held}"
+        return _apply(
+            product,
+            level,
+            sellable,
+            StockMovement.Reason.DAILY_SET,
+            actor,
+            f"{detail}; {note}" if note else detail,  # detail first: notes are cut at 200
+        )
+
+
 def is_available(level: StockLevel | None, quantity: int) -> bool:
     """Enough stock now for ``quantity`` units (information only; checkout re-checks)."""
     return level is not None and level.quantity_available >= quantity

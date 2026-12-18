@@ -97,10 +97,29 @@ You never type over the stock number. Instead:
 
 1. **Inventory → Stock levels** → click the product.
 2. Use **one** of the two boxes:
-   - **Set stock to**: after counting, e.g. `40`.
+   - **Counted on the shelf**: after counting, type **everything on the shelf**,
+     including items kept aside for open orders, e.g. `40`.
    - **Add or remove**: e.g. `20` for a delivery, `-3` for spoiled items.
 3. Write a **Reason** (required), e.g. "Morning count" or "3 spoiled".
 4. **Save**.
+
+**Items held by open orders.** When a customer places an order, its items are
+taken out of the sellable stock straight away and held for that order. The stock
+page shows them in **Held by open orders**. When you count, those items are
+still on the shelf, so the system subtracts them for you:
+
+> Example: 10 tomatoes are sellable and an open order holds 4 more (14 on the
+> shelf). You count **12** (2 went bad) and type `12`. The page now shows
+> 8 sellable + 4 held. If that order is later cancelled or not paid in time, the
+> 4 come back and 12 are sellable: nothing is counted twice.
+
+If your count is lower than the held items, nothing is saved: count again, or
+cancel the orders whose items are really gone. Delivered orders no longer hold
+anything (those items were sold).
+
+**Unpaid orders.** A pay-now order holds its items for the payment time set in
+**Store settings** (default 30 minutes). After that it expires and the items
+come back automatically. A late payment never brings an expired order back.
 
 Stock cannot go below 0; trying to remove more than is left shows an error and
 changes nothing. Every change is kept in **Inventory → Stock movements** with

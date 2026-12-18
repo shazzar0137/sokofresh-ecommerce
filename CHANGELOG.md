@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
-## [Phase 6 WS-3 backend, Milestones 1–3] - 2026-12-17 (`feature/phase-6-backend`, not merged)
+## [Phase 6 WS-3 backend, Milestones 1–4] - 2026-12-17 (`feature/phase-6-backend`, not merged)
 
 ### Fixed
 - Basket merge (RB-1/RB-2): guest lines moved at sign-in now join after the customer's own lines, so a restocked or recounted product never moves units from the customer's lines to a moved line.
@@ -14,6 +14,13 @@ All notable changes to this project are recorded here. Newest entries first.
 - Order, line, reservation and status-history tables (database rules; history append-only); addresses and delivery slots.
 - GeoService (Google Geocoding/Routes behind one interface; fake for development and CI; production refuses the fake).
 - Saved addresses API with the server-side pin check; delivery quote and slots; slot admin; demo slots and dispatch point.
+
+### Added (Milestone 4: holds, release and expiry)
+- One status writer (`orders.services.transition`) with one table of allowed changes; it writes the history and, in the same transaction, returns held stock (cancelled, expired) or marks it sold (delivered). Delivered orders cannot be cancelled; expired orders never come back.
+- `manage.py expire_unpaid_orders` (by hand now; scheduled in Phase 8) and lazy expiry for placement: one short transaction per order, skipping orders someone else is handling.
+- Payment window rule (A-3): payment only while waiting for payment and before the hold end, read after the order lock; expiry checks the opposite under the same lock.
+- Stock admin: **Counted on the shelf** replaces "Set stock to"; units held by open orders are shown and subtracted.
+- Database trigger: a reservation's release and consumption are set once and never cleared (orders 0004).
 
 ### Security (Milestone 3 reviews)
 - A pin change racing another change of the same address can no longer save a pin/zone pair that was never checked: under the row lock the pin and zone are compared with the checked ones, and the check runs again (up to 3 times, then 503 `geo_unavailable`, nothing saved).
