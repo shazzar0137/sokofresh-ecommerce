@@ -13,4 +13,7 @@ regexes = [
   '''sokofresh-local-dev''',
   '''ci-only-password''',
   '''a-long-(staff|dev)-password-1''',
+  # Idempotency-Key UUIDs in the checkout mock tests (WS-4): request identifiers, not secrets.
+  '''1b4e28ba-2fa1-41d2-883f-0016d3cca427''',
+  '''6fa459ea-ee8a-4ca4-894e-db77e160355e''',
 ]

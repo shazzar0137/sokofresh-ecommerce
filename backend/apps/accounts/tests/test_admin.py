@@ -4,6 +4,7 @@ import pytest
 from django.conf import settings
 
 from apps.accounts.models import User
+from conftest import staff_sign_in
 
 pytestmark = pytest.mark.django_db
 
@@ -12,12 +13,10 @@ ADMIN = "/" + settings.ADMIN_URL
 
 @pytest.fixture
 def admin_client(client):
-    """Signed in the way staff really sign in: the admin login page with a password."""
-    User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
-    response = client.post(
-        f"{ADMIN}login/", {"username": "0712345678", "password": "a-long-staff-password-1"}
-    )
-    assert response.status_code == 302
+    """Signed in the way staff really sign in: the admin login page with a password
+    and the emailed code."""
+    user = User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
+    assert staff_sign_in(client, user).status_code == 302
     return client
 
 
@@ -106,7 +105,13 @@ def test_headless_password_login_is_not_available(client):
 
 
 def _admin_login(client, phone="0712345678", password="wrong-password-0000", **extra):  # noqa: S107 - test value
+    """One POST of the password form (a wrong password by default)."""
     return client.post(f"{ADMIN}login/", {"username": phone, "password": password}, **extra)
+
+
+def _sign_in(client, phone="+254712345678", **extra):
+    """A complete staff sign-in (two POSTs: password, then the emailed code)."""
+    return staff_sign_in(client, User.objects.get(phone=phone), **extra)
 
 
 def test_admin_login_blocks_a_phone_after_five_failed_passwords(client):
@@ -125,15 +130,15 @@ def test_admin_login_blocks_an_ip_guessing_across_many_phones(client):
     statuses = [_admin_login(client, phone=f"07120000{i:02d}").status_code for i in range(11)]
     assert statuses == [200] * 10 + [429]
     # A different address is not affected by that IP's block.
-    response = _admin_login(client, password="a-long-staff-password-1", REMOTE_ADDR="198.51.100.7")
-    assert response.status_code == 302
+    assert _sign_in(client, REMOTE_ADDR="198.51.100.7").status_code == 302
 
 
 def test_admin_login_still_works_after_a_few_typos(client):
+    """A full sign-in takes two POSTs (password, code), so three typos still leave room."""
     User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
-    for _ in range(4):
+    for _ in range(3):
         assert _admin_login(client).status_code == 200
-    response = _admin_login(client, password="a-long-staff-password-1")
+    response = _sign_in(client)
     assert response.status_code == 302
     assert client.session["sokofresh_admin_password_login"] is True
 
@@ -191,9 +196,9 @@ def test_the_attempt_is_recorded_before_the_password_is_checked(client, monkeypa
 
 def test_a_successful_login_clears_earlier_typos(client):
     User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
-    for _ in range(4):
+    for _ in range(3):
         _admin_login(client)
-    assert _admin_login(client, password="a-long-staff-password-1").status_code == 302
+    assert _sign_in(client).status_code == 302
     client.logout()
     assert [_admin_login(client).status_code for _ in range(6)] == [200] * 5 + [429]
 
@@ -201,9 +206,9 @@ def test_a_successful_login_clears_earlier_typos(client):
 def test_a_successful_login_does_not_reset_the_ip_counter(client):
     """RR-11: one valid password must not buy an address unlimited guesses."""
     User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
-    for i in range(9):
+    for i in range(8):
         assert _admin_login(client, phone=f"07120000{i:02d}").status_code == 200
-    assert _admin_login(client, password="a-long-staff-password-1").status_code == 302
+    assert _sign_in(client).status_code == 302  # POSTs 9 and 10 from this address
     client.logout()
     assert _admin_login(client, phone="0712000099").status_code == 429
 
@@ -220,8 +225,8 @@ def test_refusals_for_one_account_do_not_use_up_the_ip_allowance(client):
 
 def test_successful_admin_logins_are_not_counted_against_the_account(client):
     User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
-    for _ in range(8):
-        assert _admin_login(client, password="a-long-staff-password-1").status_code == 302
+    for _ in range(4):  # 8 POSTs: more than the 5 allowed per account, under the IP limit
+        assert _sign_in(client).status_code == 302
         client.logout()
 
 
