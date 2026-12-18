@@ -75,6 +75,8 @@ recorded in the server log.
 | Delete categories, farms/suppliers, meal kits | No | Yes (only if nothing uses them) |
 | Delete products or stock rows | No one: untick **Active** instead | No one |
 | Change or delete stock history | No one | No one |
+| See orders; move them along; cancel them (with a reason) | Yes | Yes |
+| Edit, add or delete an order, or change its history | No one | No one |
 
 Roles are groups. To give someone a role: **Accounts → Users →** click the user
 → **Groups** → choose **Staff** or **Admin** → tick **Staff status** → **Save**.
@@ -204,6 +206,40 @@ Customers only see whether a slot is available, never how many places are left.
 The list shows **Orders holding a place** (orders not cancelled or expired, and
 unpaid orders still within their payment hold). A slot is never deleted once it
 exists: untick **Is active** to stop offering it.
+
+## Orders (Staff and Admin)
+
+Go to **Orders → Orders**. The list shows the newest orders first. Use the
+filters on the right (**Status**, **Payment timing**, **Delivery mode**,
+**Zone**, **Placed at**) or type an order reference such as `SF-7K3M9QX2` in
+the search box.
+
+Click a reference to see the order: its items, the delivery time, the address
+as the customer gave it, an **Open in Google Maps** link for the rider, the
+totals, and the **Status history** (who changed what, when and why). You cannot
+type into an order: it is a record of what the customer bought.
+
+**Moving an order along.** Tick one or more orders in the list, choose an
+action from the **Action** menu, then click **Go**:
+
+1. **Start preparing (confirmed orders)**: you have started picking and packing.
+2. **Out for delivery (orders being prepared)**: the rider has left.
+3. **Mark delivered (orders out for delivery)**: the customer has the goods.
+   The items are now sold and are no longer held.
+
+An order that is not at the right step is left as it is, and a yellow message
+lists it with the reason (for example, another staff member moved it first).
+Pay-now orders that are still **Waiting for payment** cannot be prepared yet;
+payment arrives in Phase 7.
+
+**Cancelling.** Tick the orders, choose **Cancel… (choose a reason; stock comes
+back)**, click **Go**. On the next page choose **Why** (for example *The
+customer asked to cancel*), add a **Note** if useful (required for *Other*;
+customers never see notes), then click **Cancel these orders**. The items go
+back to the sellable stock straight away. Delivered orders cannot be cancelled.
+
+Unpaid pay-now orders expire by themselves when their payment time ends; you
+do not cancel those by hand.
 
 ## Customers' saved addresses (view only)
 

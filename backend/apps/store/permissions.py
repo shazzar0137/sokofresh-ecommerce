@@ -10,6 +10,9 @@ permissions, so anything the owner grants by hand in admin is kept.
 - Phase 6: both may view delivery slots and customers' saved addresses
   (support); addresses cannot be changed in admin.
 - Both may view customers' baskets (Phase 5); nobody can change them in admin.
+- Phase 6 orders: both may view orders and move them along or cancel them,
+  only through admin actions (``advance_order``, ``cancel_order``); nobody can
+  add, edit or delete an order in admin.
 Superusers have every permission anyway. Nobody can change or delete stock
 history (the admin and a database trigger refuse it).
 """
@@ -29,6 +32,12 @@ STAFF_PERMISSIONS = {
     "auditlog": {"logentry": ("view",)},
     # Phase 5: baskets are read-only for everyone (support questions).
     "basket": {"basket": ("view",), "basketline": ("view",)},
+    # Phase 6: orders are read-only in admin; status changes only through actions.
+    "orders": {
+        "order": ("view", "advance", "cancel"),
+        "orderline": ("view",),
+        "orderstatusevent": ("view",),
+    },
 }
 
 ADMIN_EXTRA = {

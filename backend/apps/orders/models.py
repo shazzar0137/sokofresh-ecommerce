@@ -105,6 +105,12 @@ class Order(models.Model):
 
     class Meta:
         ordering = ("-placed_at", "-id")
+        # Staff change status only through admin actions that call
+        # orders.services.transition() (plan §5.4); these gate the actions.
+        permissions = [
+            ("advance_order", "Can move orders along (preparing, out for delivery, delivered)"),
+            ("cancel_order", "Can cancel orders (their stock comes back)"),
+        ]
         indexes = [
             models.Index(fields=["customer", "-placed_at"], name="order_customer_idx"),
             # Expiry: overdue pay-now holds (command and lazy expiry).

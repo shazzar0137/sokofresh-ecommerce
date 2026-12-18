@@ -62,6 +62,14 @@ RELEASE_REASON = {
     S.EXPIRED: StockMovement.Reason.ORDER_EXPIRED,
 }
 EXPIRY_REASON = "payment_time_ended"
+# Staff choose one of these when cancelling (M4 review L3: a fixed list, not free text).
+CANCEL_REASONS = (
+    ("customer_asked", "The customer asked to cancel"),
+    ("items_unavailable", "Items are not available"),
+    ("cannot_deliver", "We cannot deliver to the address"),
+    ("duplicate", "Duplicate order"),
+    ("other", "Other (explain in the note)"),
+)
 
 
 class TransitionError(Exception):

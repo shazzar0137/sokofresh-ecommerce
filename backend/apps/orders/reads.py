@@ -6,7 +6,8 @@ time; staff notes, actors and reasons are never shown to customers.
 
 from __future__ import annotations
 
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Sum
+from django.http import Http404
 from django.utils import timezone
 
 from .models import Order, OrderStatusEvent
@@ -21,6 +22,43 @@ def orders_for(customer):
             "lines", Prefetch("events", queryset=OrderStatusEvent.objects.order_by("id"))
         )
     )
+
+
+def normalise_reference(raw: str) -> str:
+    """Contract C-9: letter case and surrounding spaces do not matter."""
+    return raw.strip().upper()
+
+
+def customer_order(customer, raw_reference: str) -> Order:
+    """The customer's order, or 404 for any other reference (A-7): another
+    customer's real reference looks exactly like one that does not exist."""
+    order = orders_for(customer).filter(reference=normalise_reference(raw_reference)).first()
+    if order is None:
+        raise Http404
+    return order
+
+
+def summaries_for(customer):
+    """Newest first; item_count = sum of line quantities."""
+    return (
+        Order.objects.filter(customer=customer)
+        .annotate(item_count=Sum("lines__quantity"))
+        .order_by("-placed_at", "-id")
+    )
+
+
+def summary_data(order: Order) -> dict:
+    return {
+        "reference": order.reference,
+        "status": order.status,
+        "payment_timing": order.payment_timing,
+        "reserved_until": (
+            timezone.localtime(order.reserved_until) if order.reserved_until else None
+        ),
+        "placed_at": timezone.localtime(order.placed_at),
+        "item_count": order.item_count or 0,
+        "total_kes": order.total_kes,
+    }
 
 
 def order_data(order: Order) -> dict:

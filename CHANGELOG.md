@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
-## [Phase 6 WS-3 backend, Milestones 1–6] - 2026-12-17 (`feature/phase-6-backend`, not merged)
+## [Phase 6 WS-3 backend, Milestones 1–7] - 2026-12-17 (`feature/phase-6-backend`, not merged)
 
 ### Fixed
 - Basket merge (RB-1/RB-2): guest lines moved at sign-in now join after the customer's own lines, so a restocked or recounted product never moves units from the customer's lines to a moved line.
@@ -14,6 +14,10 @@ All notable changes to this project are recorded here. Newest entries first.
 - Order, line, reservation and status-history tables (database rules; history append-only); addresses and delivery slots.
 - GeoService (Google Geocoding/Routes behind one interface; fake for development and CI; production refuses the fake).
 - Saved addresses API with the server-side pin check; delivery quote and slots; slot admin; demo slots and dispatch point.
+
+### Added (Milestone 7: order reads and staff admin)
+- `GET /api/v1/orders` (newest first, paginated like the catalogue, own orders only) and `GET /api/v1/orders/{reference}` (any letter case, spaces ignored; any other reference 404; history shows status and time only).
+- Orders in Django admin: read-only list with filters and search, lines, address with an "Open in Google Maps" link, status history; actions **Start preparing**, **Out for delivery**, **Mark delivered** (`advance_order`) and **Cancel…** with a reason from a fixed list and an optional note (`cancel_order`). Both permissions for Staff and Admin (orders 0005). No add, edit or delete. Each change is in the order history and the admin change log.
 
 ### Added (Milestone 6: race for the last item, the exit criterion)
 - `apps/orders/tests/test_race_last_item.py`: 10 customers, one thread and one database connection each, CSRF on, released together, for the last unit. A test-only wrapper holds the first lock holder until every other request is queued at the stock lock (no sleeps). Asserts exactly one 201 and nine 409 `out_of_stock`, stock 0, one `order_reserved` movement, no order without its hold, and a stock history that adds up. Runs 20 times (`RACE_RUNS`).

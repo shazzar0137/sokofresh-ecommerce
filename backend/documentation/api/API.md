@@ -118,7 +118,7 @@ Rules: prices and totals always come from the catalogue (never from the request)
 
 ## Endpoints (Phase 6: checkout and orders, contract v0.4.0, agreed)
 
-Signed-in customers only; writes need `X-CSRFToken`. **Built:** addresses, quote, slots (Milestone 3); placing an order, `POST /orders` (Milestone 5). The order list and order detail still answer **501 `not_implemented`** (after the sign-in and CSRF checks) until Milestone 7. Address saves/changes/deletes are limited to 20 per hour and quotes to 60 per hour per customer (429). Shapes, statuses and examples: the contract; semantics: `shared/documentation/CONTRACTS.md` ("Phase 6: contract v0.4.0 draft").
+Signed-in customers only; writes need `X-CSRFToken`. **Built:** addresses, quote, slots (Milestone 3); placing an order, `POST /orders` (Milestone 5); the order list and order detail (Milestone 7). Every v0.4.0 endpoint is built; the `501 not_implemented` entries still in the generated contract are to be removed with the Architect in Milestone 8. Address saves/changes/deletes are limited to 20 per hour and quotes to 60 per hour per customer (429). Shapes, statuses and examples: the contract; semantics: `shared/documentation/CONTRACTS.md` ("Phase 6: contract v0.4.0 draft").
 
 | Method and path | Purpose |
 |---|---|

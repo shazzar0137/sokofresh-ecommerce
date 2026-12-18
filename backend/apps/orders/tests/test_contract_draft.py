@@ -25,16 +25,6 @@ ENDPOINTS = [
     ("get", "/api/v1/orders/SF-7K3M9QX2"),
 ]
 WRITES = [(m, p) for m, p in ENDPOINTS if m != "get"]
-BUILT = {  # Milestones 3 and 5; the rest answer 501 until built
-    ("get", "/api/v1/addresses"),
-    ("post", "/api/v1/addresses"),
-    ("patch", ADDRESS),
-    ("delete", ADDRESS),
-    ("post", "/api/v1/delivery/quote"),
-    ("get", "/api/v1/delivery/slots?zone=kilimani"),
-    ("post", "/api/v1/orders"),
-}
-NOT_BUILT = [(m, p) for m, p in ENDPOINTS if (m, p) not in BUILT]
 
 
 def _call(client, method, path, **extra):
@@ -48,13 +38,12 @@ def test_checkout_endpoints_need_sign_in(method, path):
     assert response.json()["code"] == "not_authenticated"
 
 
-@pytest.mark.parametrize(("method", "path"), NOT_BUILT)
-def test_checkout_endpoints_are_not_built_yet(client, method, path):
+@pytest.mark.parametrize(("method", "path"), ENDPOINTS)
+def test_every_checkout_endpoint_is_built(client, method, path):
+    """Milestone 7: no v0.4.0 endpoint answers 501 any more."""
     client.force_login(UserFactory())
-    response = _call(client, method, path)
-    assert response.status_code == 501
-    assert response["Content-Type"] == "application/problem+json"
-    assert response.json()["code"] == "not_implemented"
+    response = _call(client, method, path, HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()))
+    assert response.status_code != 501, response.content
 
 
 @pytest.mark.parametrize(("method", "path"), WRITES)

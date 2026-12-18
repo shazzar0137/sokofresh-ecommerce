@@ -23,6 +23,7 @@ from rest_framework.views import APIView
 
 from apps.core.exceptions import problem_response
 from apps.core.openapi import x_errors
+from apps.core.pagination import PageNumberPagination
 from apps.core.ratelimit import AnonAtomicThrottle, CustomerActionThrottle, UserAtomicThrottle
 from apps.delivery import quote as delivery_quote
 from apps.delivery import services as address_services
@@ -39,6 +40,7 @@ from apps.delivery.services import CheckoutError, address_data
 from . import placement, reads
 from .serializers import (
     OrderSerializer,
+    OrderSummarySerializer,
     PaginatedOrderSummaryListSerializer,
     PlaceOrderSerializer,
 )
@@ -417,7 +419,11 @@ class OrderListView(CheckoutDraftView):
         tags=["orders"],
     )
     def get(self, request: Request) -> Response:
-        return self.not_built()
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(reads.summaries_for(request.user), request, view=self)
+        return paginator.get_paginated_response(
+            OrderSummarySerializer([reads.summary_data(o) for o in page], many=True).data
+        )
 
     @extend_schema(
         operation_id="orders_create",
@@ -537,4 +543,5 @@ class OrderDetailView(CheckoutDraftView):
         tags=["orders"],
     )
     def get(self, request: Request, reference: str) -> Response:
-        return self.not_built()
+        order = reads.customer_order(request.user, reference)
+        return Response(OrderSerializer(reads.order_data(order)).data)
