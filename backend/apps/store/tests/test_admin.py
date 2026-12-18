@@ -168,6 +168,8 @@ def test_shelf_count_in_admin_keeps_units_held_by_open_orders(staff, data):
     url = f"{ADMIN}inventory/stocklevel/{data.stock_level.pk}/change/"
     page = staff.get(url).content.decode()
     assert "Counted on the shelf" in page and "6 sellable + 4 held" in page
+    assert "4 confirmed" in page and "Count before packing" in page
+    assert "Warning:" not in page  # nothing is being packed yet
     response = staff.post(url, {"set_to": "9", "note": "Evening count", "low_stock_threshold": ""})
     assert response.status_code == 302
     data.stock_level.refresh_from_db()
@@ -178,6 +180,12 @@ def test_shelf_count_in_admin_keeps_units_held_by_open_orders(staff, data):
     assert "Nothing was saved" in response.content.decode()
     data.stock_level.refresh_from_db()
     assert data.stock_level.quantity_available == 5
+    # Once the order is being packed, staff are warned the items may be off the shelf.
+    from apps.orders.models import Order
+
+    Order.objects.filter(pk=reservation.order_id).update(status="preparing")
+    page = staff.get(url).content.decode()
+    assert "4 being packed" in page and "Warning: 4 belong to orders being packed" in page
 
 
 @pytest.mark.parametrize(

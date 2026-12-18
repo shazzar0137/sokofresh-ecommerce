@@ -186,12 +186,40 @@ def held_quantity(product) -> int:
     return total or 0
 
 
+# Order stages whose held items may already be off the shelf (picked, packed or
+# on the van). The system does not track picking: held items count as on the
+# shelf until delivery, so staff count before packing (D-097, KI-042).
+PACKING_STATUSES = ("preparing", "out_for_delivery")
+
+
+def held_breakdown(product) -> dict[str, int]:
+    """Held units of this product by order status (open reservations only)."""
+    from django.db.models import Sum
+
+    from apps.orders.models import OrderReservation
+
+    rows = (
+        OrderReservation.objects.filter(
+            product=product, released_at__isnull=True, consumed_at__isnull=True
+        )
+        .values("order__status")
+        .annotate(total=Sum("quantity"))
+    )
+    return {row["order__status"]: row["total"] for row in rows}
+
+
 def set_stock_from_count(
     product: Product, counted: int, *, actor=None, note: str = ""
 ) -> StockMovement | None:
     """Staff count what is on the shelf; units held by open orders are on the
     shelf too, so sellable = counted - held (plan §5.2 item 5). Without this a
-    later release would count held units twice."""
+    later release would count held units twice.
+
+    Operational rule (D-097): **count before packing.** Every open order's items
+    (waiting for payment, confirmed, being packed, on the way) are treated as
+    still on the shelf until delivered, cancelled or expired; picking is not
+    tracked. A count taken after items were packed understates sellable stock
+    (never oversells); the admin page warns when such orders exist."""
     if not isinstance(counted, int) or isinstance(counted, bool):
         raise StockError("Stock must be a whole number.", "invalid_quantity")
     if counted < 0:

@@ -90,7 +90,7 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [x] **WS-3 M2: contract v0.4.0** agreed 2026-12-17 (Architect + owner, CD-1…CD-9).
 - [x] **WS-3 M3** (2026-12-17): models, GeoService, addresses, quote, slots, slot admin; two reviews, findings fixed.
 - [x] **WS-3 M4** reservation, release, expiry, payment-window rule, shelf counts (2026-12-18); review fixed.
-- [ ] **Owner: KI-042** — shelf counts and packed / on-the-van orders (options a/b/c in 04).
+- [x] **KI-042** resolved by D-097 (count before packing; all open orders held until delivered, cancelled or expired).
 - [ ] **WS-3** M5 place order (call `expire_overdue(product_ids=…, actor=SYSTEM_API)` before any lock; reserve with `lock_levels` + `take_for_reservation`) (reuse `active_orders_q(now, prefix="")`; GET uppercases/strips the reference), M6 race test, M7 status history, reads, admin, M8 integration.
 - [ ] **Architect: CD-10 proposal** — quote re-checks the fast radius and answers 422 `address_outside_zone` (KI-040). Owner/Architect: address audit (KI-041). Restrict the production Maps key to Geocoding + Routes and the server IPs (deploy, Phase 8).
 - [ ] Re-measure the first-view JS budget after PR #16 and the WS-3 PR are both in main (Architect note).

@@ -28,8 +28,8 @@ class StockLevelForm(forms.ModelForm):
         min_value=0,
         max_value=services.MAX_STOCK,
         help_text=(
-            "After counting: everything on the shelf, including items kept for open "
-            "orders. Sellable stock = this count minus the held items."
+            "Count before packing. Type everything on the shelf, including items kept for "
+            "open orders. Sellable stock = this count minus the held items."
         ),
     )
     change_by = forms.IntegerField(
@@ -127,12 +127,30 @@ class StockLevelAdmin(admin.ModelAdmin):
 
     @admin.display(description="Held by open orders")
     def held_by_orders(self, obj: StockLevel) -> str:
-        held = services.held_quantity(obj.product)
-        return (
-            f"{held} (on the shelf = {obj.quantity_available} sellable + {held} held)"
-            if held
-            else "0"
+        breakdown = services.held_breakdown(obj.product)
+        held = sum(breakdown.values())
+        if not held:
+            return "0"
+        labels = {
+            "awaiting_payment": "waiting for payment",
+            "confirmed": "confirmed",
+            "preparing": "being packed",
+            "out_for_delivery": "on the way",
+        }
+        parts = ", ".join(
+            f"{breakdown[status]} {label}"
+            for status, label in labels.items()
+            if status in breakdown
         )
+        text = f"{held} ({parts}). On the shelf = {obj.quantity_available} sellable + {held} held."
+        packing = sum(breakdown.get(status, 0) for status in services.PACKING_STATUSES)
+        if packing:
+            text += (
+                f" Warning: {packing} belong to orders being packed or on the way and may "
+                "already be off the shelf. Count before packing, or add those items to your "
+                "count."
+            )
+        return text
 
     @admin.display(description="Last 10 changes")
     def recent_history(self, obj: StockLevel):

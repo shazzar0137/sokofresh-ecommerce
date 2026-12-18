@@ -97,8 +97,9 @@ You never type over the stock number. Instead:
 
 1. **Inventory → Stock levels** → click the product.
 2. Use **one** of the two boxes:
-   - **Counted on the shelf**: after counting, type **everything on the shelf**,
-     including items kept aside for open orders, e.g. `40`.
+   - **Counted on the shelf**: **count before packing** orders, then type
+     **everything on the shelf**, including items kept aside for open orders,
+     e.g. `40`.
    - **Add or remove**: e.g. `20` for a delivery, `-3` for spoiled items.
 3. Write a **Reason** (required), e.g. "Morning count" or "3 spoiled".
 4. **Save**.
@@ -112,6 +113,14 @@ still on the shelf, so the system subtracts them for you:
 > shelf). You count **12** (2 went bad) and type `12`. The page now shows
 > 8 sellable + 4 held. If that order is later cancelled or not paid in time, the
 > 4 come back and 12 are sellable: nothing is counted twice.
+
+**Always count before packing.** The system treats the items of every open
+order (waiting for payment, confirmed, being packed, on the way) as still on the
+shelf until the order is delivered, cancelled or expired. It does not know which
+items you have already put in a bag. If you count after packing, your sellable
+stock comes out too low. The stock page shows the held items by stage, with a
+**Warning** when some belong to orders being packed or on the way: either count
+before packing, or add those packed items to your count.
 
 If your count is lower than the held items, nothing is saved: count again, or
 cancel the orders whose items are really gone. Delivered orders no longer hold

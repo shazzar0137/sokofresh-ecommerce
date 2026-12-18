@@ -21,6 +21,7 @@ All notable changes to this project are recorded here. Newest entries first.
 - Payment window rule (A-3): payment only while waiting for payment and before the hold end, read after the order lock; expiry checks the opposite under the same lock.
 - Stock admin: **Counted on the shelf** replaces "Set stock to"; units held by open orders are shown and subtracted.
 - Database trigger: a reservation's release and consumption are set once and never cleared (orders 0004).
+- Shelf counts (D-097): staff count before packing; the stock page shows held items by order stage and warns when some belong to orders being packed or on the way.
 - Review fixes: one failing order no longer stops expiry (the command exits non-zero); delivery locks stock rows before consuming; `updated_at` moves on status changes; actors are validated and limited per change.
 
 ### Security (Milestone 3 reviews)

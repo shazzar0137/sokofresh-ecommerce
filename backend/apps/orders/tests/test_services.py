@@ -645,3 +645,112 @@ def test_expiry_skips_an_order_someone_else_holds():
     assert _available(product) == 8
     assert services.expire_overdue().expired == 1
     assert _available(product) == 10
+
+
+# --- D-097 (owner, KI-042): shelf counts across every order stage ---------------------
+#
+# Rule: every open order's items (paid or not) are held, and count as still on the
+# shelf, until the order is delivered, cancelled or expired. Picking is not
+# tracked, so staff count before packing. Delivered items are sold and never
+# subtracted again; a cancel or expiry returns stock exactly once.
+
+# (label, payment timing, status the order is moved to) - "paid" pay-now does not
+# exist until Phase 7; a pay-now order that moved on to confirmed stands in for it.
+OPEN_STAGES = [
+    ("unpaid pay-now", "pay_now", S.AWAITING_PAYMENT),
+    ("paid pay-now (Phase 7 stand-in)", "pay_now", S.CONFIRMED),
+    ("pay on delivery", "pay_on_delivery", S.CONFIRMED),
+    ("being packed (picked)", "pay_on_delivery", S.PREPARING),
+    ("on the way (picked)", "pay_on_delivery", S.OUT_FOR_DELIVERY),
+]
+
+
+def _order_at(product, timing, status, quantity=2, hold_minutes=30):
+    order = _held_order(
+        units={product: quantity},
+        pay_now=timing == "pay_now",
+        hold_minutes=hold_minutes,
+    )
+    if status != order.status:
+        Order.objects.filter(pk=order.pk).update(status=status)  # set up the stage directly
+        order.refresh_from_db()
+    return order
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("label", "timing", "status"), OPEN_STAGES, ids=[s[0] for s in OPEN_STAGES]
+)
+def test_every_open_stage_is_held_and_subtracted_from_a_count(label, timing, status):
+    product = ProductFactory()
+    _order_at(product, timing, status)  # stock 10 -> 8 sellable, 2 held
+    assert stock.held_quantity(product) == 2, label
+    assert stock.held_breakdown(product) == {status: 2}
+    stock.set_stock_from_count(product, 10, note="Count before packing")  # all 10 on the shelf
+    assert _available(product) == 8, label
+
+
+@pytest.mark.django_db
+def test_an_overdue_unpaid_order_stays_held_until_it_expires_then_returns_once():
+    product = ProductFactory()
+    order = _order_at(product, "pay_now", S.AWAITING_PAYMENT, hold_minutes=-1)
+    stock.set_stock_from_count(product, 10)  # not expired yet: still held
+    assert (_available(product), stock.held_quantity(product)) == (8, 2)
+    assert services.expire_order(order.pk) is True
+    assert services.expire_order(order.pk) is False  # twice: no second release
+    call_command("expire_unpaid_orders")
+    assert (_available(product), stock.held_quantity(product)) == (10, 0)
+    stock.set_stock_from_count(product, 10)  # a new count: nothing held, nothing doubled
+    assert _available(product) == 10
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("timing", ["pay_now", "pay_on_delivery"])
+def test_a_cancelled_order_is_not_held_and_returns_once(timing):
+    product = ProductFactory()
+    order = _order_at(product, timing, S.CONFIRMED)
+    staff = _staff()
+    services.transition(order, S.CANCELLED, staff, reason="customer_asked")
+    with pytest.raises(TransitionError):  # cancelling again is refused
+        services.transition(order, S.CANCELLED, staff, reason="again")
+    assert services._release_reservations(order, StockMovement.Reason.ORDER_CANCELLED, None) == 0
+    assert (_available(product), stock.held_quantity(product)) == (10, 0)
+    stock.set_stock_from_count(product, 10)
+    assert _available(product) == 10
+
+
+@pytest.mark.django_db
+def test_a_delivered_order_is_sold_not_held_and_never_returned():
+    product = ProductFactory()
+    order = _order_at(product, "pay_on_delivery", S.OUT_FOR_DELIVERY)
+    services.transition(order, S.DELIVERED, _staff())
+    assert (_available(product), stock.held_quantity(product)) == (8, 0)
+    stock.set_stock_from_count(product, 8)  # the 2 left with the customer
+    assert _available(product) == 8
+    assert not StockMovement.objects.filter(reservation__order=order, change__gt=0).exists()
+
+
+@pytest.mark.django_db
+def test_counting_after_packing_understates_and_never_oversells():
+    """The documented limit of D-097: picking is not tracked. If staff count after
+    packing, the packed items are missing from the count but still subtracted, so
+    sellable stock is too low (never too high). Counting before packing is right."""
+    product = ProductFactory()
+    order = _order_at(product, "pay_on_delivery", S.PREPARING, quantity=3)  # 7 sellable
+    # Right: count before packing (all 10 still on the shelf).
+    stock.set_stock_from_count(product, 10)
+    assert _available(product) == 7
+    # Wrong time: the 3 are already in a bag, staff count 7 on the shelf.
+    stock.set_stock_from_count(product, 7)
+    assert _available(product) == 4  # 3 too low: lost sales, not overselling
+    # Fix: add the packed items to the count (or count before packing).
+    stock.set_stock_from_count(product, 7 + 3)
+    assert _available(product) == 7
+    # A count below the held units is refused rather than guessed.
+    with pytest.raises(stock.StockError) as caught:
+        stock.set_stock_from_count(product, 2)
+    assert caught.value.code == "count_below_held"
+    # Delivering consumes the hold: the sellable number is still right.
+    services.transition(order, S.OUT_FOR_DELIVERY, _staff())
+    services.transition(order, S.DELIVERED, _staff())
+    assert (_available(product), stock.held_quantity(product)) == (7, 0)
