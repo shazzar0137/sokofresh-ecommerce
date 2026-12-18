@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
-## [Phase 6 WS-3 backend, Milestones 1–7] - 2026-12-17 (`feature/phase-6-backend`, not merged)
+## [Phase 6 WS-3 backend, Milestones 1–8] - 2026-12-17 (`feature/phase-6-backend`, not merged)
 
 ### Fixed
 - Basket merge (RB-1/RB-2): guest lines moved at sign-in now join after the customer's own lines, so a restocked or recounted product never moves units from the customer's lines to a moved line.
@@ -14,6 +14,11 @@ All notable changes to this project are recorded here. Newest entries first.
 - Order, line, reservation and status-history tables (database rules; history append-only); addresses and delivery slots.
 - GeoService (Google Geocoding/Routes behind one interface; fake for development and CI; production refuses the fake).
 - Saved addresses API with the server-side pin check; delivery quote and slots; slot admin; demo slots and dispatch point.
+
+### Milestone 8: integration and the four reviews
+- Real-stack CI: the race for the last item over real HTTP (`next start` → Django, production settings): ten customers sign in, one order wins, nine get `out_of_stock`.
+- Review fixes: a per-customer limit of 10 order placements an hour (`DJANGO_THROTTLE_ORDER_PLACE`, 429); deleting an address while an order is placed with it no longer gives a 500; the order copies slot times from the locked slot row; an idempotency-key clash is a replay or 422, never a 500; no Google call for a customer at the address limit; checkout answers `Cache-Control: private, no-store`; history events use one clock; the Maps key variable is `DJANGO_GOOGLE_MAPS_SERVER_KEY` (plan Appendix A); every held status is shown on the stock page.
+- Docs: one authoritative lock-order table (`backend/documentation/database/DATABASE.md`), Phase 6 rows in `SECURITY.md`, staff guide expiry wording corrected; KI-043 (expired holds and the scheduler), KI-044 (open-order cap), KI-045 (staff view of addresses) for owner decisions.
 
 ### Added (Milestone 7: order reads and staff admin)
 - `GET /api/v1/orders` (newest first, paginated like the catalogue, own orders only) and `GET /api/v1/orders/{reference}` (any letter case, spaces ignored; any other reference 404; history shows status and time only).

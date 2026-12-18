@@ -73,12 +73,12 @@ Every error from `/api/v1/` and `/_allauth/` paths that Django itself produces (
 | 503 | `service_unavailable` | Database unreachable (health check, and any API request since Phase 4); `Retry-After: 5` |
 | any | `error` | Fallback for an unexpected API exception type |
 | 409 | `item_unavailable`, `insufficient_stock`, `quantity_limit`, `basket_full` | Basket (Phase 5) |
-| 400 | `basket_empty`, `idempotency_key_invalid` | Place order (v0.4.0 draft) |
+| 400 | `basket_empty`, `idempotency_key_invalid` | Place order (v0.4.0) |
 | 409 | `zone_unavailable`, `payment_timing_unavailable`, `out_of_stock`, `slot_full`, `slot_unavailable`, `price_changed` | Place order (with `totals`; `out_of_stock` also `lines`); `zone_unavailable` also on addresses and the quote |
 | 409 | `address_limit` | More than 20 saved addresses |
 | 422 | `address_outside_zone` | Pin does not fit the zone (with `pin_county`) |
 | 422 | `idempotency_key_reused` | Same `Idempotency-Key`, different order request |
-| 501 | `not_implemented` | v0.4.0 draft endpoint not built yet |
+| 501 | `not_implemented` | Not sent any more (every v0.4.0 endpoint is built); still listed in the generated contract until v0.4.1 (Architect) |
 | 503 | `geo_unavailable` | Map check unavailable when saving an address |
 
 The complete list is published as an enum on `ProblemDetail.code` in the contract (from `PROBLEM_CODES` in `apps/core/exceptions.py`); a new code must be added there.
@@ -118,7 +118,7 @@ Rules: prices and totals always come from the catalogue (never from the request)
 
 ## Endpoints (Phase 6: checkout and orders, contract v0.4.0, agreed)
 
-Signed-in customers only; writes need `X-CSRFToken`. **Built:** addresses, quote, slots (Milestone 3); placing an order, `POST /orders` (Milestone 5); the order list and order detail (Milestone 7). Every v0.4.0 endpoint is built; the `501 not_implemented` entries still in the generated contract are to be removed with the Architect in Milestone 8. Address saves/changes/deletes are limited to 20 per hour and quotes to 60 per hour per customer (429). Shapes, statuses and examples: the contract; semantics: `shared/documentation/CONTRACTS.md` ("Phase 6: contract v0.4.0 draft").
+Signed-in customers only; writes need `X-CSRFToken`. **Built:** addresses, quote, slots (Milestone 3); placing an order, `POST /orders` (Milestone 5); the order list and order detail (Milestone 7). Every v0.4.0 endpoint is built; the `501 not_implemented` entries still in the generated contract are to be removed with the Architect in Milestone 8. Per customer and hour: 20 address saves/changes/deletes, 60 quotes and 10 order placements (429). Checkout answers carry `Cache-Control: private, no-store`. Shapes, statuses and examples: the contract; semantics: `shared/documentation/CONTRACTS.md` ("Phase 6: contract v0.4.0").
 
 | Method and path | Purpose |
 |---|---|

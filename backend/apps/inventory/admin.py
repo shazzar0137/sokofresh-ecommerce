@@ -137,9 +137,14 @@ class StockLevelAdmin(admin.ModelAdmin):
             "preparing": "being packed",
             "out_for_delivery": "on the way",
         }
+        # Every status is shown: one without staff wording (a later phase's new
+        # status) falls back to the order's own label (review M4).
+        from apps.orders.models import Order
+
+        order = [*labels, *sorted(set(breakdown) - set(labels))]
         parts = ", ".join(
-            f"{breakdown[status]} {label}"
-            for status, label in labels.items()
+            f"{breakdown[status]} {labels.get(status) or Order.Status(status).label.lower()}"
+            for status in order
             if status in breakdown
         )
         text = f"{held} ({parts}). On the shelf = {obj.quantity_available} sellable + {held} held."

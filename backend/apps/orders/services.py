@@ -7,9 +7,9 @@ Rules:
   conditional update (``WHERE status = from``), writes the status event and,
   in the same transaction, releases (cancelled, expired) or consumes (delivered)
   the order's reservations.
-- Lock order on every path: basket -> order -> stock rows by product id -> slot.
-  ``transition()`` takes the order lock first, then stock rows in product-id
-  order, so it fits.
+- Lock order on every path: see backend/documentation/database/DATABASE.md,
+  "Locks and lock order" (the one authoritative table). ``transition()`` takes
+  the order lock first, then stock rows in product-id order, so it fits.
 - A pay-now order may take a payment only while it is ``awaiting_payment`` and
   the clock, read **after** the order lock is taken, is before
   ``reserved_until`` (``payment_window_open``). Expiry needs the exact opposite
@@ -157,6 +157,7 @@ def transition(
         locked.status, locked.updated_at = to_status, changed_at
         OrderStatusEvent.objects.create(
             order=locked,
+            changed_at=changed_at,  # same clock as updated_at (review L9)
             from_status=from_status,
             to_status=to_status,
             actor_kind=actor.kind,

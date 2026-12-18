@@ -28,7 +28,7 @@ PROD_ENV = {
     "DJANGO_SETTINGS_MODULE": "config.settings.prod",
     # Maps (Phase 6): the real backend with a placeholder key (nothing is called).
     "GEO_BACKEND": "apps.delivery.geo.GoogleGeoService",
-    "GOOGLE_MAPS_SERVER_KEY": "test-placeholder-not-a-real-key",
+    "DJANGO_GOOGLE_MAPS_SERVER_KEY": "test-placeholder-not-a-real-key",
     "DJANGO_SECRET_KEY": "x" * 20 + "prod-like-random-value-for-tests-only" + "y" * 20,
     "DJANGO_PHONE_HASH_KEY": "p" * 20 + "phone-hash-key-for-tests-only-not-real" + "q" * 20,
     "DJANGO_ALLOWED_HOSTS": "api.sokofresh.example",
@@ -581,11 +581,11 @@ _FAKE = "apps.delivery.geo.FakeGeoService"
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        ({"GEO_BACKEND": _FAKE, "GOOGLE_MAPS_SERVER_KEY": ""}, "GEO_BACKEND must be"),
+        ({"GEO_BACKEND": _FAKE, "DJANGO_GOOGLE_MAPS_SERVER_KEY": ""}, "GEO_BACKEND must be"),
         (  # the flag without a CI runner
             {
                 "GEO_BACKEND": _FAKE,
-                "GOOGLE_MAPS_SERVER_KEY": "",
+                "DJANGO_GOOGLE_MAPS_SERVER_KEY": "",
                 "DJANGO_ALLOW_CI_FAKE_GEO": "true",
             },
             "GEO_BACKEND must be",
@@ -594,7 +594,7 @@ _FAKE = "apps.delivery.geo.FakeGeoService"
             {"GEO_BACKEND": _FAKE, "DJANGO_ALLOW_CI_FAKE_GEO": "true", "CI": "true"},
             "cannot be used with a real Google key",
         ),
-        ({"GOOGLE_MAPS_SERVER_KEY": ""}, "GOOGLE_MAPS_SERVER_KEY must be set"),
+        ({"DJANGO_GOOGLE_MAPS_SERVER_KEY": ""}, "DJANGO_GOOGLE_MAPS_SERVER_KEY must be set"),
         (
             {"DJANGO_ALLOW_CI_FAKE_GEO": "true", "CI": "true"},
             "DJANGO_ALLOW_CI_FAKE_GEO is for CI only",
@@ -612,7 +612,7 @@ def test_ci_may_use_the_fake_maps_backend_with_the_flag():
     env = {
         **PROD_ENV,
         "GEO_BACKEND": _FAKE,
-        "GOOGLE_MAPS_SERVER_KEY": "",
+        "DJANGO_GOOGLE_MAPS_SERVER_KEY": "",
         "DJANGO_ALLOW_CI_FAKE_GEO": "true",
         "CI": "true",
     }

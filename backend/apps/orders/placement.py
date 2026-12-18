@@ -1,6 +1,8 @@
 """Placing an order (contract v0.4.0 C-7; plan §5.1–5.4; A-1, A-2, A-4, A-6, A-7).
 
-One transaction, locks taken in the one order used everywhere:
+One transaction, locks taken in the one order used everywhere (the
+authoritative table: backend/documentation/database/DATABASE.md, "Locks and
+lock order"):
 
     basket row -> address row -> stock rows by product id -> slot row
 
@@ -56,6 +58,7 @@ from .models import Order, OrderLine, OrderReservation, OrderStatusEvent, new_re
 
 REFERENCE_ATTEMPTS = 5
 REFERENCE_CONSTRAINT = "orders_order_reference_key"  # unique=True on Order.reference
+KEY_CONSTRAINT = "order_unique_customer_key"  # (customer, idempotency_key)
 S = Order.Status
 
 
@@ -220,7 +223,32 @@ class Placed:
 
 
 def place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> Placed:
-    """Place an order from the customer's basket, or raise CheckoutError."""
+    """Place an order from the customer's basket, or raise CheckoutError.
+
+    Backstop (plan §5.3): if the (customer, key) unique constraint ever fires
+    (the basket row lock makes it unreachable today), the answer is the replay
+    or 422, never a 500."""
+    try:
+        return _place_order(customer, idempotency_key, data)
+    except IntegrityError as exc:
+        if _constraint(exc) != KEY_CONSTRAINT:
+            raise
+        existing = Order.objects.get(customer=customer, idempotency_key=idempotency_key)
+        if existing.request_hash == canonical_hash(data):
+            return Placed(existing, created=False)
+        raise CheckoutError(
+            422,
+            "idempotency_key_reused",
+            "This request key was already used for a different order. "
+            "Press Place order again to send a new one.",
+        ) from None
+
+
+def _constraint(exc: IntegrityError) -> str | None:
+    return getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None)
+
+
+def _place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> Placed:
     request_hash = canonical_hash(data)
 
     # 1. Lazy expiry before any lock (own short transactions, skip_locked).
@@ -309,7 +337,7 @@ def place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> P
             )
         now = timezone.now()
         if slot is not None:
-            problem = _slot_problem(slot, now)
+            slot, problem = _slot_problem(slot, now)
             if problem is not None:
                 _refuse(problem, totals)
         if data["expected_total_kes"] != totals.total_kes:
@@ -382,17 +410,18 @@ def _payment_allowed(store: StoreSettings, timing: str) -> bool:
     return store.allow_pay_on_delivery
 
 
-def _slot_problem(slot: DeliverySlot, now) -> _Problem | None:
-    """Lock the slot row (last in the lock order) and check it again."""
+def _slot_problem(slot: DeliverySlot, now) -> tuple[DeliverySlot | None, _Problem | None]:
+    """Lock the slot row (last in the lock order) and check it again. Returns the
+    locked row, so the order's slot times are copied from it (review DB L-3)."""
     locked = DeliverySlot.objects.select_for_update().filter(pk=slot.pk).first()
     if locked is None or not locked.is_active or locked.cutoff_at <= now:  # removed meanwhile
-        return _Problem(
+        return locked, _Problem(
             409, "slot_unavailable", "This delivery slot is no longer offered. Choose another."
         )
     taken = Order.objects.filter(slot=locked).filter(active_orders_q(now, prefix="")).count()
     if taken >= locked.capacity:
-        return _Problem(409, "slot_full", "This delivery slot is now full. Choose another.")
-    return None
+        return locked, _Problem(409, "slot_full", "This delivery slot is now full. Choose another.")
+    return locked, None
 
 
 def _refuse(problem: _Problem, totals: _Totals):
@@ -439,8 +468,7 @@ def _create_order(
             with transaction.atomic():  # savepoint: a collision does not end the outer one
                 return Order.objects.create(reference=new_reference(), **fields)
         except IntegrityError as exc:
-            diag = getattr(exc.__cause__, "diag", None)
-            if getattr(diag, "constraint_name", None) != REFERENCE_CONSTRAINT:
+            if _constraint(exc) != REFERENCE_CONSTRAINT:
                 raise
     raise RuntimeError("Could not make a unique order reference")  # ~never: 40 random bits
 

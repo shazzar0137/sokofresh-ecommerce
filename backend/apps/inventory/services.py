@@ -120,8 +120,8 @@ def adjust_stock(product: Product, change: int, *, actor=None, note: str = "") -
 #
 # Order stock movements are always built from the OrderReservation row: its
 # product, its quantity and a link to it (DB review M3-M4). Callers hold the
-# order row lock and lock stock rows in product-id order (one lock order on every
-# path: basket -> order -> stock rows by product id -> slot).
+# order row lock and lock stock rows in product-id order (the one lock order:
+# backend/documentation/database/DATABASE.md, "Locks and lock order").
 
 
 def lock_levels(product_ids) -> dict[int, StockLevel]:

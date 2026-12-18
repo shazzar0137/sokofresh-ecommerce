@@ -61,7 +61,7 @@ Paths are relative to the project root. Update this index whenever a document is
 | `backend/documentation/quality/PHASE_5_BACKEND_REVIEW.md` | Phase 5 independent reviews (security, code, QA) and re-review: findings and what was done |
 | `backend/documentation/architecture/PHASE_5_BACKEND_IMPLEMENTATION_MAP.md` | Stage 0 audit and implementation map for Phase 5 backend |
 | `backend/documentation/integrations/AFRICAS_TALKING.md` | Africa's Talking SMS: how it works, settings, owner's sandbox check (click paths) |
-| `backend/documentation/admin/ADMIN_GUIDE.md` | Staff guide to Django admin: prices, stock, products, meal kits, store settings, zones, demo data (click paths) |
+| `backend/documentation/admin/ADMIN_GUIDE.md` | Staff guide to Django admin: sign-in with emailed codes, prices, stock and shelf counts, products, meal kits, store settings, zones, delivery slots, orders (actions, cancelling), saved addresses, demo data (click paths) |
 | `shared/documentation/CONTRACTS.md` | How the generated OpenAPI contract is shared; points F-1 to F-7 and the Frontend's response (F-8) |
 | `PHASE_3_FRONTEND_COMPLETION_REPORT.md` | Phase 3 frontend: files, dependencies, configuration, tokens, API readiness, tests, security, Git, remaining issues |
 | `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md` | Independent frontend review: agents, findings, corrections, re-reviews, test evidence |

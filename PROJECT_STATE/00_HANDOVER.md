@@ -114,6 +114,6 @@ Authoritative current architecture: `docs/architecture/SYSTEM_ARCHITECTURE.md`. 
 
 1. **Owner:** review `docs/PHASE_6_PLAN.md`; confirm A-1…A-7 (§3) and the budget threshold (§7); approve workstreams WS-1…WS-4 (§9); do the Google Cloud setup (plan Appendix A) and report only "keys are set". Then start the approved sessions with `docs/PHASE_6_SESSION_PROMPTS.md`.
 2. **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007); O-13; KI-036 flaky test fix.
-3. ~~First Phase 6 backend task: RB-1 + RB-2~~ done 2026-12-17 (WS-3 Milestone 1). Next: Architect review of contract v0.4.0 draft (CD-1…CD-8), then WS-3 Milestone 3.
+3. ~~First Phase 6 backend task: RB-1 + RB-2~~ done 2026-12-17 (WS-3 Milestone 1); contract v0.4.0 agreed (CD-1…CD-9); WS-3 Milestones 3–8 done 2026-12-18 (see the top entries).
 4. Timed carry-forward items (do not pull earlier): O-14 before go-live; D-082 Phase 7; O-4 Phase 8; D-085, D-086, KI-034/SEC-4, SEC-2, ADV-3 before live SMS; KI-007, KI-014 + PERF-2/ADV-2, KI-013, KI-023, KI-027 before deployment. Register: `docs/PHASE_5_COMPLETION_REPORT.md` §7.
 5. Owner housekeeping still open: add the required checks to "Protect main" (KI-020); commit the CI visual baselines (KI-016); privacy policy page + ODPC before go-live (D-080).

@@ -82,6 +82,7 @@ def test_payment_hold_boundaries_are_allowed(minutes):
         ("patch", ADDRESS, "address_write"),
         ("delete", ADDRESS, "address_write"),
         ("post", "/api/v1/delivery/quote", "delivery_quote"),
+        ("post", "/api/v1/orders", "order_place"),  # review SEC-101: orders hold stock
     ],
 )
 def test_google_calling_endpoints_have_a_per_customer_limit(client, settings, method, path, scope):
@@ -116,5 +117,19 @@ def test_reading_addresses_does_not_use_the_save_limit(client, settings):
     try:
         client.force_login(UserFactory())
         assert [client.get("/api/v1/addresses").status_code for _ in range(3)] == [200] * 3
+    finally:
+        SimpleRateThrottle.THROTTLE_RATES = original
+
+
+def test_reading_orders_does_not_use_the_order_limit(client, settings):
+    from rest_framework.throttling import SimpleRateThrottle
+
+    rates = {**settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"], "order_place": "1/hour"}
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "DEFAULT_THROTTLE_RATES": rates}
+    original = SimpleRateThrottle.THROTTLE_RATES
+    SimpleRateThrottle.THROTTLE_RATES = rates
+    try:
+        client.force_login(UserFactory())
+        assert [client.get("/api/v1/orders").status_code for _ in range(3)] == [200] * 3
     finally:
         SimpleRateThrottle.THROTTLE_RATES = original

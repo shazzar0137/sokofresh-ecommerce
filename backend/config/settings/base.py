@@ -250,6 +250,10 @@ REST_FRAMEWORK = {
         # saving or moving an address (Geocoding) and the delivery quote (Routes).
         "address_write": env("DJANGO_THROTTLE_ADDRESS_WRITE", default="20/hour"),
         "delivery_quote": env("DJANGO_THROTTLE_DELIVERY_QUOTE", default="60/hour"),
+        # Placing orders per customer (WS-3 review SEC-101): each order holds stock
+        # and a slot place, so one account cannot hold everything. Refused attempts
+        # count too.
+        "order_place": env("DJANGO_THROTTLE_ORDER_PLACE", default="10/hour"),
         # Public catalogue reads (Phase 4). Server-rendered storefront pages share
         # the Next.js server's IP address, so this per-IP limit is higher (KI-022).
         "catalogue": env("DJANGO_THROTTLE_CATALOGUE", default="600/min"),
@@ -360,7 +364,8 @@ OUTBOUND_HTTP_TIMEOUT_SECONDS = env.float("OUTBOUND_HTTP_TIMEOUT_SECONDS", defau
 # Development and tests use the fake (no network). Production needs
 # GoogleGeoService and a server key (prod.py); CI may use the fake under a flag.
 GEO_BACKEND = env("GEO_BACKEND", default="apps.delivery.geo.FakeGeoService").strip()
-GOOGLE_MAPS_SERVER_KEY = env("GOOGLE_MAPS_SERVER_KEY", default="")
+# Environment variable DJANGO_GOOGLE_MAPS_SERVER_KEY (plan Appendix A step 7).
+GOOGLE_MAPS_SERVER_KEY = env("DJANGO_GOOGLE_MAPS_SERVER_KEY", default="")
 
 # --- Security headers --------------------------------------------------------------
 

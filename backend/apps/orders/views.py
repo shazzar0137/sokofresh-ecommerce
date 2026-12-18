@@ -1,10 +1,12 @@
 # ruff: noqa: E501  (this file is mostly contract text: error descriptions and examples)
 """Checkout API: addresses, delivery quote and slots, placing and reading orders.
 
-Contract v0.4.0 **draft** (docs/PHASE_6_PLAN.md §6). Every endpoint is
-documented in full but answers 501 ``not_implemented`` until it is built, so
-the frontend works from the generated types and mocks only. All endpoints need
-a signed-in customer (checkout requires sign-in) and CSRF on writes.
+Contract v0.4.0, agreed 2026-12-17 (shared/documentation/CONTRACTS.md). Every
+endpoint is built. The generated contract still lists 501 ``not_implemented``
+on each operation (``_NOT_BUILT``) until the Architect agrees its removal (a
+v0.4.1 change-log row): removing it changes the published contract. All
+endpoints need a signed-in customer and CSRF on writes; answers carry
+``Cache-Control: private, no-store`` (addresses and pins are personal data).
 """
 
 import uuid
@@ -109,14 +111,16 @@ _GEO = (
 
 
 class CheckoutDraftView(APIView):
-    """Checkout endpoint: signed-in customers only; ``not_built`` answers 501 for
-    the parts of v0.4.0 not built yet. ``CheckoutError`` becomes a problem response."""
+    """Checkout endpoint: signed-in customers only. ``CheckoutError`` becomes a
+    problem response; every answer is private and never stored by caches."""
 
     throttle_classes = [AnonAtomicThrottle, UserAtomicThrottle, CustomerActionThrottle]
     customer_action_scope = ""
 
-    def not_built(self) -> Response:
-        return problem_response(501, "not_implemented", "This endpoint is not built yet.")
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"  # review M5: personal data
+        return response
 
     def handle_exception(self, exc):
         if isinstance(exc, CheckoutError):
@@ -402,6 +406,8 @@ _PLACE_422 = (
 
 
 class OrderListView(CheckoutDraftView):
+    customer_action_scope = "order_place"  # POST only: each order holds stock (SEC-101)
+
     @extend_schema(
         operation_id="orders_list",
         summary="The customer's orders",

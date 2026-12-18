@@ -238,8 +238,11 @@ customer asked to cancel*), add a **Note** if useful (required for *Other*;
 customers never see notes), then click **Cancel these orders**. The items go
 back to the sellable stock straight away. Delivered orders cannot be cancelled.
 
-Unpaid pay-now orders expire by themselves when their payment time ends; you
-do not cancel those by hand.
+Unpaid pay-now orders expire when their payment time ends; you do not cancel
+those by hand. **Until the expiry job is scheduled (KI-043)** their items come
+back only when another customer orders the same product or when someone runs
+`manage.py expire_unpaid_orders` on the server. If a product shows sold out
+but is on the shelf, ask the developer to run that command.
 
 ## Customers' saved addresses (view only)
 

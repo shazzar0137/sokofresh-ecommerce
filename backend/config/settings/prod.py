@@ -326,4 +326,6 @@ else:
     if _ci_fake_geo:
         raise ImproperlyConfigured("DJANGO_ALLOW_CI_FAKE_GEO is for CI only (with the fake).")
     if not GOOGLE_MAPS_SERVER_KEY:
-        raise ImproperlyConfigured("GOOGLE_MAPS_SERVER_KEY must be set (server-side Maps key).")
+        raise ImproperlyConfigured(
+            "DJANGO_GOOGLE_MAPS_SERVER_KEY must be set (server-side Maps key)."
+        )

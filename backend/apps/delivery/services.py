@@ -103,19 +103,26 @@ def _lock_customer(customer) -> None:
     get_user_model().objects.select_for_update(no_key=True).filter(pk=customer.pk).first()
 
 
+def _refuse_if_at_limit(customer) -> None:
+    if Address.objects.filter(customer=customer).count() >= MAX_ADDRESSES_PER_CUSTOMER:
+        raise CheckoutError(
+            409,
+            "address_limit",
+            f"You can save up to {MAX_ADDRESSES_PER_CUSTOMER} addresses. Delete one first.",
+        )
+
+
 def create_address(customer, data: dict) -> Address:
     if data.get("pin_confirmed") is not True:
         raise field_error("pin_confirmed", "Confirm the pin on the map first.")
     zone = resolve_zone(data["zone"])
+    # Cheap check first, so a customer at the limit costs no Google call (review
+    # SEC-104); the locked re-count below stays the real rule.
+    _refuse_if_at_limit(customer)
     check_pin(zone, data["latitude"], data["longitude"])  # network: outside the transaction
     with transaction.atomic():
         _lock_customer(customer)
-        if Address.objects.filter(customer=customer).count() >= MAX_ADDRESSES_PER_CUSTOMER:
-            raise CheckoutError(
-                409,
-                "address_limit",
-                f"You can save up to {MAX_ADDRESSES_PER_CUSTOMER} addresses. Delete one first.",
-            )
+        _refuse_if_at_limit(customer)
         return Address.objects.create(
             customer=customer,
             label=data.get("label", ""),
@@ -202,7 +209,22 @@ def update_address(customer, public_id, data: dict) -> Address:
 
 
 def delete_address(customer, public_id) -> None:
-    customer_address(customer, public_id).delete()
+    """Lock the row first (WS-3 review DB M-1): an order being placed with this
+    address holds a no-key lock on it, so the delete waits until that order is
+    committed and then its collector sees the order and sets its link to NULL,
+    instead of deleting under it and failing at commit (a 500)."""
+    from django.http import Http404
+
+    customer_address(customer, public_id)  # 404 for another customer's id
+    with transaction.atomic():
+        address = (
+            Address.objects.select_for_update()
+            .filter(customer=customer, public_id=public_id)
+            .first()
+        )
+        if address is None:  # deleted meanwhile
+            raise Http404
+        address.delete()
 
 
 def address_data(address: Address) -> dict:

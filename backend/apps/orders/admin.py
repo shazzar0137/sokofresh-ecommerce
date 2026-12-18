@@ -63,6 +63,9 @@ class OrderStatusEventInline(_ReadOnlyInline):
     readonly_fields = fields
     ordering = ("id",)
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("actor")  # no query per row
+
     @admin.display(description="Who")
     def who(self, event: OrderStatusEvent) -> str:
         if event.actor_kind == "system":

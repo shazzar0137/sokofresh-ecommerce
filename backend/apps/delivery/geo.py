@@ -11,8 +11,9 @@ Two operations, behind one interface:
 (host allow-list, timeout); ``FakeGeoService`` answers from a small fixed table
 and makes no network call (development, tests and CI). Production refuses the
 fake, except on a CI runner with an explicit flag (prod.py, like the CI SMS
-backend). Choose with ``GEO_BACKEND``; the server key is ``GOOGLE_MAPS_SERVER_KEY``
-(backend environment only, never sent to browsers, never logged).
+backend). Choose with ``GEO_BACKEND``; the server key is the setting
+``GOOGLE_MAPS_SERVER_KEY``, read from ``DJANGO_GOOGLE_MAPS_SERVER_KEY`` (backend
+environment only, never sent to browsers, never logged).
 
 Straight-line distance (``distance_km``) is worked out here, without any API.
 """
