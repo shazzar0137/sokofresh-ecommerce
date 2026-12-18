@@ -48,18 +48,30 @@ Three branches had used the same decision and issue numbers for different things
 | D-094 | WS-2 JS budget (on `main`) | PR #15's staff-MFA decision → **D-096** (done on `223af4d`) |
 | D-095 | WS-4 (PR #18) | none |
 | KI-037 | WS-2 frontend residuals (on `main`) | PR #15's email-provider issue → **KI-039** (done). Backend PR #17's KI-037 (quote radius re-check) → **KI-040** (backend session to do) |
-| KI-038 | WS-4 frontend residuals (PR #18) | Backend PR #17's KI-038 (addresses not in the audit log) → **KI-041** (backend session to do) |
+| KI-038 | WS-4 frontend residuals (PR #18) | Backend PR #17's KI-038 (addresses not in the audit log) → **KI-041** (done on the backend branch, `077773a`) |
+| D-097, KI-042 | Owner's shelf-count decision and its issue (backend branch, `fe00b40`, 2026-12-18) | none |
 
-**Next free numbers:** D-097 and KI-042. Any session adding a decision or issue first checks `main` **and** the open Phase 6 branches.
+**Next free numbers:** D-098 and KI-043 (updated 2026-12-18; the frontend branch uses nothing above D-095 / KI-038). Any session adding a decision or issue first checks `main` **and** the open Phase 6 branches.
 
 ### 1.5 Secret scan across branches
 
 - The secret scan checks the history of **every** branch (`fetch-depth: 0`). Commit `1654792` on the WS-4 branch holds two made-up `Idempotency-Key` UUIDs in mock tests, and gitleaks reported them as possible API keys.
 - WS-4 allow-listed them in `.gitleaks.toml` (`ba8b04a`). Other branches without those two lines fail the scan for that branch's commit, which is why PR #15 went red at `7e27c75`.
 - The same two lines were added to PR #15 (`223af4d`). A local gitleaks 8.30.1 run with the repository's settings reports no leaks.
-- **PR #17 needs the same two lines** before its next push turns red.
+- PR #17 added the same two lines (checked at `fe00b40`: present, secret scan green).
 
-### 1.6 Working copies
+### 1.6 Progress update (2026-12-18, later)
+
+- **PR #15 was merged** on 2026-12-18 (`main` = `01b1c82`).
+- **WS-3, PR #17 at `fe00b40`:**
+  - `main` merged in;
+  - Milestone 4 done: holds, release and expiry (A-2, A-3, A-5), its review fixes, and the D-097 shelf-count rule;
+  - all CI green.
+  - Next: Milestone 5 (placing orders), then Milestone 6 (the race-for-last-item exit test).
+
+  This review has **not** yet verified Milestone 4's behaviour itself. That is done in §2, against PostgreSQL, after the merge.
+
+### 1.7 Working copies
 
 Implementation sessions must not edit the same shared working copy at the same time (plan §9). The Architect works in its own cloud copies. Owner to keep WS-3 the only implementation session in the shared working copy until it hands over.
 
