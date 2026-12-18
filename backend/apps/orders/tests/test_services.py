@@ -8,7 +8,7 @@ from datetime import timedelta
 from unittest import mock
 
 import pytest
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.db import IntegrityError, InternalError, connections, transaction
 from django.utils import timezone
 
@@ -114,7 +114,7 @@ def test_only_the_system_expires_and_only_after_the_hold():
     order = _held_order(hold_minutes=30)
     with pytest.raises(TransitionError) as caught:
         services.transition(order, S.EXPIRED, _staff(), reason="x")
-    assert caught.value.code == "transition_not_allowed"
+    assert caught.value.code == "actor_not_allowed"
     with pytest.raises(TransitionError) as caught:
         services.transition(order, S.EXPIRED, SYSTEM_COMMAND, reason="x")
     assert caught.value.code == "hold_not_ended"
@@ -207,8 +207,15 @@ def test_a_movement_must_match_its_reservation():
         with pytest.raises(stock.StockError) as caught:
             stock.take_for_reservation(reservation, level)
     assert caught.value.code == "mismatch"
-    with pytest.raises(stock.StockError):
+
+
+@pytest.mark.django_db
+def test_return_for_reservation_only_takes_release_reasons():
+    order = _held_order(pay_now=False)
+    reservation = order.reservations.get()
+    with pytest.raises(stock.StockError) as caught:
         stock.return_for_reservation(reservation, StockMovement.Reason.ADJUSTMENT)
+    assert caught.value.code == "invalid_reason"
 
 
 @pytest.mark.django_db
@@ -267,7 +274,8 @@ def test_lazy_expiry_only_touches_orders_holding_those_products():
     apples, kale = ProductFactory(), ProductFactory()
     holds_apples = _held_order(units={apples: 1}, hold_minutes=-1)
     holds_kale = _held_order(units={kale: 1}, hold_minutes=-1)
-    assert services.expire_overdue(product_ids=[apples.pk], actor=services.SYSTEM_API) == 1
+    result = services.expire_overdue(product_ids=[apples.pk], actor=services.SYSTEM_API)
+    assert (result.expired, result.failed) == (1, 0)
     holds_apples.refresh_from_db()
     holds_kale.refresh_from_db()
     assert holds_apples.status == S.EXPIRED and holds_kale.status == S.AWAITING_PAYMENT
@@ -362,9 +370,11 @@ def test_command_and_lazy_expiry_at_once_return_stock_once():
     orders = [_held_order(units={product: 2}, hold_minutes=-1) for _ in range(3)]
     assert _available(product) == 4
     results = _together(
-        lambda: services.expire_overdue(),
-        lambda: services.expire_overdue(product_ids=[product.pk], actor=services.SYSTEM_API),
-        lambda: services.expire_overdue(),
+        lambda: services.expire_overdue().expired,
+        lambda: (
+            services.expire_overdue(product_ids=[product.pk], actor=services.SYSTEM_API).expired
+        ),
+        lambda: services.expire_overdue().expired,
     )
     assert sum(results) == 3  # each order expired by exactly one of them
     assert _available(product) == 10
@@ -439,3 +449,199 @@ def test_payment_submission_and_expiry_at_once_exactly_one_wins(payment_first):
         assert results == ["payment_refused", "expired"]
         assert order.status == S.EXPIRED
     assert order.events.count() == 1
+
+
+# --- M4 review follow-ups ------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_one_failing_order_does_not_stop_the_others(caplog):
+    """Review M1: the oldest overdue order fails; the others still expire and
+    the command exits non-zero so a scheduler notices."""
+    product = ProductFactory()
+    broken = _held_order(units={product: 1}, hold_minutes=-10)
+    fine = _held_order(units={product: 2}, hold_minutes=-1)
+    real = services.expire_order
+
+    def flaky(order_id, actor=SYSTEM_COMMAND):
+        if order_id == broken.pk:
+            raise RuntimeError("simulated failure")
+        return real(order_id, actor)
+
+    with mock.patch.object(services, "expire_order", side_effect=flaky):
+        result = services.expire_overdue()
+        assert (result.expired, result.failed) == (1, 0 + 1)
+    fine.refresh_from_db()
+    broken.refresh_from_db()
+    assert fine.status == S.EXPIRED and broken.status == S.AWAITING_PAYMENT
+    assert "Could not expire order id" in caplog.text
+    with mock.patch.object(services, "expire_order", side_effect=flaky):
+        with pytest.raises(CommandError, match="1 order"):
+            call_command("expire_unpaid_orders")
+
+
+@pytest.mark.django_db
+def test_status_change_bumps_updated_at():
+    order = _held_order(pay_now=False)
+    before = Order.objects.get(pk=order.pk).updated_at
+    with _later(5):
+        changed = services.transition(order, S.PREPARING, _staff())
+    assert Order.objects.get(pk=order.pk).updated_at > before
+    assert changed.updated_at == Order.objects.get(pk=order.pk).updated_at
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("to_status", "kind"),
+    [(S.CANCELLED, "customer"), (S.PREPARING, "system"), (S.PREPARING, "customer")],
+)
+def test_actor_kinds_are_limited_per_change(to_status, kind):
+    order = _held_order(pay_now=False)
+    actor = Actor(kind, None if kind == "system" else UserFactory(), "api")
+    with pytest.raises(TransitionError) as caught:
+        services.transition(order, to_status, actor, reason="x")
+    assert caught.value.code == "actor_not_allowed"
+    order.refresh_from_db()
+    assert order.status == S.CONFIRMED and not order.events.exists()
+
+
+@pytest.mark.django_db
+def test_actors_are_checked_when_made():
+    with pytest.raises(ValueError):
+        Actor("staff", None, "admin")
+    with pytest.raises(ValueError):
+        Actor("system", UserFactory(), "command")
+    with pytest.raises(ValueError):
+        Actor("robot", None, "api")
+    with pytest.raises(ValueError):
+        Actor("staff", UserFactory.build(), "admin")  # not saved
+
+
+@pytest.mark.django_db
+def test_a_reason_code_longer_than_40_is_refused_not_cut():
+    order = _held_order(pay_now=False)
+    with pytest.raises(TransitionError) as caught:
+        services.transition(order, S.CANCELLED, _staff(), reason="x" * 41)
+    assert caught.value.code == "reason_too_long"
+
+
+@pytest.mark.django_db
+def test_expiry_reads_the_clock_after_taking_the_lock():
+    """Review T1 / A-3: the clock is read after the order lock. Before the lock
+    the hold is still open; the moment the lock is held, time has passed the hold
+    end. Expiry must use the later reading and expire the order; a payment check
+    with the same timing must refuse."""
+    order = _held_order(hold_minutes=1)
+    hold_end = order.reserved_until
+    clock = {"now": hold_end - timedelta(seconds=30)}
+    real_lock = services._lock_order
+
+    def lock_then_tick(order_id, **kwargs):
+        locked = real_lock(order_id, **kwargs)
+        clock["now"] = hold_end  # time passes while we waited for the lock
+        return locked
+
+    with (
+        mock.patch("django.utils.timezone.now", side_effect=lambda: clock["now"]),
+        mock.patch.object(services, "_lock_order", side_effect=lock_then_tick),
+    ):
+        assert services.expire_order(order.pk) is True
+    order.refresh_from_db()
+    assert order.status == S.EXPIRED
+    # Same timing on the payment side: the clock reading taken after the lock says closed.
+    other = _held_order(hold_minutes=1)
+    clock["now"] = other.reserved_until - timedelta(seconds=30)
+    with mock.patch("django.utils.timezone.now", side_effect=lambda: clock["now"]):
+        with transaction.atomic():
+            locked = Order.objects.select_for_update().get(pk=other.pk)
+            clock["now"] = other.reserved_until
+            assert services.payment_window_open(locked) is False
+
+
+@pytest.mark.django_db
+def test_delivery_locks_the_stock_rows_before_consuming():
+    """Review M2: consume takes the stock-row locks (product-id order) so a shelf
+    count cannot read 'held' halfway through a delivery."""
+    apples, kale = ProductFactory(), ProductFactory()
+    order = _held_order(units={kale: 1, apples: 2}, pay_now=False)
+    staff = _staff()
+    services.transition(order, S.PREPARING, staff)
+    services.transition(order, S.OUT_FOR_DELIVERY, staff)
+    with mock.patch.object(stock, "lock_levels", wraps=stock.lock_levels) as locked:
+        services.transition(order, S.DELIVERED, staff)
+    assert sorted(locked.call_args.args[0]) == sorted([apples.pk, kale.pk])
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_cancel_waits_for_an_expiry_holding_the_order_lock():
+    """Review T2: real contention. Expiry holds the order lock (before it commits);
+    a cancel started meanwhile must wait, then see the expired order and refuse.
+    Stock comes back exactly once."""
+    product = ProductFactory()
+    order = _held_order(units={product: 2}, hold_minutes=-1)
+    staff = _staff()
+    expiry_has_lock, let_expiry_commit = threading.Event(), threading.Event()
+    cancel_finished = threading.Event()
+    real_transition = services.transition
+
+    def expiry():
+        def slow_transition(*args, **kwargs):
+            result = real_transition(*args, **kwargs)
+            expiry_has_lock.set()  # status changed, stock returned, not yet committed
+            let_expiry_commit.wait(timeout=10)
+            return result
+
+        with mock.patch.object(services, "transition", side_effect=slow_transition):
+            return services.expire_order(order.pk)
+
+    def cancel():
+        expiry_has_lock.wait(timeout=10)
+        try:
+            return real_transition(order.pk, S.CANCELLED, staff, reason="customer_asked")
+        finally:
+            cancel_finished.set()
+
+    def referee():
+        expiry_has_lock.wait(timeout=10)
+        # While expiry holds the lock, the cancel must still be waiting.
+        blocked = not cancel_finished.wait(timeout=1.0)
+        let_expiry_commit.set()
+        return blocked
+
+    results = _together(expiry, cancel, referee)
+    assert results[0] is True  # expiry won
+    assert results[1] == "transition_not_allowed"  # cancel waited, then saw "expired"
+    assert results[2] is True  # the cancel really was blocked by the lock
+    order.refresh_from_db()
+    assert order.status == S.EXPIRED and order.events.count() == 1
+    assert _available(product) == 10
+    assert StockMovement.objects.filter(reservation__order=order, change__gt=0).count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_expiry_skips_an_order_someone_else_holds():
+    """skip_locked: while staff hold the order, the command leaves it (no wait),
+    and expires it on the next run."""
+    product = ProductFactory()
+    order = _held_order(units={product: 2}, hold_minutes=-1)
+    holding, done = threading.Event(), threading.Event()
+
+    def staff_holds_the_order():
+        with transaction.atomic():
+            Order.objects.select_for_update().get(pk=order.pk)
+            holding.set()
+            done.wait(timeout=10)
+        return "released"
+
+    def command():
+        holding.wait(timeout=10)
+        try:
+            return services.expire_overdue().expired
+        finally:
+            done.set()
+
+    results = _together(staff_holds_the_order, command)
+    assert results == ["released", 0]
+    assert _available(product) == 8
+    assert services.expire_overdue().expired == 1
+    assert _available(product) == 10

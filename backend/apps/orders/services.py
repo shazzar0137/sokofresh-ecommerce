@@ -48,6 +48,15 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     S.CANCELLED: frozenset(),
     S.EXPIRED: frozenset(),  # a late payment never revives it (A-3)
 }
+# Who may make each change. Phase 6 has no customer status change (contract
+# v0.4.0 has no customer cancel); only the system expires (A-1).
+ALLOWED_ACTORS: dict[str, frozenset[str]] = {
+    S.EXPIRED: frozenset({"system"}),
+    S.CANCELLED: frozenset({"staff", "system"}),
+    S.PREPARING: frozenset({"staff"}),
+    S.OUT_FOR_DELIVERY: frozenset({"staff"}),
+    S.DELIVERED: frozenset({"staff"}),
+}
 RELEASE_REASON = {
     S.CANCELLED: StockMovement.Reason.ORDER_CANCELLED,
     S.EXPIRED: StockMovement.Reason.ORDER_EXPIRED,
@@ -68,6 +77,16 @@ class Actor:
     kind: str  # customer | staff | system
     user: object | None
     source: str  # api | admin | command
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("customer", "staff", "system"):
+            raise ValueError(f"unknown actor kind {self.kind!r}")
+        if self.source not in ("api", "admin", "command"):
+            raise ValueError(f"unknown source {self.source!r}")
+        if (self.kind == "system") != (self.user is None):
+            raise ValueError("system actors have no user; customers and staff have one")
+        if self.user is not None and not getattr(self.user, "pk", None):
+            raise ValueError("actor user must be a saved user")
 
 
 SYSTEM_COMMAND = Actor("system", None, "command")
@@ -110,18 +129,24 @@ def transition(
                 f"{S(to_status).label.lower() if to_status in S.values else to_status}.",
                 "transition_not_allowed",
             )
-        if to_status in (S.CANCELLED, S.EXPIRED) and not reason.strip():
+        if actor.kind not in ALLOWED_ACTORS.get(to_status, frozenset()):
+            raise TransitionError("You cannot make this change.", "actor_not_allowed")
+        reason = reason.strip()
+        if to_status in (S.CANCELLED, S.EXPIRED) and not reason:
             raise TransitionError("Say why (a reason is required).", "reason_required")
+        if len(reason) > 40:
+            raise TransitionError("The reason code is too long (40 characters).", "reason_too_long")
         if to_status == S.EXPIRED:
-            if actor.kind != "system":
-                raise TransitionError("Only the system expires orders.", "transition_not_allowed")
             now = timezone.now()  # read after the lock (A-3)
             if payment_window_open(locked, now):
                 raise TransitionError("The payment time has not ended yet.", "hold_not_ended")
-        changed = Order.objects.filter(pk=order_id, status=from_status).update(status=to_status)
+        changed_at = timezone.now()
+        changed = Order.objects.filter(pk=order_id, status=from_status).update(
+            status=to_status, updated_at=changed_at
+        )
         if changed != 1:  # pragma: no cover - impossible under the row lock
             raise TransitionError("The order changed meanwhile; try again.", "conflict")
-        locked.status = to_status
+        locked.status, locked.updated_at = to_status, changed_at
         OrderStatusEvent.objects.create(
             order=locked,
             from_status=from_status,
@@ -129,12 +154,17 @@ def transition(
             actor_kind=actor.kind,
             actor=actor.user,
             source=actor.source,
-            reason=reason.strip()[:40],
+            reason=reason,
             note=note[:500],
         )
         if to_status in RELEASE_REASON:
             _release_reservations(locked, RELEASE_REASON[to_status], actor.user)
         elif to_status == S.DELIVERED:
+            # Lock the stock rows (product-id order, after the order: same lock
+            # order) so a shelf count cannot read "held" halfway through.
+            stock.lock_levels(
+                OrderReservation.objects.filter(order=locked).values_list("product_id", flat=True)
+            )
             _consume_reservations(locked)
     return locked
 
@@ -170,11 +200,10 @@ def _consume_reservations(order: Order) -> int:
 # --- Expiry --------------------------------------------------------------------------
 
 
-def overdue_order_ids(now=None, product_ids: Iterable[int] | None = None) -> list[int]:
+def overdue_order_ids(*, product_ids: Iterable[int] | None = None) -> list[int]:
     """Pay-now orders whose hold has ended, oldest hold first. With
     ``product_ids``, only orders holding one of those products (lazy expiry)."""
-    now = now or timezone.now()
-    orders = Order.objects.filter(status=S.AWAITING_PAYMENT, reserved_until__lte=now)
+    orders = Order.objects.filter(status=S.AWAITING_PAYMENT, reserved_until__lte=timezone.now())
     if product_ids is not None:
         orders = orders.filter(
             reservations__product_id__in=list(product_ids),
@@ -197,17 +226,32 @@ def expire_order(order_id: int, actor: Actor = SYSTEM_COMMAND) -> bool:
     return True
 
 
+@dataclass
+class ExpiryResult:
+    expired: int = 0
+    failed: int = 0
+
+
 def expire_overdue(
-    *, product_ids: Iterable[int] | None = None, actor: Actor = SYSTEM_COMMAND, now=None
-) -> int:
+    *, product_ids: Iterable[int] | None = None, actor: Actor = SYSTEM_COMMAND
+) -> ExpiryResult:
     """Expire overdue orders one transaction each. Call it outside any other
     transaction: placement runs it **before** taking the basket or stock locks,
     so lazy expiry never waits for an order lock while holding stock (plan
-    Appendix B, finding 1)."""
-    expired = 0
-    for order_id in overdue_order_ids(now, product_ids):
-        if expire_order(order_id, actor):
-            expired += 1
-    if expired:
-        logger.info("Expired %d unpaid order(s)", expired)
-    return expired
+    Appendix B, finding 1).
+
+    One failing order never stops the others: it is logged and counted, and the
+    rest are still expired (M4 review M1). An order someone else holds (for
+    example a cancel in progress) is skipped and its stock comes back when that
+    other change commits; placement may briefly see it as out of stock."""
+    result = ExpiryResult()
+    for order_id in overdue_order_ids(product_ids=product_ids):
+        try:
+            if expire_order(order_id, actor):
+                result.expired += 1
+        except Exception:  # noqa: BLE001 - isolate one bad order; logged with traceback
+            result.failed += 1
+            logger.exception("Could not expire order id %s", order_id)
+    if result.expired:
+        logger.info("Expired %d unpaid order(s)", result.expired)
+    return result

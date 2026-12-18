@@ -76,7 +76,10 @@ def _apply(
 def set_stock(
     product: Product, quantity: int, *, actor=None, note: str = ""
 ) -> StockMovement | None:
-    """Set the sellable quantity after a count (``daily_set``). No-op if unchanged."""
+    """Set the sellable quantity directly (``daily_set``). No-op if unchanged.
+
+    Not for live stock counts: it ignores units held by open orders. Staff counts
+    use ``set_stock_from_count``; this is for the demo seed and tests."""
     if not isinstance(quantity, int) or isinstance(quantity, bool):
         raise StockError("Stock must be a whole number.", "invalid_quantity")
     if quantity < 0:

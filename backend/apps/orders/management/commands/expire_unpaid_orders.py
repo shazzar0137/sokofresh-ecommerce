@@ -6,7 +6,7 @@ is expired in its own short transaction, an order someone else is handling is
 skipped, and stock comes back at most once per reservation (A-2).
 """
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 from apps.orders import services
 
@@ -15,5 +15,8 @@ class Command(BaseCommand):
     help = "Expire unpaid pay-now orders whose hold has ended and return their stock."
 
     def handle(self, *args, **options):
-        expired = services.expire_overdue()
-        self.stdout.write(f"Expired {expired} unpaid order(s).")
+        result = services.expire_overdue()
+        self.stdout.write(f"Expired {result.expired} unpaid order(s).")
+        if result.failed:
+            # Non-zero exit so a scheduler notices; the others were still expired.
+            raise CommandError(f"{result.failed} order(s) could not be expired (see the log).")
