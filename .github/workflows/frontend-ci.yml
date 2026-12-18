@@ -61,8 +61,12 @@ jobs:
         run: npm run test:coverage
       - name: Production build (without test-only flags)
         run: npm run build
+      # The JS budget is measured in a real browser (Phase 6 plan §7, O-13 Option B).
+      - name: Install Chromium for the first-view JavaScript measurement
+        run: npx playwright install --with-deps chromium
       # The real production configuration: no design-system page, no MSW worker
-      # or code, no mock-data banner, and initial JS within budget (QA-1, PERF-1).
+      # or code, no mock-data banner, and first-view JS within the 170 kB Brotli-11
+      # budget (QA-1, PERF-1, D-091).
       - name: Check the production build
         run: npm run check:production
 

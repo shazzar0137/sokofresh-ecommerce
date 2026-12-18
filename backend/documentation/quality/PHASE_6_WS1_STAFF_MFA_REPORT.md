@@ -1,10 +1,10 @@
 # Phase 6 WS-1: Staff two-step sign-in (completion report)
 
-_Backend Engineer, 2026-12-16. Branch `feature/phase-6-staff-mfa` (base `main` `45c21cc`). Plan: `docs/PHASE_6_PLAN.md` §4 G-1. Decisions: D-031, D-081, D-094; ADR-0015._
+_Backend Engineer, 2026-12-16. Branch `feature/phase-6-staff-mfa` (base `main` `45c21cc`). Plan: `docs/PHASE_6_PLAN.md` §4 G-1. Decisions: D-031, D-081, D-096; ADR-0015._
 
 ## 1. What was asked and what was built
 
-| Requirement (G-1 / WS-1 brief, as changed by the owner in D-094) | Status | Evidence |
+| Requirement (G-1 / WS-1 brief, as changed by the owner in D-096) | Status | Evidence |
 |---|---|---|
 | Every staff password sign-in to admin needs a second factor | **Done**: password, then a 6-digit code emailed to the staff member | `apps/core/admin_site.py`, `apps/core/admin_forms.py`; tests `test_a_correct_password_emails_a_code_but_does_not_open_admin`, `test_the_emailed_code_completes_the_sign_in_for_12_hours` |
 | One-time recovery codes, stored safely, shown once | **Done**: 10 codes, about 80 bits, SHA-256 digests only, deleted on use | `RecoveryCodeDevice` / `RecoveryCode` (migration 0008); tests `test_a_recovery_code_works_once`, `test_recovery_codes_are_stored_only_as_digests` |
@@ -16,7 +16,7 @@ _Backend Engineer, 2026-12-16. Branch `feature/phase-6-staff-mfa` (base `main` `
 | Customer headless phone sign-in unchanged | **Done**: no change to allauth settings or routes; existing phone sign-in tests pass | `apps/accounts/tests/test_phone_login.py` |
 | Staff guide | **Done** | `backend/documentation/admin/ADMIN_GUIDE.md` ("Signing in") |
 
-Not built (owner's choice): authenticator app / QR codes, SMS codes, a self-service setup page. The email provider itself (Resend) is set up at deployment (KI-037).
+Not built (owner's choice): authenticator app / QR codes, SMS codes, a self-service setup page. The email provider itself (Resend) is set up at deployment (KI-039).
 
 ## 2. Package choice (owner-approved)
 
@@ -41,7 +41,7 @@ Each test added for a review finding was checked to fail with its fix removed (r
 | CR-2 | Low | A failed email left a one-minute pause and an unsent code | Cleared on failure; test |
 | SEC-002 | Medium | `new-codes` kept the recovery device, so a session signed in with a leaked code survived | New device each time; test |
 | SEC-003 | Medium | django-otp's EmailDevice admin let a superuser session redirect someone's codes outside the logged command | Unregistered; test |
-| SEC-004 | Low | Wrong codes can make the wait grow very long (lock-out by someone with the password) | Recovery-code wait capped at about 8.5 minutes; email-code wait left uncapped on purpose (the 5-per-15-minutes login limit is the binding control; a cap would only raise a password holder's guess rate); recorded as KI-037(b) with the remedy in the staff guide |
+| SEC-004 | Low | Wrong codes can make the wait grow very long (lock-out by someone with the password) | Recovery-code wait capped at about 8.5 minutes; email-code wait left uncapped on purpose (the 5-per-15-minutes login limit is the binding control; a cap would only raise a password holder's guess rate); recorded as KI-039(b) with the remedy in the staff guide |
 | SEC-005 | Low | The 12-hour limit was renewed whenever the session was saved | Fixed time from sign-in, checked in `has_permission`; tests |
 | SEC-006 | Low | Production sender check only rejected "localhost" | Sender domain must match the site's hosts; tests |
 
@@ -88,5 +88,5 @@ New, all Low/Info, fixed in the next commit with tests: (1) the sender check now
 ## 8. Owner actions
 
 1. Merge PR #13 (Phase 6 plan) first, then this PR, both with **Create a merge commit**.
-2. Before any deployment (Phase 8): create the Resend account and verify the sending domain, set `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD` (secret) and `DJANGO_DEFAULT_FROM_EMAIL` on the host (KI-037).
+2. Before any deployment (Phase 8): create the Resend account and verify the sending domain, set `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_HOST_USER`, `DJANGO_EMAIL_HOST_PASSWORD` (secret) and `DJANGO_DEFAULT_FROM_EMAIL` on the host (KI-039).
 3. Then run `python manage.py staff_mfa enrol ...` for each staff member and hand over their recovery codes in person (staff guide).

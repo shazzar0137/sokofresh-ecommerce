@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { privacyPolicyUrl, turnstileSiteKey } from "@/config/public-env";
 import { announceBasket } from "@/features/cart/basket-notice";
 import { tellOtherTabs } from "@/features/cart/basket-broadcast";
+import { basketReadsSettled } from "@/features/cart/basket-query";
 import { endSignInHold, startSignInHold } from "@/features/cart/sign-in-hold";
 import { dismissMerge, markJustSignedIn, rememberMerge } from "@/features/cart/merge-notice";
 import { formatKenyanMobileLocal, kenyanMobileSchema } from "@/utils/phone";
@@ -188,6 +189,12 @@ export function SignInForm() {
     // one-time result has been read (Stage A FE-2, KI-028).
     startSignInHold();
     try {
+      // A basket read already on its way carries the guest cookie; let it come
+      // back first, so its answer cannot delete the signed-in cookie (KI-036).
+      // New reads wait for the hold (basket-query.ts). The hold is renewed
+      // after the wait, so a whole confirmation still fits in it.
+      await basketReadsSettled();
+      startSignInHold();
       const user = await confirmCode(code);
       startSignInHold(); // renewed for the basket read below (re-review SAF-2)
       setFinishing(true);

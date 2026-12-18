@@ -26,7 +26,7 @@ _Last verified: 2026-12-16 (`origin/main` = `45c21cc`, PR #12 Phase 5 closeout d
 |---|---|
 | Sign-in | `/sign-in`: phone → code via allauth headless, Turnstile (`X-Turnstile-Token`), countdown and resend, safe return path, full page load after success; Account menu with masked number and Sign out |
 | Basket | Server basket only (TanStack Query `["basket"]`, confirmed writes, D-071): Add/stepper on cards, header count + drawer, `/basket`, warnings (price change + Review, limited stock, unavailable, merge, zone no longer served), free-delivery progress, "Checkout opens soon"; delivery area sent to the basket |
-| Performance | First load 169.8 KB gzip (budget 170, D-072; 0.2 KB left; Stage B round 1); stale-while-revalidate catalogue cache (D-073) |
+| Performance | **WS-2 branch (not merged), D-094:** first-view JS 164.4 kB Brotli-11 on `/`, `/shop`, `/meal-kits` (ceiling 170, target 165; plan §7 metric, 1 kB = 1000 bytes); `/basket` 170.8, `/sign-in` 213.8 reported. On `main`: 172.7 kB by that metric; old metric 169.8 KB gzip (D-072); stale-while-revalidate catalogue cache (D-073) |
 | Security | CSP widened for Turnstile on `/sign-in` only (D-070); SEC-1 open redirect fixed |
 | Stage A (2026-12-08) | Backend branch merged in; sign-in tested against production-settings Django in Real-stack CI (FE-1); sign-in hold in all tabs (FE-2); contract v0.3.3 (FE-3); privacy notice on sign-in (FE-4) |
 | Tests | Final head `bfc4e5c` (fresh CI): **801 Vitest**, Playwright **184 passed / 44 skipped** (opt-in), Real-stack real-backend **10 passed**, budget 169.8 / 170 KB. History: 799 (§16), 785 (Stage B round 1), 779 (Stage A) |
@@ -91,7 +91,7 @@ _Last verified: 2026-12-16 (`origin/main` = `45c21cc`, PR #12 Phase 5 closeout d
 - Frontend storefront features still to build: product detail page, checkout and address picker (Maps), order confirmation and tracking (Phase 6); rider screens (Phase 7). Basket and sign-in exist (Phase 5).
 - Orders, delivery slots/quote, `GeoService` (Phase 6); payments and riders (Phase 7); farm profile endpoint `/sources/{slug}`.
 - Production static/media serving (KI-013, KI-023).
-- Live SMS (backend on `main`, not switched on; needs the live-SMS hardening items and O-4), staff MFA (D-081: built on the WS-1 branch, emailed codes, D-094; needs an email provider before deployment, KI-037), account deletion request (D-082, Phase 7).
+- Live SMS (backend on `main`, not switched on; needs the live-SMS hardening items and O-4), staff MFA (D-081: built on the WS-1 branch, emailed codes, D-096; needs an email provider before deployment, KI-039), account deletion request (D-082, Phase 7).
 - Any hosting, Neon database, or third-party account set up by Claude.
 
 ## Pre-existing content
