@@ -55,10 +55,21 @@ def check(label: str, ok: bool) -> None:
         FAILURES.append(label)
 
 
+class LocalEdgePolicy(http.cookiejar.DefaultCookiePolicy):
+    """Production marks cookies Secure. In CI the TLS edge is simulated with
+    X-Forwarded-Proto over plain HTTP to 127.0.0.1, so Secure cookies are sent to
+    that local storefront only (as curl does for the smoke script)."""
+
+    def return_ok_secure(self, cookie, request):
+        return request.host.split(":")[0] in {"127.0.0.1", "localhost"} or super().return_ok_secure(
+            cookie, request
+        )
+
+
 class Shopper:
     def __init__(self, phone: str) -> None:
         self.phone = phone
-        self.jar = http.cookiejar.CookieJar()
+        self.jar = http.cookiejar.CookieJar(policy=LocalEdgePolicy())
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
 
     def _token(self) -> str:
