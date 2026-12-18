@@ -150,6 +150,44 @@ def test_stock_set_and_adjust_through_admin_write_history(staff, staff_user, dat
     ]
 
 
+def test_shelf_count_in_admin_keeps_units_held_by_open_orders(staff, data):
+    """Plan §5.2 item 5: staff count the shelf; held units are subtracted."""
+    from apps.accounts.tests.factories import UserFactory
+    from apps.inventory import services as stock
+    from apps.orders.models import OrderReservation
+    from apps.orders.tests.factories import make_order
+
+    stock.set_stock(data, 10)
+    reservation = OrderReservation.objects.create(
+        order=make_order(UserFactory()), product=data, quantity=4
+    )
+    from django.db import transaction
+
+    with transaction.atomic():
+        stock.take_for_reservation(reservation, stock.lock_levels([data.pk])[data.pk])
+    url = f"{ADMIN}inventory/stocklevel/{data.stock_level.pk}/change/"
+    page = staff.get(url).content.decode()
+    assert "Counted on the shelf" in page and "6 sellable + 4 held" in page
+    assert "4 confirmed" in page and "Count before packing" in page
+    assert "Warning:" not in page  # nothing is being packed yet
+    response = staff.post(url, {"set_to": "9", "note": "Evening count", "low_stock_threshold": ""})
+    assert response.status_code == 302
+    data.stock_level.refresh_from_db()
+    assert data.stock_level.quantity_available == 5  # 9 on the shelf - 4 held
+    response = staff.post(
+        url, {"set_to": "3", "note": "Count", "low_stock_threshold": ""}, follow=True
+    )
+    assert "Nothing was saved" in response.content.decode()
+    data.stock_level.refresh_from_db()
+    assert data.stock_level.quantity_available == 5
+    # Once the order is being packed, staff are warned the items may be off the shelf.
+    from apps.orders.models import Order
+
+    Order.objects.filter(pk=reservation.order_id).update(status="preparing")
+    page = staff.get(url).content.decode()
+    assert "4 being packed" in page and "Warning: 4 belong to orders being packed" in page
+
+
 @pytest.mark.parametrize(
     ("post", "field"),
     [
@@ -220,6 +258,7 @@ def test_admin_role_can_edit_store_settings(boss):
             "fast_radius_km": "42",
             "allow_pay_now": "on",
             "allow_pay_on_delivery": "",
+            "payment_hold_minutes": "45",
         },
     )
     assert response.status_code == 302, response.context["adminform"].form.errors
@@ -228,6 +267,7 @@ def test_admin_role_can_edit_store_settings(boss):
         row.free_delivery_threshold_kes == 1500
         and row.allow_pay_now
         and not row.allow_pay_on_delivery
+        and row.payment_hold_minutes == 45
     )
 
 

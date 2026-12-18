@@ -2,6 +2,53 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-3 backend, Milestones 1–8] - 2026-12-17 (`feature/phase-6-backend`, not merged)
+
+### Fixed
+- Basket merge (RB-1/RB-2): guest lines moved at sign-in now join after the customer's own lines, so a restocked or recounted product never moves units from the customer's lines to a moved line.
+
+### Added
+- Contract **v0.4.0 draft** (not agreed): addresses, delivery quote and slots, placing orders (Idempotency-Key, 201/200/422 rules, 409 precedence with fresh totals), order list and detail; new problem codes; the endpoints answer 501 until built.
+- `StoreSettings.payment_hold_minutes` (10–120, default 30; A-1, D-093), in admin and `GET /store-settings`.
+- Contract v0.4.0 agreed (Architect and owner); per-customer limits on address saves and the quote.
+- Order, line, reservation and status-history tables (database rules; history append-only); addresses and delivery slots.
+- GeoService (Google Geocoding/Routes behind one interface; fake for development and CI; production refuses the fake).
+- Saved addresses API with the server-side pin check; delivery quote and slots; slot admin; demo slots and dispatch point.
+
+### Milestone 8: integration and the four reviews
+- Real-stack CI: the race for the last item over real HTTP (`next start` → Django, production settings): ten customers sign in, one order wins, nine get `out_of_stock`.
+- Review fixes: a per-customer limit of 10 order placements an hour (`DJANGO_THROTTLE_ORDER_PLACE`, 429); deleting an address while an order is placed with it no longer gives a 500; the order copies slot times from the locked slot row; an idempotency-key clash is a replay or 422, never a 500; no Google call for a customer at the address limit; checkout answers `Cache-Control: private, no-store`; history events use one clock; the Maps key variable is `DJANGO_GOOGLE_MAPS_SERVER_KEY` (plan Appendix A); every held status is shown on the stock page.
+- After the QA review: exact-boundary tests (hold end in both database queries, slot cut-off, which order states fill a slot), the HTTP race checks that orders were in flight together, no wall-clock assertions.
+- Docs: one authoritative lock-order table (`backend/documentation/database/DATABASE.md`), Phase 6 rows in `SECURITY.md`, staff guide expiry wording corrected; KI-043 (expired holds and the scheduler), KI-044 (open-order cap), KI-045 (staff view of addresses) for owner decisions.
+
+### Added (Milestone 7: order reads and staff admin)
+- `GET /api/v1/orders` (newest first, paginated like the catalogue, own orders only) and `GET /api/v1/orders/{reference}` (any letter case, spaces ignored; any other reference 404; history shows status and time only).
+- Orders in Django admin: read-only list with filters and search, lines, address with an "Open in Google Maps" link, status history; actions **Start preparing**, **Out for delivery**, **Mark delivered** (`advance_order`) and **Cancel…** with a reason from a fixed list and an optional note (`cancel_order`). Both permissions for Staff and Admin (orders 0005). No add, edit or delete. Each change is in the order history and the admin change log.
+
+### Added (Milestone 6: race for the last item, the exit criterion)
+- `apps/orders/tests/test_race_last_item.py`: 10 customers, one thread and one database connection each, CSRF on, released together, for the last unit. A test-only wrapper holds the first lock holder until every other request is queued at the stock lock (no sleeps). Asserts exactly one 201 and nine 409 `out_of_stock`, stock 0, one `order_reserved` movement, no order without its hold, and a stock history that adds up. Runs 20 times (`RACE_RUNS`).
+- Deterministic negative control: the same race with the stock lock removed and every request paused after reading stock finds several winners on every run, and the race checks catch it. Removing the real lock from `lock_levels` also makes the race test fail.
+- Variations: last unit shared by a kit and a loose item; last slot place; one customer double-submitting with one key.
+
+### Fixed (Milestone 5 review)
+- Placement locks the address row (no-key) so a parallel delete cannot cause a 500; a slot removed while placing is `slot_unavailable`, not a 500; reference collisions are matched by constraint name; the placement event time equals the order time; documented why the order row is inserted after the slot lock.
+
+### Added (Milestone 5: placing an order)
+- `POST /api/v1/orders` (C-7): checks in the contract's order; idempotency (201 / 200 replay / 422 reused / 400 bad key; refused requests record nothing); the customer's basket row locked first; lazy expiry of overdue holds for the basket's products before any lock; stock read from locked rows only, line by line in basket order (kits count their parts, a line is never shrunk); slot locked last and checked with the quote's rule; order, line snapshots, one reservation per product, placement event and the emptied basket in one transaction; no Google call while placing.
+
+### Added (Milestone 4: holds, release and expiry)
+- One status writer (`orders.services.transition`) with one table of allowed changes; it writes the history and, in the same transaction, returns held stock (cancelled, expired) or marks it sold (delivered). Delivered orders cannot be cancelled; expired orders never come back.
+- `manage.py expire_unpaid_orders` (by hand now; scheduled in Phase 8) and lazy expiry for placement: one short transaction per order, skipping orders someone else is handling.
+- Payment window rule (A-3): payment only while waiting for payment and before the hold end, read after the order lock; expiry checks the opposite under the same lock.
+- Stock admin: **Counted on the shelf** replaces "Set stock to"; units held by open orders are shown and subtracted.
+- Database trigger: a reservation's release and consumption are set once and never cleared (orders 0004).
+- Shelf counts (D-097): staff count before packing; the stock page shows held items by order stage and warns when some belong to orders being packed or on the way.
+- Review fixes: one failing order no longer stops expiry (the command exits non-zero); delivery locks stock rows before consuming; `updated_at` moves on status changes; actors are validated and limited per change.
+
+### Security (Milestone 3 reviews)
+- A pin change racing another change of the same address can no longer save a pin/zone pair that was never checked: under the row lock the pin and zone are compared with the checked ones, and the check runs again (up to 3 times, then 503 `geo_unavailable`, nothing saved).
+- Google errors no longer carry the request URL (and so the Maps key) in the chained exception; logs mask `key=` in URLs; an odd Google answer is a 503, not a 500.
+- More database rules: status-history statuses, order `expired` only for pay now, order pin range, stock-movement sign by reason (orders 0003, inventory 0005).
 ## [Phase 6 WS-1, staff MFA] - 2026-12-16 (`feature/phase-6-staff-mfa`, not merged)
 
 ### Added

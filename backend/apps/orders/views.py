@@ -1,0 +1,553 @@
+# ruff: noqa: E501  (this file is mostly contract text: error descriptions and examples)
+"""Checkout API: addresses, delivery quote and slots, placing and reading orders.
+
+Contract v0.4.0, agreed 2026-12-17 (shared/documentation/CONTRACTS.md). Every
+endpoint is built. The generated contract still lists 501 ``not_implemented``
+on each operation (``_NOT_BUILT``) until the Architect agrees its removal (a
+v0.4.1 change-log row): removing it changes the published contract. All
+endpoints need a signed-in customer and CSRF on writes; answers carry
+``Cache-Control: private, no-store`` (addresses and pins are personal data).
+"""
+
+import uuid
+
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import (
+    OpenApiExample,
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+)
+from rest_framework.exceptions import ValidationError
+from rest_framework.request import Request
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.core.exceptions import problem_response
+from apps.core.openapi import x_errors
+from apps.core.pagination import PageNumberPagination
+from apps.core.ratelimit import AnonAtomicThrottle, CustomerActionThrottle, UserAtomicThrottle
+from apps.delivery import quote as delivery_quote
+from apps.delivery import services as address_services
+from apps.delivery.models import MAX_ADDRESSES_PER_CUSTOMER, Address
+from apps.delivery.serializers import (
+    AddressSerializer,
+    AddressWriteSerializer,
+    DeliveryQuoteSerializer,
+    DeliverySlotSerializer,
+    QuoteAddressSerializer,
+)
+from apps.delivery.services import CheckoutError, address_data
+
+from . import placement, reads
+from .serializers import (
+    OrderSerializer,
+    OrderSummarySerializer,
+    PaginatedOrderSummaryListSerializer,
+    PlaceOrderSerializer,
+)
+
+# --- Shared error entries ----------------------------------------------------------
+
+_TOTALS = {
+    "subtotal_kes": 1450,
+    "kit_savings_kes": 50,
+    "delivery_fee_kes": 150,
+    "total_kes": 1600,
+}
+_AUTH = (401, "Not signed in.", [("not_authenticated", "Sign in to continue.", {})])
+_CSRF = (
+    403,
+    "CSRF token missing or wrong (send `X-CSRFToken`).",
+    [("csrf_failed", "CSRF token missing or incorrect.", {})],
+)
+_RATE = (
+    429,
+    "Too many requests; see `Retry-After`.",
+    [("rate_limited", "Request was throttled. Expected available in 30 seconds.", {})],
+)
+_NOT_BUILT = (
+    501,
+    "Contract v0.4.0 draft: not built yet.",
+    [("not_implemented", "This endpoint is not built yet.", {})],
+)
+_VALIDATION = (
+    422,
+    "Invalid request body or query.",
+    [("validation_error", "One or more fields are invalid.", {})],
+)
+_NOT_FOUND_ADDRESS = (
+    404,
+    "Not one of this customer's addresses (other customers' ids also give 404).",
+    [("not_found", "Not found.", {})],
+)
+_ADDRESS_CHECKS = (
+    422,
+    "Invalid body, or the pin does not fit the chosen zone (A-4): its county differs from the "
+    "zone's, it is outside the counties we deliver to, or a fast zone's pin is beyond the "
+    "fast-delivery radius. `pin_confirmed` must be true.",
+    [
+        ("validation_error", "One or more fields are invalid.", {}),
+        (
+            "address_outside_zone",
+            "This pin is in Kiambu, not in Kilimani. Choose the area the pin is in.",
+            {"pin_county": "kiambu"},
+        ),
+    ],
+)
+_ADDRESS_CONFLICTS = (
+    409,
+    "The zone is not active, or the customer already has 20 addresses.",
+    [
+        ("zone_unavailable", "We don't deliver to this area at the moment.", {}),
+        ("address_limit", "You can save up to 20 addresses. Delete one first.", {}),
+    ],
+)
+_GEO = (
+    503,
+    "The map check (Google Geocoding) is unavailable; try again. Nothing was saved.",
+    [("geo_unavailable", "We can't check the pin right now. Please try again shortly.", {})],
+)
+
+
+class CheckoutDraftView(APIView):
+    """Checkout endpoint: signed-in customers only. ``CheckoutError`` becomes a
+    problem response; every answer is private and never stored by caches."""
+
+    throttle_classes = [AnonAtomicThrottle, UserAtomicThrottle, CustomerActionThrottle]
+    customer_action_scope = ""
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"  # review M5: personal data
+        return response
+
+    def handle_exception(self, exc):
+        if isinstance(exc, CheckoutError):
+            if exc.field_errors:
+                return super().handle_exception(ValidationError(exc.field_errors))
+            return problem_response(
+                exc.status, exc.code, exc.message, extensions=exc.extensions or None
+            )
+        return super().handle_exception(exc)
+
+
+# --- Addresses ------------------------------------------------------------------------
+
+
+class AddressListView(CheckoutDraftView):
+    customer_action_scope = "address_write"  # POST only (Google Geocoding)
+
+    @extend_schema(
+        operation_id="addresses_list",
+        summary="The customer's saved addresses",
+        description="Newest first, at most 20. Not paginated. Only the signed-in customer's own.",
+        responses={200: AddressSerializer(many=True)},
+        extensions=x_errors(_AUTH, _RATE, _NOT_BUILT),
+        tags=["addresses"],
+    )
+    def get(self, request: Request) -> Response:
+        addresses = Address.objects.select_related("zone").filter(customer=request.user)
+        data = [address_data(a) for a in addresses[:MAX_ADDRESSES_PER_CUSTOMER]]
+        return Response(AddressSerializer(data, many=True).data)
+
+    @extend_schema(
+        operation_id="addresses_create",
+        summary="Save an address",
+        description=(
+            "Checks the confirmed pin on the server (A-4): Kenya and one of our counties, the "
+            "county matches the zone's, and for a fast zone within the fast-delivery radius "
+            "(straight line from the dispatch point). The address stores our zone's county."
+        ),
+        request=AddressWriteSerializer,
+        responses={201: AddressSerializer},
+        examples=[
+            OpenApiExample(
+                "New address",
+                value={
+                    "label": "Home",
+                    "address_text": "Apartment 4B, Argwings Kodhek Road, Kilimani",
+                    "landmark": "Opposite the petrol station",
+                    "latitude": "-1.292100",
+                    "longitude": "36.787600",
+                    "place_id": None,
+                    "zone": "kilimani",
+                    "pin_confirmed": True,
+                },
+                request_only=True,
+            )
+        ],
+        extensions=x_errors(
+            _AUTH, _CSRF, _ADDRESS_CHECKS, _ADDRESS_CONFLICTS, _RATE, _NOT_BUILT, _GEO
+        ),
+        tags=["addresses"],
+    )
+    def post(self, request: Request) -> Response:
+        body = AddressWriteSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        address = address_services.create_address(request.user, body.validated_data)
+        return Response(AddressSerializer(address_data(address)).data, status=201)
+
+
+class AddressDetailView(CheckoutDraftView):
+    customer_action_scope = "address_write"  # PATCH/DELETE (PATCH may call Google)
+
+    @extend_schema(
+        operation_id="addresses_partial_update",
+        summary="Change a saved address",
+        description=(
+            "Any subset of the fields. Changing latitude, longitude or zone needs "
+            "`pin_confirmed: true` and runs the pin check again. Orders already placed keep "
+            "their own copy of the address."
+        ),
+        request=AddressWriteSerializer,
+        responses={200: AddressSerializer},
+        parameters=[
+            OpenApiParameter(
+                "address_id", OpenApiTypes.UUID, OpenApiParameter.PATH, description="Address id."
+            )
+        ],
+        extensions=x_errors(
+            _AUTH,
+            _CSRF,
+            _NOT_FOUND_ADDRESS,
+            _ADDRESS_CHECKS,
+            _ADDRESS_CONFLICTS,
+            _RATE,
+            _NOT_BUILT,
+            _GEO,
+        ),
+        tags=["addresses"],
+    )
+    def patch(self, request: Request, address_id) -> Response:
+        body = AddressWriteSerializer(data=request.data, partial=True)
+        body.is_valid(raise_exception=True)
+        address = address_services.update_address(request.user, address_id, body.validated_data)
+        return Response(AddressSerializer(address_data(address)).data)
+
+    @extend_schema(
+        operation_id="addresses_destroy",
+        summary="Delete a saved address",
+        description="Orders already placed keep their own copy of the address.",
+        responses={204: None},
+        parameters=[
+            OpenApiParameter(
+                "address_id", OpenApiTypes.UUID, OpenApiParameter.PATH, description="Address id."
+            )
+        ],
+        extensions=x_errors(_AUTH, _CSRF, _NOT_FOUND_ADDRESS, _RATE, _NOT_BUILT),
+        tags=["addresses"],
+    )
+    def delete(self, request: Request, address_id) -> Response:
+        address_services.delete_address(request.user, address_id)
+        return Response(status=204)
+
+
+# --- Delivery quote and slots ---------------------------------------------------------
+
+
+class DeliveryQuoteView(CheckoutDraftView):
+    customer_action_scope = "delivery_quote"  # Google Routes for fast zones
+
+    @extend_schema(
+        operation_id="delivery_quote",
+        summary="Delivery mode, fee and options for an address",
+        description=(
+            "The zone of the address decides mode and fee (A-4). Fast zones: an arrival "
+            "estimate (Google Routes when available, else the zone's own estimate; never an "
+            "error). Slot zones: the next 7 days' slots. `total_kes` is the value to send as "
+            "`expected_total_kes` when placing the order. Read-only: nothing is reserved."
+        ),
+        request=QuoteAddressSerializer,
+        responses={200: DeliveryQuoteSerializer},
+        examples=[
+            OpenApiExample(
+                "Quote",
+                value={"address": "0d6c1f3e-5b8a-4c62-9f3e-2a7b1c9d4e10"},
+                request_only=True,
+            )
+        ],
+        extensions=x_errors(
+            _AUTH,
+            _CSRF,
+            (
+                422,
+                "Invalid body, or not one of this customer's addresses (field `address`).",
+                [("validation_error", "One or more fields are invalid.", {})],
+            ),
+            (
+                409,
+                "The address's zone is not active now.",
+                [("zone_unavailable", "We don't deliver to this area at the moment.", {})],
+            ),
+            _RATE,
+            _NOT_BUILT,
+        ),
+        tags=["delivery"],
+    )
+    def post(self, request: Request) -> Response:
+        body = QuoteAddressSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        data = delivery_quote.quote(request.user, body.validated_data["address"])
+        return Response(DeliveryQuoteSerializer(data).data)
+
+
+class DeliverySlotListView(CheckoutDraftView):
+    @extend_schema(
+        operation_id="delivery_slots_list",
+        summary="Delivery slots of a zone",
+        description=(
+            "The next 7 days' slots of an active slot zone, in time order (Africa/Nairobi). "
+            "Each shows only whether it can be booked (`is_available`), never how many places "
+            "remain. Capacity is checked again when the order is placed. A fast zone has no "
+            "slots (empty list). Not paginated."
+        ),
+        parameters=[
+            OpenApiParameter(
+                "zone", str, OpenApiParameter.QUERY, required=True, description="Zone slug."
+            )
+        ],
+        responses={200: DeliverySlotSerializer(many=True)},
+        extensions=x_errors(
+            _AUTH,
+            (
+                422,
+                "`zone` missing or not an active zone.",
+                [("validation_error", "One or more fields are invalid.", {})],
+            ),
+            _RATE,
+            _NOT_BUILT,
+        ),
+        tags=["delivery"],
+    )
+    def get(self, request: Request) -> Response:
+        zone = delivery_quote.zone_for_slots(request.query_params.get("zone"))
+        return Response(DeliverySlotSerializer(delivery_quote.slots_for(zone), many=True).data)
+
+
+# --- Orders ---------------------------------------------------------------------------
+
+_PLACE_400 = (
+    400,
+    "The basket has nothing to order, or the `Idempotency-Key` header is missing or not a UUID.",
+    [
+        ("basket_empty", "Your basket is empty.", {}),
+        ("idempotency_key_invalid", "Send an Idempotency-Key header with a new UUID.", {}),
+    ],
+)
+_PLACE_409 = (
+    409,
+    "The order cannot be placed as sent. Nothing was reserved and the basket is unchanged. "
+    "Only one problem is reported, in this order: zone_unavailable, payment_timing_unavailable, "
+    "out_of_stock, slot_full / slot_unavailable, price_changed. Every 409 carries `totals` "
+    "recalculated now; `out_of_stock` also lists `lines`. After the customer accepts new "
+    "totals or changes anything, send a **new** Idempotency-Key.",
+    [
+        (
+            "zone_unavailable",
+            "We don't deliver to this area at the moment.",
+            {"totals": {**_TOTALS, "delivery_fee_kes": None, "total_kes": None}},
+        ),
+        (
+            "payment_timing_unavailable",
+            "Paying now is not available at the moment.",
+            {"totals": _TOTALS},
+        ),
+        (
+            "out_of_stock",
+            "Some items are no longer available in the quantity in your basket.",
+            {
+                "totals": _TOTALS,
+                "lines": [
+                    {
+                        "line_id": "5b0c2b8e-1d3a-4f2e-9c1a-7e6d5c4b3a21",
+                        "kind": "product",
+                        "slug": "sukuma-wiki",
+                        "name_en": "Sukuma wiki (bunch)",
+                        "name_sw": "Sukuma wiki (fungu)",
+                        "requested_quantity": 4,
+                        "available_quantity": 3,
+                    }
+                ],
+            },
+        ),
+        ("slot_full", "This delivery slot is full. Choose another slot.", {"totals": _TOTALS}),
+        (
+            "slot_unavailable",
+            "This delivery slot can no longer be booked. Choose another slot.",
+            {"totals": _TOTALS},
+        ),
+        (
+            "price_changed",
+            "Prices or the delivery fee changed. Check the new total.",
+            {"totals": {**_TOTALS, "total_kes": 1650, "subtotal_kes": 1500}},
+        ),
+    ],
+)
+_PLACE_422 = (
+    422,
+    "Invalid body (including: address not the customer's, slot missing for a slot zone, slot "
+    "given for a fast zone, slot of another zone); the saved pin no longer fits its zone; or "
+    "the Idempotency-Key was already used by this customer for a different request.",
+    [
+        ("validation_error", "One or more fields are invalid.", {}),
+        (
+            "address_outside_zone",
+            "This address is no longer inside its delivery area. Update the pin.",
+            {"pin_county": "nairobi"},
+        ),
+        (
+            "idempotency_key_reused",
+            "This Idempotency-Key was used for a different order request.",
+            {},
+        ),
+    ],
+)
+
+
+class OrderListView(CheckoutDraftView):
+    customer_action_scope = "order_place"  # POST only: each order holds stock (SEC-101)
+
+    @extend_schema(
+        operation_id="orders_list",
+        summary="The customer's orders",
+        description="Newest first, paginated (`?page=`, `page_size` 1–100). Only the customer's own.",
+        parameters=[
+            OpenApiParameter(
+                "page", int, OpenApiParameter.QUERY, description="Page number, from 1."
+            ),
+            OpenApiParameter(
+                "page_size", int, OpenApiParameter.QUERY, description="1–100, default 24."
+            ),
+        ],
+        responses={200: PaginatedOrderSummaryListSerializer},
+        extensions=x_errors(_AUTH, _VALIDATION, _RATE, _NOT_BUILT),
+        tags=["orders"],
+    )
+    def get(self, request: Request) -> Response:
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(reads.summaries_for(request.user), request, view=self)
+        return paginator.get_paginated_response(
+            OrderSummarySerializer([reads.summary_data(o) for o in page], many=True).data
+        )
+
+    @extend_schema(
+        operation_id="orders_create",
+        summary="Place an order from the basket",
+        description=(
+            "Recalculates everything on the server (prices, counted stock, kit parts, fee, slot) "
+            "and reserves the stock in one transaction. A line is never shrunk: if any quantity "
+            "cannot be supplied, the whole order is refused (409 `out_of_stock`). The basket is "
+            "emptied only when the order is placed.\n\n"
+            "**Idempotency-Key** (required header, UUID, unique per customer):\n"
+            "- first success: **201** with the order;\n"
+            "- same key and the same request (same `address`, `payment_timing`, `slot`, "
+            "`expected_total_kes`): **200** with the original order, nothing reserved again, "
+            "even if the basket changed since;\n"
+            "- same key, different request: **422** `idempotency_key_reused`;\n"
+            "- a refused request (any 4xx) records nothing, so the same key may be sent again; "
+            "only a key that already placed an order gives 422 for a different request.\n"
+            "Client rule: make a new key each time the customer presses Place order, and reuse "
+            "it only for automatic retries of that press (timeout, network error). Accepting new "
+            "totals or changing anything else is a new press, so a new key.\n\n"
+            "**Checks, in this order** (the first that fails answers): sign-in 401 → CSRF 403 → "
+            "rate 429 → header 400 `idempotency_key_invalid` → body 422 `validation_error` → "
+            "(customer's basket locked) existing key: 200 replay or 422 `idempotency_key_reused` "
+            "→ 400 `basket_empty` → 422 `validation_error` for address / slot fields → 422 "
+            "`address_outside_zone` → 409 `zone_unavailable` → `payment_timing_unavailable` → "
+            "`out_of_stock` → `slot_full` / `slot_unavailable` → `price_changed`. So a retry after "
+            "success gets the 200 replay even though the basket is now empty.\n\n"
+            "Pay now: the order is `awaiting_payment` and holds its stock until `reserved_until` "
+            "(store setting `payment_hold_minutes`, default 30). Pay on delivery: `confirmed`, "
+            "held until delivered or cancelled. Payment itself is Phase 7."
+        ),
+        parameters=[
+            OpenApiParameter(
+                "Idempotency-Key",
+                OpenApiTypes.UUID,
+                OpenApiParameter.HEADER,
+                required=True,
+                description="A new UUID for each new order request; the same one only for an identical retry.",
+            )
+        ],
+        request=PlaceOrderSerializer,
+        responses={
+            201: OpenApiResponse(
+                OrderSerializer, description="Placed: stock reserved, basket emptied."
+            ),
+            200: OpenApiResponse(
+                OrderSerializer,
+                description="Identical retry (same key, same request): the original order; nothing reserved again.",
+            ),
+        },
+        examples=[
+            OpenApiExample(
+                "Slot zone, pay now",
+                value={
+                    "address": "0d6c1f3e-5b8a-4c62-9f3e-2a7b1c9d4e10",
+                    "payment_timing": "pay_now",
+                    "slot": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+                    "expected_total_kes": 1600,
+                },
+                request_only=True,
+            ),
+            OpenApiExample(
+                "Fast zone, pay on delivery",
+                value={
+                    "address": "0d6c1f3e-5b8a-4c62-9f3e-2a7b1c9d4e10",
+                    "payment_timing": "pay_on_delivery",
+                    "slot": None,
+                    "expected_total_kes": 1600,
+                },
+                request_only=True,
+            ),
+        ],
+        extensions=x_errors(_PLACE_400, _AUTH, _CSRF, _PLACE_409, _PLACE_422, _RATE, _NOT_BUILT),
+        tags=["orders"],
+    )
+    def post(self, request: Request) -> Response:
+        # Header before body (contract check order): 400 then 422.
+        try:
+            key = uuid.UUID(request.headers.get("Idempotency-Key", "").strip())
+        except ValueError:
+            return problem_response(
+                400,
+                "idempotency_key_invalid",
+                "Send an Idempotency-Key header with a new UUID for each order request.",
+            )
+        body = PlaceOrderSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        placed = placement.place_order(request.user, key, body.validated_data)
+        order = reads.orders_for(request.user).get(pk=placed.order.pk)
+        return Response(
+            OrderSerializer(reads.order_data(order)).data,
+            status=201 if placed.created else 200,
+        )
+
+
+class OrderDetailView(CheckoutDraftView):
+    @extend_schema(
+        operation_id="orders_retrieve",
+        summary="One order with its status history",
+        description=(
+            "Only the customer's own orders; any other reference gives 404 (A-7). The "
+            "reference is read case-insensitively and surrounding spaces are ignored "
+            "(`sf-7k3m9qx2 ` finds `SF-7K3M9QX2`)."
+        ),
+        parameters=[
+            OpenApiParameter(
+                "reference", str, OpenApiParameter.PATH, description="e.g. SF-7K3M9QX2."
+            )
+        ],
+        responses={200: OrderSerializer},
+        extensions=x_errors(
+            _AUTH,
+            (404, "Not one of this customer's orders.", [("not_found", "Not found.", {})]),
+            _RATE,
+            _NOT_BUILT,
+        ),
+        tags=["orders"],
+    )
+    def get(self, request: Request, reference: str) -> Response:
+        order = reads.customer_order(request.user, reference)
+        return Response(OrderSerializer(reads.order_data(order)).data)

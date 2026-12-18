@@ -19,6 +19,14 @@ from apps.catalogue.views import (
 )
 from apps.core.views import HealthView
 from apps.delivery.views import DeliveryZoneListView
+from apps.orders.views import (
+    AddressDetailView,
+    AddressListView,
+    DeliveryQuoteView,
+    DeliverySlotListView,
+    OrderDetailView,
+    OrderListView,
+)
 from apps.store.views import StoreSettingsView
 
 app_name = "api_v1"
@@ -39,6 +47,13 @@ urlpatterns = [
     path("basket/lines/<uuid:line_id>", BasketLineView.as_view(), name="basket-line"),
     path("basket/zone", BasketZoneView.as_view(), name="basket-zone"),
     path("basket/review", BasketReviewView.as_view(), name="basket-review"),
+    # Checkout and orders (Phase 6, contract v0.4.0 draft: 501 until built)
+    path("addresses", AddressListView.as_view(), name="address-list"),
+    path("addresses/<uuid:address_id>", AddressDetailView.as_view(), name="address-detail"),
+    path("delivery/quote", DeliveryQuoteView.as_view(), name="delivery-quote"),
+    path("delivery/slots", DeliverySlotListView.as_view(), name="delivery-slots"),
+    path("orders", OrderListView.as_view(), name="order-list"),
+    path("orders/<str:reference>", OrderDetailView.as_view(), name="order-detail"),
 ]
 
 if settings.API_DOCS_ENABLED:

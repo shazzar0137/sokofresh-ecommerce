@@ -246,6 +246,14 @@ REST_FRAMEWORK = {
         "user": env("DJANGO_THROTTLE_USER", default="240/min"),
         # Basket changes per signed-in user, or per IP for guests (Phase 5).
         "basket": env("DJANGO_THROTTLE_BASKET", default="60/min"),
+        # Per customer, for endpoints that call Google (Phase 6, v0.4.0 review):
+        # saving or moving an address (Geocoding) and the delivery quote (Routes).
+        "address_write": env("DJANGO_THROTTLE_ADDRESS_WRITE", default="20/hour"),
+        "delivery_quote": env("DJANGO_THROTTLE_DELIVERY_QUOTE", default="60/hour"),
+        # Placing orders per customer (WS-3 review SEC-101): each order holds stock
+        # and a slot place, so one account cannot hold everything. Refused attempts
+        # count too.
+        "order_place": env("DJANGO_THROTTLE_ORDER_PLACE", default="10/hour"),
         # Public catalogue reads (Phase 4). Server-rendered storefront pages share
         # the Next.js server's IP address, so this per-IP limit is higher (KI-022).
         "catalogue": env("DJANGO_THROTTLE_CATALOGUE", default="600/min"),
@@ -266,7 +274,7 @@ SPECTACULAR_SETTINGS = {
         "they are not in this file. Their paths, payloads and errors are documented "
         "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.3.3",
+    "VERSION": "0.4.0",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
@@ -274,6 +282,8 @@ SPECTACULAR_SETTINGS = {
         "HealthStatusEnum": ["ok"],
         # Basket line kind, also used by basket_merged.items_not_merged (v0.3.3).
         "BasketLineKindEnum": ["product", "meal_kit"],
+        # Orders (v0.4.0).
+        "OrderStatusEnum": "apps.orders.serializers.ORDER_STATUSES",
         "SourceKindEnum": "apps.catalogue.models.Source.Kind",
         "DeliveryModeEnum": "apps.delivery.models.DeliveryZone.Mode",
         "DeliveryCountyEnum": "apps.delivery.models.DeliveryZone.County",
@@ -344,9 +354,18 @@ OUTBOUND_HTTP_ALLOWED_HOSTS: list[str] = [
     "challenges.cloudflare.com",  # Turnstile siteverify
     "api.africastalking.com",  # SMS, live
     "api.sandbox.africastalking.com",  # SMS, sandbox
+    "maps.googleapis.com",  # Geocoding (address pin check, Phase 6)
+    "routes.googleapis.com",  # Routes (fast-delivery estimate, Phase 6)
     *env.list("OUTBOUND_HTTP_ALLOWED_HOSTS", default=[]),
 ]
 OUTBOUND_HTTP_TIMEOUT_SECONDS = env.float("OUTBOUND_HTTP_TIMEOUT_SECONDS", default=10.0)
+
+# --- Maps (Phase 6, ADR-0013): only apps.delivery.geo calls Google ------------------
+# Development and tests use the fake (no network). Production needs
+# GoogleGeoService and a server key (prod.py); CI may use the fake under a flag.
+GEO_BACKEND = env("GEO_BACKEND", default="apps.delivery.geo.FakeGeoService").strip()
+# Environment variable DJANGO_GOOGLE_MAPS_SERVER_KEY (plan Appendix A step 7).
+GOOGLE_MAPS_SERVER_KEY = env("DJANGO_GOOGLE_MAPS_SERVER_KEY", default="")
 
 # --- Security headers --------------------------------------------------------------
 

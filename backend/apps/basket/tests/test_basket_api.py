@@ -1308,3 +1308,134 @@ def test_sb1_older_guest_line_never_takes_stock_from_the_customer():
     (line,) = body["lines"]
     assert line["kind"] == "product" and line["counted_quantity"] == 40
     assert notice["lines_not_merged"] == 1
+
+
+# --- Phase 6 RB-1 / RB-2: merged lines never take the customer's own stock ---------
+# The basket counts stock line by line, oldest first. A guest line keeps its
+# own (older) created_at when it moves, so without RB-1 it is counted before
+# the customer's lines and can take their stock later (restock, stock count).
+
+
+def _rb1_setup(user, guest_lines, account_lines):
+    """Guest lines are created first, so they are older than the account's."""
+    guest = _guest_with(guest_lines)
+    _account_with(user, account_lines)
+    return guest
+
+
+def _line(body, kind):
+    return next(ln for ln in body["lines"] if ln["kind"] == kind)
+
+
+def test_rb1_restocked_kit_part_does_not_take_the_customers_stock():
+    """Review RB-1 exactly: kit with a sold-out part moves (unavailable); after
+    that part is restocked, the customer's own line still keeps its units."""
+    user = UserFactory()
+    meal_kit = kit(parts=((1, 2), (1, 0)))  # shared part: 2 in stock; other part sold out
+    shared, sold_out = (ki.product for ki in meal_kit.items.order_by("id"))
+    client = _rb1_setup(user, [(meal_kit, 1)], [(shared, 2)])
+    body, _notice = _merged(client, user)
+    assert _line(body, "meal_kit")["is_available"] is False
+    StockLevel.objects.filter(product=sold_out).update(quantity_available=5)
+    body = client.get(BASKET).json()
+    mine = _line(body, "product")
+    assert mine["counted_quantity"] == 2 and mine["warnings"] == []
+    moved = _line(body, "meal_kit")
+    assert moved["counted_quantity"] == 0
+    assert [w["code"] for w in moved["warnings"]] == ["limited_stock"]
+
+
+def test_rb1_stock_falling_after_the_merge_shortens_the_moved_line_not_the_customers():
+    """Same class without a sold-out part: the moved kit took the 1 unit left;
+    when a stock count lowers the shared part, the moved line loses, not the
+    customer's older line. (A per-part check at merge time alone misses this.)"""
+    user = UserFactory()
+    meal_kit = kit(parts=((1, 3), (1, 5)))
+    shared = meal_kit.items.order_by("id").first().product
+    client = _rb1_setup(user, [(meal_kit, 1)], [(shared, 2)])
+    body, notice = _merged(client, user)
+    assert notice["lines_added"] == 1 and _line(body, "meal_kit")["counted_quantity"] == 1
+    StockLevel.objects.filter(product=shared).update(quantity_available=2)
+    body = client.get(BASKET).json()
+    assert _line(body, "product")["counted_quantity"] == 2
+    assert _line(body, "meal_kit")["counted_quantity"] == 0
+
+
+def test_rb1_moved_lines_come_after_the_customers_lines_in_their_own_order():
+    user = UserFactory()
+    first, second, own = product(stock=9), product(stock=9), product(stock=9)
+    client = _rb1_setup(user, [(first, 1), (second, 1)], [(own, 1)])
+    body, _notice = _merged(client, user)
+    slugs = [ln["product"]["slug"] for ln in body["lines"]]
+    assert slugs == [own.slug, first.slug, second.slug]
+
+
+def test_rb1_a_combined_line_keeps_the_customers_place():
+    user = UserFactory()
+    own, shared = product(stock=9), product(stock=9)
+    client = _rb1_setup(user, [(shared, 1)], [(shared, 1), (own, 1)])
+    body, notice = _merged(client, user)
+    assert notice["lines_combined"] == 1
+    assert [ln["product"]["slug"] for ln in body["lines"]] == [shared.slug, own.slug]
+
+
+@pytest.mark.parametrize(("guest_quantity", "capped"), [(4, False), (5, True)])
+def test_rb2_moved_line_at_stock_and_stock_plus_one(guest_quantity, capped):
+    """RB-2: a guest-only line of exactly stock moves whole; stock + 1 moves at stock."""
+    user = UserFactory()
+    item = product(stock=4)
+    body, notice = _merged(_guest_with([(item, guest_quantity)]), user)
+    (line,) = body["lines"]
+    assert line["quantity"] == 4 and line["counted_quantity"] == 4
+    assert line["warnings"] == []
+    assert notice["lines_added"] == 1
+    assert notice["quantity_capped"] == (1 if capped else 0)
+
+
+def test_rb2_moved_line_stock_plus_one_after_the_customers_kit():
+    """Stock + 1 of what the customer's kit leaves: capped to what is left."""
+    user = UserFactory()
+    meal_kit = kit(parts=((2, 7),))
+    part = meal_kit.items.first().product
+    client = _rb1_setup(user, [(part, 4)], [(meal_kit, 2)])  # kit uses 4 of 7, 3 left
+    body, notice = _merged(client, user)
+    moved = _line(body, "product")
+    assert moved["quantity"] == 3 and moved["counted_quantity"] == 3
+    assert _line(body, "meal_kit")["counted_quantity"] == 2
+    assert notice["quantity_capped"] == 1
+
+
+def test_rb1_moved_line_goes_last_even_if_the_customers_line_looks_newer():
+    """A customer line stamped ahead (another server's clock) still comes before
+    the moved line, and keeps its units when stock falls."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    user = UserFactory()
+    meal_kit = kit(parts=((1, 3), (1, 5)))
+    shared = meal_kit.items.order_by("id").first().product
+    client = _rb1_setup(user, [(meal_kit, 1)], [(shared, 2)])
+    BasketLine.objects.filter(basket__user=user).update(
+        created_at=timezone.now() + timedelta(minutes=5)
+    )
+    body, _notice = _merged(client, user)
+    assert [ln["kind"] for ln in body["lines"]] == ["product", "meal_kit"]
+    StockLevel.objects.filter(product=shared).update(quantity_available=2)
+    body = client.get(BASKET).json()
+    assert _line(body, "product")["counted_quantity"] == 2
+    assert _line(body, "meal_kit")["counted_quantity"] == 0
+
+
+def test_rb1_restocked_moved_product_line_does_not_take_the_customers_kit_units():
+    """Sold-out plain product moves (kept, unavailable); after restock it counts
+    only what the customer's kit leaves."""
+    user = UserFactory()
+    meal_kit = kit(parts=((2, 0),))
+    part = meal_kit.items.first().product
+    client = _rb1_setup(user, [(part, 3)], [(meal_kit, 1)])
+    body, _notice = _merged(client, user)
+    StockLevel.objects.filter(product=part).update(quantity_available=4)
+    body = client.get(BASKET).json()
+    assert _line(body, "meal_kit")["counted_quantity"] == 1
+    assert _line(body, "product")["counted_quantity"] == 2

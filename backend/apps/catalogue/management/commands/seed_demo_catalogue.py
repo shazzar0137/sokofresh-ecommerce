@@ -11,13 +11,17 @@ unless DJANGO_ALLOW_DEMO_SEED is true (default in development and tests; set
 it on a server only for staging, never for the live shop).
 """
 
+from datetime import datetime, timedelta
+from decimal import Decimal
+
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.utils import timezone
 
 from apps.catalogue import demo_data
 from apps.catalogue.models import Category, MealKit, MealKitItem, Product
-from apps.delivery.models import DeliveryZone
+from apps.delivery.models import DeliverySlot, DeliveryZone
 from apps.inventory import services
 from apps.store.models import StoreSettings
 
@@ -57,6 +61,7 @@ class Command(BaseCommand):
         products = self._products(categories)
         self._meal_kits(products)
         self._zones()
+        self._slots()
         if with_store_settings:
             self._store_settings()
         self.stdout.write(
@@ -176,6 +181,34 @@ class Command(BaseCommand):
             done += 1
         self.stdout.write(f"Delivery zones: {done} ready (sample fees).")
 
+    def _slots(self) -> None:
+        """Demo slots for the next days in each demo slot zone (Q-6). Existing
+        slots (demo or real) at the same start are left alone."""
+        today = timezone.localdate()
+        created = 0
+        zones = DeliveryZone.objects.filter(is_demo=True, is_active=True, mode="slots")
+        for zone in zones:
+            for day in range(demo_data.SLOT_DAYS):
+                date = today + timedelta(days=day)
+                for start_hour, end_hour in demo_data.SLOT_TIMES:
+                    starts_at = timezone.make_aware(
+                        datetime(date.year, date.month, date.day, start_hour)
+                    )
+                    if starts_at <= timezone.now():
+                        continue
+                    _slot, made = DeliverySlot.objects.get_or_create(
+                        zone=zone,
+                        starts_at=starts_at,
+                        defaults={
+                            "ends_at": starts_at + timedelta(hours=end_hour - start_hour),
+                            "cutoff_at": starts_at - timedelta(hours=demo_data.SLOT_CUTOFF_HOURS),
+                            "capacity": demo_data.SLOT_CAPACITY,
+                            "is_demo": True,
+                        },
+                    )
+                    created += made
+        self.stdout.write(f"Delivery slots: {created} created (demo slot zones, next days).")
+
     def _store_settings(self) -> None:
         row = StoreSettings.load()
         changed = []
@@ -187,6 +220,9 @@ class Command(BaseCommand):
         if row.low_stock_threshold == 0:
             row.low_stock_threshold = demo_data.STORE_SETTINGS["low_stock_threshold"]
             changed.append("low_stock_threshold")
+        if row.dispatch_latitude is None and row.dispatch_longitude is None:
+            row.dispatch_latitude, row.dispatch_longitude = map(Decimal, demo_data.DISPATCH_POINT)
+            changed += ["dispatch_latitude", "dispatch_longitude"]
         # No announcement: the storefront shows its own demo notice from
         # store-settings.has_demo_data (FB-2/FB-3). --remove still clears the old
         # demo announcement left by earlier versions of this command.
@@ -209,6 +245,9 @@ class Command(BaseCommand):
             "zones": DeliveryZone.objects.filter(is_demo=True, is_active=True).update(
                 is_active=False
             ),
+            "slots": DeliverySlot.objects.filter(is_demo=True, is_active=True).update(
+                is_active=False
+            ),
         }
         # Store settings: undo only values that are still exactly the demo values.
         row = StoreSettings.load()
@@ -220,6 +259,11 @@ class Command(BaseCommand):
         if row.low_stock_threshold == demo["low_stock_threshold"]:
             row.low_stock_threshold = 0
             changed.append("low_stock_threshold")
+        if (row.dispatch_latitude, row.dispatch_longitude) == tuple(
+            map(Decimal, demo_data.DISPATCH_POINT)
+        ):
+            row.dispatch_latitude = row.dispatch_longitude = None
+            changed += ["dispatch_latitude", "dispatch_longitude"]
         if row.announcement_text == demo["announcement_text"]:
             row.announcement_text = ""
             row.announcement_is_active = False
@@ -228,7 +272,8 @@ class Command(BaseCommand):
             row.save(update_fields=[*changed, "updated_at"])
         self.stdout.write(
             self.style.SUCCESS(
-                "Hid {products} demo products, {kits} kits and {zones} zones.".format(**hidden)
+                "Hid {products} demo products, {kits} kits, {zones} zones "
+                "and {slots} slots.".format(**hidden)
                 + f" Store settings reset: {', '.join(changed) or 'none'}."
             )
         )

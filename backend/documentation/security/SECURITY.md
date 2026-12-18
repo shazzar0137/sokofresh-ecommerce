@@ -1,6 +1,6 @@
 # Backend security (as implemented)
 
-_Updated 2026-11-30 (Phase 4 catalogue slice and its independent review: `../quality/PHASE_4_BACKEND_REVIEW.md`; before that, Phase 3 integration review corrections: `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`; earlier review: `../quality/BACKEND_REVIEW_REPORT.md`). Architecture: `docs/architecture/TECHNICAL_ARCHITECTURE_PROPOSAL_2026-11.md` §9 (OWASP Top 10, OWASP API Security Top 10, Kenya Data Protection Act, 2019). This file lists what the code does **now**, how it is tested, and what is still missing. Adding a control is not the same as proving it: each "Tested by" entry is an automated test that ran and passed._
+_Updated 2026-12-18 (Phase 6 WS-3: checkout, orders, holds; four independent reviews in `../quality/PHASE_6_WS3_BACKEND_REPORT.md`). Before: updated 2026-11-30 (Phase 4 catalogue slice and its independent review: `../quality/PHASE_4_BACKEND_REVIEW.md`; before that, Phase 3 integration review corrections: `docs/reviews/PHASE_3_INDEPENDENT_REVIEW.md`; earlier review: `../quality/BACKEND_REVIEW_REPORT.md`). Architecture: `docs/architecture/TECHNICAL_ARCHITECTURE_PROPOSAL_2026-11.md` §9 (OWASP Top 10, OWASP API Security Top 10, Kenya Data Protection Act, 2019). This file lists what the code does **now**, how it is tested, and what is still missing. Adding a control is not the same as proving it: each "Tested by" entry is an automated test that ran and passed._
 
 ## Controls in place
 
@@ -37,6 +37,13 @@ _Updated 2026-11-30 (Phase 4 catalogue slice and its independent review: `../qua
 | Demo data | `seed_demo_catalogue` refused unless `DJANGO_ALLOW_DEMO_SEED`; production settings refuse to start with it on; never changes staff-created rows | `test_seed.py`, `test_settings.py` |
 | SMS provider (Phase 5) | Africa's Talking over `outbound_client()` (allow-listed hosts only); API key only from the environment; timeouts; no retry once a request may have been sent (no double SMS); errors mapped to safe messages; logs show masked numbers only, never the message (code) or the key. Automated tests use respx only; the owner runs the sandbox check (`send_test_sms`) | `apps/notifications/tests/test_africastalking.py`, `test_send_test_sms.py` |
 | Basket (Phase 5) | One basket per guest session or customer; line ids are random UUIDs scoped to the visitor's own basket (404 otherwise); writes need CSRF even for guests; row locks serialise two tabs; prices always from the catalogue; no stock reserved; 99 per line, 50 lines (also a database trigger); `Cache-Control: private, no-store`; basket write throttle 60/min; read-only in admin | `apps/basket/tests/test_basket_api.py`, `test_admin_and_purge.py` |
+| Checkout ownership (Phase 6) | Addresses, quotes and orders are always filtered by the signed-in customer; another customer's address id is 404 (or the same field error as an unknown id), another customer's order reference is 404 like one that does not exist; order references are 8 random Crockford characters (≈ 40 bits) | `test_addresses_api.py`, `test_place_order.py::test_field_errors_for_address_and_slot`, `test_reads_and_admin.py::test_someone_elses_order_is_404_like_one_that_does_not_exist` |
+| Server-decided money and stock (Phase 6) | Prices, kit savings, fees, totals, stock (locked rows only), slot capacity, statuses and hold times are worked out on the server; the client's `expected_total_kes` is only compared (409 `price_changed`); the place-order body takes four fields only | `test_place_order.py`, `test_race_last_item.py` (exactly one winner, 20 runs + negative control), Real-stack CI HTTP race |
+| Idempotency (Phase 6) | `Idempotency-Key` per customer, canonical request hash, refused requests record nothing, unique `(customer, key)` with a replay/422 backstop (never 500) | `test_place_order.py` idempotency tests, `test_m8_review_fixes.py` |
+| Order history and admin (Phase 6) | One status writer (`transition()`); history append-only (trigger); customers see status and time only (no notes, reasons or staff); admin orders are read-only, status changes only through permission-checked actions (`advance_order`, `cancel_order`), cancel reasons from a fixed list | `test_services.py`, `test_reads_and_admin.py`, `test_models.py` |
+| Abuse limits (Phase 6) | Per customer: 20 address saves/changes/deletes and 60 quotes per hour (both call Google), 10 order placements per hour (each holds stock); atomic PostgreSQL counters; reads do not count | `test_contract_draft.py`, `tests/security/test_rate_limits.py` |
+| Google Maps (Phase 6) | Server key only from `DJANGO_GOOGLE_MAPS_SERVER_KEY`; calls through `outbound_client()` (two allow-listed hosts); errors raised `from None` so the key-bearing URL never travels with them; `key=` masked by the log redactor; no Google call while placing an order; production refuses the fake backend outside CI | `test_geo.py`, `tests/integration/test_settings.py` |
+| Personal data in answers (Phase 6) | Checkout answers carry `Cache-Control: private, no-store`; logs hold no address text or pins; the admin shows customers by name or masked phone | `test_m8_review_fixes.py::test_checkout_answers_are_private_and_not_stored` |
 | Dependencies | Exact versions locked (`uv.lock`); pip-audit in CI | pip-audit run locally 2026-11-26: no known vulnerabilities |
 | Supply chain (CI) | GitHub Actions pinned to commit SHAs; read-only token; gitleaks checksum-verified | Workflow review |
 
@@ -56,6 +63,10 @@ _Updated 2026-11-30 (Phase 4 catalogue slice and its independent review: `../qua
 | Error tracking (Sentry with personal-data scrubbing) | Phase 8 |
 | Threat model and data classification | Phase 3/4 security task (`PROJECT_STATE/03_PENDING_WORK.md`) |
 | HSTS raised to one year; subdomains/preload | After HTTPS is stable on the real domain |
+| One customer can hold stock and slot places with many open orders (rate-limited to 10 placements an hour; pay-on-delivery holds last until staff act) | KI-044: owner/Architect decision on a per-customer open-order cap (needs a contract change) |
+| An expired pay-now hold on a sold-out product comes back only when someone places an order for it or `expire_unpaid_orders` runs | KI-043: owner decision (see `PROJECT_STATE/04_KNOWN_ISSUES.md`) |
+| Staff can view every customer's saved addresses and pins (support), reads not logged | KI-045: owner decision with KI-041 |
+| The Google Maps server key must be restricted to the Geocoding and Routes APIs and the server's IP addresses | Phase 8 deployment checklist |
 
 ## Reporting a problem
 

@@ -14,12 +14,14 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 
 from django.contrib.sessions.backends.db import SessionStore as DbSessionStore
 from django.contrib.sessions.models import Session
 from django.db import IntegrityError, transaction
 from django.db.models import Prefetch
+from django.utils import timezone
 
 from apps.catalogue import services as catalogue
 from apps.catalogue.models import MealKit, MealKitItem, Product, ProductImage
@@ -383,6 +385,9 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
     - ``quantity_capped`` counts exactly the lines whose quantity was lowered.
     - New items move across while the account basket has room (50 lines);
       items that do not fit are reported (``lines_not_merged``, with names).
+    - Moved lines join after the customer's own lines (created_at = merge
+      time, RB-1), so they never take stock the customer's lines are counted
+      on; a combined line keeps the customer's place.
     - Zone: the zone of the basket changed most recently (``updated_at``; the
       guest basket wins a tie) if it has one, else the other basket's zone.
     - Idempotent: the guest basket is deleted and the session key removed, so a
@@ -410,6 +415,12 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
         }
 
         by_item = {(ln.product_id, ln.meal_kit_id): ln for ln in account_lines}
+        # One time for all moved lines (they keep their guest order by id), and
+        # always after the customer's newest line, even if another app server's
+        # clock runs ahead (RB-1 review note).
+        merged_at = max(
+            [timezone.now()] + [ln.created_at + timedelta(microseconds=1) for ln in account_lines]
+        )
         for gl in guest_lines:
             target = by_item.get((gl.product_id, gl.meal_kit_id))
             item = gl.product or gl.meal_kit
@@ -441,7 +452,12 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
                     gl.quantity = limit
                     notice["quantity_capped"] += 1
                 gl.basket = account
-                gl.save(update_fields=["basket", "quantity", "updated_at"])
+                # RB-1: a moved line joins after the customer's own lines. The
+                # basket counts stock oldest line first, so keeping the guest's
+                # older created_at would let it take the customer's units later
+                # (restock of a sold-out kit part, or a lower stock count).
+                gl.created_at = merged_at
+                gl.save(update_fields=["basket", "quantity", "created_at", "updated_at"])
                 account_lines.append(gl)
                 notice["lines_added"] += 1
             else:
@@ -592,3 +608,39 @@ def build_view(basket: Basket | None, request=None) -> BasketView:
         total_kes=total,
         warnings=warnings,
     )
+
+
+# --- Checkout figures (Phase 6, contract v0.4.0) -------------------------------------
+
+
+@dataclass
+class RequestedTotals:
+    """Totals over the quantities the customer asked for (not the counted ones):
+    the same rule an order is charged by (CONTRACTS.md, CD-8)."""
+
+    subtotal_kes: int
+    kit_savings_kes: int
+    has_stock_problems: bool
+    line_count: int
+
+
+def requested_totals(view: BasketView) -> RequestedTotals:
+    subtotal = savings = 0
+    problems = False
+    for lv in view.lines:
+        subtotal += lv.unit_price_kes * lv.line.quantity
+        if lv.kind == "meal_kit":
+            per_kit = catalogue.kit_pricing(lv.item, _kit_items(lv.item)).saving_kes or 0
+            savings += per_kit * lv.line.quantity
+        if not lv.is_available or lv.counted_quantity < lv.line.quantity:
+            problems = True
+    return RequestedTotals(subtotal, savings, problems, len(view.lines))
+
+
+def delivery_fee(zone: DeliveryZone, subtotal_kes: int) -> tuple[int, int | None]:
+    """(fee, effective free-delivery threshold) for a zone and a subtotal."""
+    threshold = zone.effective_free_delivery_threshold(
+        StoreSettings.current().free_delivery_threshold_kes
+    )
+    free = threshold is not None and subtotal_kes >= threshold
+    return (0 if free else zone.fee_kes), threshold
