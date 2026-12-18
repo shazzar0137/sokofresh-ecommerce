@@ -7,6 +7,8 @@ the frontend works from the generated types and mocks only. All endpoints need
 a signed-in customer (checkout requires sign-in) and CSRF on writes.
 """
 
+import uuid
+
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import (
     OpenApiExample,
@@ -34,6 +36,7 @@ from apps.delivery.serializers import (
 )
 from apps.delivery.services import CheckoutError, address_data
 
+from . import placement, reads
 from .serializers import (
     OrderSerializer,
     PaginatedOrderSummaryListSerializer,
@@ -491,7 +494,23 @@ class OrderListView(CheckoutDraftView):
         tags=["orders"],
     )
     def post(self, request: Request) -> Response:
-        return self.not_built()
+        # Header before body (contract check order): 400 then 422.
+        try:
+            key = uuid.UUID(request.headers.get("Idempotency-Key", "").strip())
+        except ValueError:
+            return problem_response(
+                400,
+                "idempotency_key_invalid",
+                "Send an Idempotency-Key header with a new UUID for each order request.",
+            )
+        body = PlaceOrderSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        placed = placement.place_order(request.user, key, body.validated_data)
+        order = reads.orders_for(request.user).get(pk=placed.order.pk)
+        return Response(
+            OrderSerializer(reads.order_data(order)).data,
+            status=201 if placed.created else 200,
+        )
 
 
 class OrderDetailView(CheckoutDraftView):

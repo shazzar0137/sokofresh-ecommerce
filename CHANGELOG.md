@@ -2,7 +2,7 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
-## [Phase 6 WS-3 backend, Milestones 1–4] - 2026-12-17 (`feature/phase-6-backend`, not merged)
+## [Phase 6 WS-3 backend, Milestones 1–5] - 2026-12-17 (`feature/phase-6-backend`, not merged)
 
 ### Fixed
 - Basket merge (RB-1/RB-2): guest lines moved at sign-in now join after the customer's own lines, so a restocked or recounted product never moves units from the customer's lines to a moved line.
@@ -14,6 +14,9 @@ All notable changes to this project are recorded here. Newest entries first.
 - Order, line, reservation and status-history tables (database rules; history append-only); addresses and delivery slots.
 - GeoService (Google Geocoding/Routes behind one interface; fake for development and CI; production refuses the fake).
 - Saved addresses API with the server-side pin check; delivery quote and slots; slot admin; demo slots and dispatch point.
+
+### Added (Milestone 5: placing an order)
+- `POST /api/v1/orders` (C-7): checks in the contract's order; idempotency (201 / 200 replay / 422 reused / 400 bad key; refused requests record nothing); the customer's basket row locked first; lazy expiry of overdue holds for the basket's products before any lock; stock read from locked rows only, line by line in basket order (kits count their parts, a line is never shrunk); slot locked last and checked with the quote's rule; order, line snapshots, one reservation per product, placement event and the emptied basket in one transaction; no Google call while placing.
 
 ### Added (Milestone 4: holds, release and expiry)
 - One status writer (`orders.services.transition`) with one table of allowed changes; it writes the history and, in the same transaction, returns held stock (cancelled, expired) or marks it sold (delivered). Delivered orders cannot be cancelled; expired orders never come back.

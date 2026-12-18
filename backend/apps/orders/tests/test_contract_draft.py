@@ -25,13 +25,16 @@ ENDPOINTS = [
     ("get", "/api/v1/orders/SF-7K3M9QX2"),
 ]
 WRITES = [(m, p) for m, p in ENDPOINTS if m != "get"]
-BUILT = {  # Milestone 3; the rest answer 501 until built
-    "/api/v1/addresses",
-    ADDRESS,
-    "/api/v1/delivery/quote",
-    "/api/v1/delivery/slots?zone=kilimani",
+BUILT = {  # Milestones 3 and 5; the rest answer 501 until built
+    ("get", "/api/v1/addresses"),
+    ("post", "/api/v1/addresses"),
+    ("patch", ADDRESS),
+    ("delete", ADDRESS),
+    ("post", "/api/v1/delivery/quote"),
+    ("get", "/api/v1/delivery/slots?zone=kilimani"),
+    ("post", "/api/v1/orders"),
 }
-NOT_BUILT = [(m, p) for m, p in ENDPOINTS if p not in BUILT]
+NOT_BUILT = [(m, p) for m, p in ENDPOINTS if (m, p) not in BUILT]
 
 
 def _call(client, method, path, **extra):
