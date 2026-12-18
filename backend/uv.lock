@@ -235,6 +235,18 @@ wheels = [
 ]
 
 [[package]]
+name = "django-otp"
+version = "1.8.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "django" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/d5/34/8ec9d133837f37021c4f6ec6b45e8256694031c3d544d31bbf4fed56b8c3/django_otp-1.8.1.tar.gz", hash = "sha256:284cd8cc79a05cbcf7fc38cef93414d824a9422c88381e15f227afa94382554c", size = 80768, upload-time = "2026-12-10T16:55:36.728Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7f/0a/6c1a178cff0972c8efd762887cc0f854585648b3e17a94eca5610ab36a25/django_otp-1.8.1-py3-none-any.whl", hash = "sha256:983f1417df45bca6d3003ded6ecfe9b5d87b34dd09d1393aa4ce79acb476b03b", size = 73939, upload-time = "2026-12-10T16:55:38.294Z" },
+]
+
+[[package]]
 name = "django-stubs-ext"
 version = "6.1.2"
 source = { registry = "https://pypi.org/simple" }
@@ -984,6 +996,7 @@ dependencies = [
     { name = "django-allauth" },
     { name = "django-auditlog" },
     { name = "django-environ" },
+    { name = "django-otp" },
     { name = "django-tasks-db" },
     { name = "djangorestframework" },
     { name = "drf-spectacular" },
@@ -1012,6 +1025,7 @@ requires-dist = [
     { name = "django-allauth", specifier = ">=65.23.0,<66" },
     { name = "django-auditlog", specifier = ">=3.4.2" },
     { name = "django-environ", specifier = ">=0.14.0" },
+    { name = "django-otp", specifier = ">=1.8.1,<2" },
     { name = "django-tasks-db", specifier = ">=0.13.0" },
     { name = "djangorestframework", specifier = ">=3.18.3" },
     { name = "drf-spectacular", specifier = ">=0.30.0" },

@@ -94,20 +94,47 @@ def _media_in_tmp(settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path / "media"
 
 
+def staff_sign_in(client, user, password="a-long-staff-password-1", username=None, **extra):  # noqa: S107 - test value
+    """The real staff sign-in: password (which emails a code), then the code.
+
+    Sets the user up for two-step sign-in first if needed. Returns the final response.
+    """
+    import re
+
+    from django.conf import settings
+    from django.core import mail
+    from django_otp.plugins.otp_email.models import EmailDevice
+
+    if not EmailDevice.objects.filter(user=user, confirmed=True).exists():
+        from apps.accounts import mfa
+
+        mfa.enrol(user, f"staff-{user.pk}@example.com", actor="test")
+    # Tests sign in many times within a minute; act as if the one-minute
+    # resend pause has passed (the pause itself is tested in test_staff_mfa.py).
+    EmailDevice.objects.filter(user=user).update(last_generated_timestamp=None)
+    url = f"/{settings.ADMIN_URL}login/"
+    username = username or user.phone
+    sent_before = len(mail.outbox)
+    first = client.post(url, {"username": username, "password": password}, **extra)
+    assert first.status_code == 200, first.content[:300]
+    assert len(mail.outbox) == sent_before + 1, "a code should have been emailed"
+    code = re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
+    return client.post(
+        url, {"username": username, "password": password, "otp_token": code}, **extra
+    )
+
+
 @pytest.fixture
 def admin_login(client):
-    """Sign a user in the way staff really do: the admin login page with a password.
+    """Sign a user in the way staff really do: the admin login page with a password
+    and the emailed code.
 
     Usage: ``admin_login(user)`` where the user has a usable password
     ``"a-long-staff-password-1"``. Returns the signed-in test client.
     """
-    from django.conf import settings
 
     def _login(user):
-        response = client.post(
-            f"/{settings.ADMIN_URL}login/",
-            {"username": user.phone, "password": "a-long-staff-password-1"},
-        )
+        response = staff_sign_in(client, user)
         assert response.status_code == 302, response.content[:300]
         return client
 

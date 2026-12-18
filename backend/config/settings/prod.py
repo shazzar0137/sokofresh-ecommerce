@@ -18,10 +18,12 @@ from .base import (
     AFRICASTALKING_API_KEY,
     AFRICASTALKING_SANDBOX,
     AFRICASTALKING_USERNAME,
+    DEFAULT_FROM_EMAIL,
     DEMO_SEED_ALLOWED,
     GEO_BACKEND,
     GOOGLE_MAPS_SERVER_KEY,
     GUEST_BASKET_MAX_IDLE_DAYS,
+    MAILERS,
     MEDIA_URL,
     PHONE_HASH_KEY,
     SECRET_KEY,
@@ -88,15 +90,49 @@ if not CSRF_TRUSTED_ORIGINS or not all(map(_is_exact_https_origin, CSRF_TRUSTED_
         "no ':443')."
     )
 
-# D-031 requires MFA for the two admin users. Admin MFA arrives in Phase 5
-# (KI-007); until then the admin login has only a password and an attempt limit.
-# Production refuses to start unless the owner has explicitly accepted that
-# risk for this deployment (finding BSEC-1). Remove this switch with Phase 5.
-if not env.bool("DJANGO_ACCEPT_ADMIN_WITHOUT_MFA", default=False):
+# D-031: staff sign in to admin with a password and a code sent by email
+# (apps/core/admin_site.py). Without a working mail server nobody could sign in,
+# and a console or in-memory backend would print or keep the codes, so
+# production refuses anything but SMTP over TLS with a real sender address.
+# (CI's real-stack run sets SMTP values but never signs in to admin, so no
+# email is sent there.)
+_mail = MAILERS["default"]
+_mail_options = _mail.get("OPTIONS", {})
+if _mail.get("BACKEND") != "django.core.mail.backends.smtp.EmailBackend":
     raise ImproperlyConfigured(
-        "Admin two-step sign-in (MFA, D-031) is not built yet (Phase 5). Set "
-        "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA=true only if the owner accepts password-only "
-        "admin sign-in for this deployment (see KI-007)."
+        "DJANGO_EMAIL_BACKEND must be django.core.mail.backends.smtp.EmailBackend in production: "
+        "staff sign-in codes are sent by email (D-031)."
+    )
+if not _mail_options.get("host") or bool(_mail_options.get("use_tls")) == bool(
+    _mail_options.get("use_ssl")
+):
+    raise ImproperlyConfigured(
+        "DJANGO_EMAIL_HOST must be set, with exactly one of DJANGO_EMAIL_USE_TLS / "
+        "DJANGO_EMAIL_USE_SSL switched on, so staff sign-in codes can be emailed securely."
+    )
+_sender_domain = DEFAULT_FROM_EMAIL.rsplit("@", 1)[-1].strip().rstrip(">").lower()
+_site_hosts = {h.lower() for h in ALLOWED_HOSTS} | {
+    (urlsplit(o).hostname or "").lower() for o in CSRF_TRUSTED_ORIGINS
+}
+# Kenyan second-level names are public suffixes, never a sender's own domain.
+_PUBLIC_SECOND_LEVEL = {"co.ke", "or.ke", "ac.ke", "go.ke", "ne.ke", "sc.ke", "me.ke", "info.ke"}
+
+
+def _sender_domain_ok(domain: str) -> bool:
+    labels = domain.split(".")
+    if len(labels) < 2 or not any(ch.isalpha() for ch in domain) or domain in _PUBLIC_SECOND_LEVEL:
+        return False
+    # The site's own host, or its parent (api.sokofresh.co.ke -> sokofresh.co.ke).
+    return any(
+        host == domain or (host.endswith("." + domain) and len(labels) >= len(host.split(".")) - 1)
+        for host in _site_hosts
+    )
+
+
+if "@" not in DEFAULT_FROM_EMAIL or not _sender_domain_ok(_sender_domain):
+    raise ImproperlyConfigured(
+        "DJANGO_DEFAULT_FROM_EMAIL must be a real sender address on the site's domain, "
+        "e.g. 'SokoFresh <no-reply@sokofresh.co.ke>'."
     )
 
 # Same rules as Django's security.W009 check, enforced at start-up.

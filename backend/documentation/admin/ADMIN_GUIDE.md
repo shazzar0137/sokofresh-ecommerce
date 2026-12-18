@@ -4,7 +4,65 @@ _For the owner and staff. No programming needed. Created 2026-11-30._
 
 Django admin is the staff tool (ADR-0008). In development it is at
 http://127.0.0.1:8000/admin/; on a server it is at the secret path set by
-`DJANGO_ADMIN_URL`. Sign in with your phone number and password.
+`DJANGO_ADMIN_URL`. Sign in with your phone number, your password and a code
+we email you (see below).
+
+## Signing in: password, then a code from your email
+
+Every staff sign-in has two steps (D-031, ADR-0015):
+
+1. Open the admin page. Type your **phone number** and **password**, then click **Continue**.
+2. We email you a **6-digit code** (subject "Your SokoFresh staff sign-in code").
+   Type it in the **Code** box and click **Sign in**. The code works **once**, for **5 minutes**.
+3. You stay signed in for **12 hours**. After that, sign in again.
+
+If the email has not arrived after a minute, check your spam folder, then click
+**Send a new code** (a new code can be sent once a minute). Only the newest code works.
+
+**Look after your email account.** Anyone who can read your email and knows your
+password could sign in as you. Use a strong password for your email and switch on
+its own two-step sign-in. If you get a code you did not ask for, tell the owner
+straight away: someone may know your password.
+
+Too many wrong passwords or codes (5 in 15 minutes) block that phone number for a
+while ("Too Many Requests"). Wait 15 minutes and try again.
+
+### Recovery codes (when email does not work)
+
+When you are set up you get **10 recovery codes** like `ACDEF-GHJKM-NPQRT-UV`.
+Keep them somewhere safe and private (a password manager, or on paper in a locked drawer),
+not in your email. Each code works **once**.
+
+To use one: type your phone number and password, click **Continue**, choose
+**Recovery code** under **Confirm with**, type the code (upper or lower case, with
+or without dashes) and click **Sign in**. When you have used most of them, ask the
+owner for a new set (the old ones then stop working).
+
+### For the owner: setting staff up, new codes, lost access
+
+Nobody can open admin until they are set up, so this is done on the server with
+one command (an engineer can run it for you). Replace the example numbers with
+the real ones; `--by` is **your** phone number (you must be a superuser) and is
+recorded in the server log.
+
+| Task | Command |
+|---|---|
+| See who is set up | `python manage.py staff_mfa status` |
+| Set someone up (or change their email) | `python manage.py staff_mfa enrol --phone 0712345678 --email name@example.com --by 0711111111` |
+| Give someone a new set of recovery codes | `python manage.py staff_mfa new-codes --phone 0712345678 --by 0711111111` |
+| Lost phone, lost email access, or the person left | `python manage.py staff_mfa reset --phone 0712345678 --by 0711111111` |
+
+- `enrol` and `new-codes` print the recovery codes **once**. Hand them to the
+  person straight away (in person, not by email or chat). They are never shown again.
+- `reset` signs the person out of admin everywhere at once. They cannot sign in
+  again until you run `enrol` for them. If someone **left**, also untick **Active**
+  on their user.
+- **If you lose your own email access and recovery codes:** whoever has access to the
+  server runs `reset` and then `enrol` for your number, with your number after `--by`.
+  This is the emergency route, so keep server access limited to people you trust.
+- **Email must work in production.** The server refuses to start without a real
+  email (SMTP) setup. In development the code is printed in the server's terminal
+  window instead of being emailed.
 
 ## Who can do what
 

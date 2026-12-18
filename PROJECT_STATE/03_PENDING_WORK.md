@@ -67,7 +67,7 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [x] **Backend Phase 5** (B-1…B-12) on `feature/phase-5-backend`: PR open, **not merged** (`backend/documentation/quality/PHASE_5_BACKEND_COMPLETION_REPORT.md`).
 - [x] **Owner (2026-12-07):** S-0, S-1, guest lifetime, KI-029/030/031 decided (D-076…D-086). Still open: production `SMS_DAILY_BUDGET` (Phase 8), JS budget (Phase 6 Stage 0, O-13).
 - [x] Stage A backend must-fix items BE-1, BE-2, BE-3, BE-4, BE-12 (PR #8, 2026-12-08).
-- [ ] **Staff MFA PR (D-081 / KI-007), Phase 6 Stage 0.** Re-scoped 2026-12-16 (D-090): BE-10 (D-085, D-086) moved to the separate live-SMS hardening PR below.
+- [x] **Staff MFA PR (D-081 / KI-007), Phase 6 Stage 0 (WS-1):** built 2026-12-16 on `feature/phase-6-staff-mfa` (emailed codes, D-096, ADR-0015); PR open for the owner's merge. BE-10 (D-085, D-086) stays in the separate live-SMS hardening PR.
 - [ ] Backend before deployment: BE-5 ("has basket" hint cookie, with KI-014), BE-6 (BSEC-4), BE-7 (Turnstile hostname/action), BE-8 (`client_ip()` /64, with KI-014).
 - [x] **Frontend X-1, X-2** (2026-12-10, review §16): `bbdd65f`, `4088215`; PR comments answered. Architect check of the new head next.
 - [x] **Frontend Stage B round 1** (2026-12-09): backend Stage B merged in (`4b9c99d`, merge); R-5 CHANGELOG heading kept; R-6…R-13 and SB-3 fixed with tests (`09a50ee`); independent re-review SBR-1 (Medium) fixed (`c7007d9`), Lows fixed or KI-035. Pushed; Architect Stage B round 2 next.
@@ -94,12 +94,12 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [ ] Re-measure the first-view JS budget after PR #16 and the WS-3 PR are both in main (Architect note).
 - [ ] Frontend (WS-4): review placeholder wording for the v0.4.0 error codes in `frontend/src/api/errors.ts` (server codes now derived from `USER_MESSAGES` minus client codes, to stay under the JS budget).
 - [ ] WS-2: first-view JS is 169.9 KB of 170 KB on `feature/phase-6-backend` (was just under on `main`); little room left.
-- [ ] **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007); owner decision O-13 (JS budget: size, compression, measurement); KI-036.
+- [ ] **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007). **WS-2 done on its branch (2026-12-16, D-094), PR to `main` waiting for the owner:** O-13 Option B measured as agreed, storefront 164.4 kB (ceiling 170); KI-036 fixed. Owner to confirm the measured basket state and the touch first-tap trade-off (WS-2 report §6).
 - [ ] **Before go-live:** O-14 (quantities in the not-merged notice; additive contract change).
 - [ ] **Phase 7:** D-082 account deletion request.
 - [ ] **Phase 8:** O-4 production SMS budget.
 - [ ] **Before live SMS (own "live-SMS hardening" PR):** D-085, D-086, KI-034 / SEC-4, SEC-2, ADV-3.
-- [ ] **Before deployment:** KI-007, KI-014 + PERF-2 / ADV-2, KI-013, KI-023, KI-027.
+- [ ] **Before deployment:** KI-039 (email provider for staff codes), KI-014 + PERF-2 / ADV-2, KI-013, KI-023, KI-027.
 
 ## Phase 6: Checkout & orders (started 2026-12-16)
 - [x] **Owner:** itinerary reviewed, Q-1…Q-6 answered (D-091, 2026-12-16).
@@ -113,7 +113,7 @@ See `docs/IMPLEMENTATION_ROADMAP.md` (Phases 4–10): catalogue slice; accounts 
 
 ## Security
 - [x] Admin login attempt limits (per IP and per account), PR #2 (BSEC-1).
-- [ ] Staff MFA (KI-007, D-031, D-081): own PR in **Phase 6 Stage 0**, and before any deployment; then remove `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA`.
+- [x] Staff MFA (KI-007, D-031, D-081): WS-1 PR; `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA` removed. Owner, before deployment: Resend (SMTP) account and sending domain (KI-039), then `staff_mfa enrol` for each staff member.
 - [x] Phase 5 branch: Turnstile on code requests + atomic daily SMS budget (KI-012). Before live SMS also settle KI-029, KI-030 and the owner's sandbox check.
 - [x] Coverage report in CI with an 85% minimum, branch and subprocess coverage (PR #2).
 - [x] Phase 4: Schemathesis with the first real endpoints (2026-11-30). time-machine in Phase 5–6.
