@@ -43,7 +43,7 @@ Checkout and orders work end to end on the backend, and the Phase 6 exit criteri
 | Migrations | `makemigrations --check` clean; new migrations (incl. store 0005, 2026-12-22) applied up, down and up again on a clean database |
 | Contract | `spectacular --fail-on-warn` output identical to `shared/contracts/openapi.yaml` |
 | Frontend (changed only in M2: error messages, types, fixtures) | CI lint, types, contract, unit, build and the first-view budget check green; budget measured locally after merging `main`: 164.5 KB (ceiling 170) |
-| CI | All 12 checks green on `fdfc079`; this commit is checked before hand-over |
+| CI | All 12 checks green on `fdfc079` (M8). On `210cac3` (D-098/D-099 + review fixes): 11 of 12 green, including the Real-stack HTTP race and Playwright end-to-end (the frontend job was re-run once after the runner timed out installing Chromium); **pip-audit red** only because of the new Pillow advisory (§6, KI-047) |
 
 ## 4. Independent reviews
 
@@ -91,7 +91,7 @@ Frontend action (D-099, WS-4): regenerate types (done in this PR for `schema.d.t
 
 ## 7. Merge steps (owner)
 
-1. §5 lists the decisions built before hand-over (D-098, D-099); nothing is waiting on the owner except the merge.
-2. Check that PR #17 shows all checks green on its latest commit.
+1. §5 lists the decisions built before hand-over (D-098, D-099).
+2. Decide KI-047 (§6): pip-audit is red on every branch because of a Pillow advisory with no fixed release. Either wait for the fix (then upgrade Pillow and re-run), or approve ignoring that one ID in CI with a dated note. Every other check should be green on the latest commit.
 3. Mark the PR ready for review if it is still a draft, then **Merge pull request → Create a merge commit**. Do not squash or rebase.
 4. After merging, the Architect re-measures the JS budget with PR #16; WS-4 acknowledges contract v0.4.1 and adds the two screens' handling (D-099). Phase 8 must schedule `expire_unpaid_orders`.
