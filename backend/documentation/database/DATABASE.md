@@ -75,10 +75,11 @@ each other but never deadlock:
 
 | Path | Locks, in order | Notes |
 |---|---|---|
-| Place an order (`orders/placement.py`) | lazy expiry first, **outside** the transaction (one short transaction per overdue order, `skip_locked`); then basket row (FOR UPDATE) → address row (FOR NO KEY UPDATE, own row only) → stock rows in one ordered statement → slot row | The new order row is inserted **after** the slot lock: its foreign key takes KEY SHARE on the slot, and inserting first would let two placements for one slot deadlock |
+| Place an order (`orders/placement.py`) | lazy expiry first, **outside** the transaction (one short transaction per overdue order, `skip_locked`); then basket row (FOR UPDATE) → address row (FOR NO KEY UPDATE, own row only) → stock rows in one ordered statement → slot row. The open-order count (`max_open_orders`, D-098) is a plain read under the basket lock, so two placements by one customer are serialised | The new order row is inserted **after** the slot lock: its foreign key takes KEY SHARE on the slot, and inserting first would let two placements for one slot deadlock |
 | Status change, release, consume (`orders/services.py transition`) | order row → stock rows by product id (release: one by one, ascending; deliver: all up front) | Expiry takes the order with `skip_locked`, then the same path |
 | Shelf count / stock adjust (`inventory/services.py`) | one stock row | `held_quantity` is a plain read under that lock |
-| Basket writes (`basket/services.py`) | guest: session row → basket row; signed in: basket row; merge at sign-in: guest basket → customer basket | Reads stock, never locks it |
+| Basket writes (`basket/services.py`) | guest: session row → basket row; signed in: basket row; merge at sign-in: guest basket → customer basket | Reads stock, never locks it. Add/change first run lazy expiry (D-098) outside any transaction, like placement |
+| Lazy expiry on reads (`orders/lazy_expiry.py`): quote, product and meal-kit reads | none until something is overdue; then the expiry path above (`skip_locked`, one short transaction per order) | Catalogue reads check at most once per 30 s per process; never inside another transaction |
 | Address create / update / delete (`delivery/services.py`) | create: user row (FOR NO KEY UPDATE) → insert; update: address row; delete: address row (then Django sets orders' link to NULL) | Google is called **before** any lock |
 | Slot admin edits | slot row | — |
 

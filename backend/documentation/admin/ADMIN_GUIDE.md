@@ -90,7 +90,7 @@ Roles are groups. To give someone a role: **Accounts → Users →** click the u
 4. Click **Save** at the bottom of the list.
 
 Whole shillings only. The was-price must be higher than the price, or it is
-refused. Every price change is recorded with your name (**Auditlog → Log entries**).
+refused. Every price change is recorded with your name (**Audit log → Log entries**).
 Customers see the new price within about 30 seconds.
 
 ## Change stock
@@ -130,7 +130,9 @@ anything (those items were sold).
 
 **Unpaid orders.** A pay-now order holds its items for the payment time set in
 **Store settings** (default 30 minutes). After that it expires and the items
-come back automatically. A late payment never brings an expired order back.
+come back automatically: the shop does it when anyone opens a product or meal
+kit page, changes a basket or asks for a delivery quote. A late payment never
+brings an expired order back.
 
 Stock cannot go below 0; trying to remove more than is left shows an error and
 changes nothing. Every change is kept in **Inventory → Stock movements** with
@@ -176,10 +178,17 @@ unavailable on the website when any item is inactive or short of stock.
   order keeps its items reserved. After that the order expires and the items go
   back on sale. "Pay on delivery" orders keep their items until delivered or
   cancelled.
+- **Max open orders** (1–20, default 5): how many open orders one customer may
+  have at once (waiting for payment, confirmed, being prepared or out for
+  delivery). A customer at the limit is asked to wait until an order is
+  delivered or cancelled. This stops one account holding the stock and the
+  delivery places.
 - **Dispatch point** (latitude and longitude) and **fast radius km**: not shown to
   customers. A pin in a *fast* zone must be within this straight-line distance of
   the dispatch point. **Set the dispatch point before using fast zones**: without
-  it, no address can be saved in a fast zone. The demo seed can fill a sample
+  it, no address can be saved, quoted or ordered in a fast zone. If you move the
+  dispatch point or change a zone's county, customers whose saved pin no longer
+  fits are asked to edit the pin at checkout. The demo seed can fill a sample
   point (Nairobi CBD).
 
 ## Delivery zones (Admin role)
@@ -239,16 +248,16 @@ customers never see notes), then click **Cancel these orders**. The items go
 back to the sellable stock straight away. Delivered orders cannot be cancelled.
 
 Unpaid pay-now orders expire when their payment time ends; you do not cancel
-those by hand. **Until the expiry job is scheduled (KI-043)** their items come
-back only when another customer orders the same product or when someone runs
-`manage.py expire_unpaid_orders` on the server. If a product shows sold out
-but is on the shelf, ask the developer to run that command.
+those by hand. Their items come back when anyone uses the shop (see **Unpaid
+orders** under *Change stock*); on the live server a scheduled job also runs
+`manage.py expire_unpaid_orders` every minute (set up at deployment).
 
-## Customers' saved addresses (view only)
-
-**Delivery → Addresses** shows the addresses customers saved, for support
-questions. Nobody can change them in admin: customers edit them in the shop,
-where the map pin is checked against the delivery area.
+**Customers' addresses.** There is no admin page for customers' saved
+addresses (owner decision D-098): you see the address on each order, copied as
+the customer gave it, with the **Open in Google Maps** link. Customers change
+their saved addresses in the shop, where the pin is checked. Every create,
+change or delete of a saved address is recorded in **Audit log → Log entries**
+with who and when, but not the address itself.
 
 ## Demo data (development and staging only)
 

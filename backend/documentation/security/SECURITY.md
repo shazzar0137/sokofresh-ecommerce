@@ -43,7 +43,7 @@ _Updated 2026-12-18 (Phase 6 WS-3: checkout, orders, holds; four independent rev
 | Order history and admin (Phase 6) | One status writer (`transition()`); history append-only (trigger); customers see status and time only (no notes, reasons or staff); admin orders are read-only, status changes only through permission-checked actions (`advance_order`, `cancel_order`), cancel reasons from a fixed list | `test_services.py`, `test_reads_and_admin.py`, `test_models.py` |
 | Abuse limits (Phase 6) | Per customer: 20 address saves/changes/deletes and 60 quotes per hour (both call Google), 10 order placements per hour (each holds stock); atomic PostgreSQL counters; reads do not count | `test_contract_draft.py`, `tests/security/test_rate_limits.py` |
 | Google Maps (Phase 6) | Server key only from `DJANGO_GOOGLE_MAPS_SERVER_KEY`; calls through `outbound_client()` (two allow-listed hosts); errors raised `from None` so the key-bearing URL never travels with them; `key=` masked by the log redactor; no Google call while placing an order; production refuses the fake backend outside CI | `test_geo.py`, `tests/integration/test_settings.py` |
-| Personal data in answers (Phase 6) | Checkout answers carry `Cache-Control: private, no-store`; logs hold no address text or pins; the admin shows customers by name or masked phone | `test_m8_review_fixes.py::test_checkout_answers_are_private_and_not_stored` |
+| Personal data in answers (Phase 6) | Checkout answers carry `Cache-Control: private, no-store`; logs hold no address text or pins (the address audit entry holds only actor, time, action and the address id); no admin page lists saved addresses (D-098); the admin shows customers by name or masked phone | `test_m8_review_fixes.py::test_checkout_answers_are_private_and_not_stored` |
 | Dependencies | Exact versions locked (`uv.lock`); pip-audit in CI | pip-audit run locally 2026-11-26: no known vulnerabilities |
 | Supply chain (CI) | GitHub Actions pinned to commit SHAs; read-only token; gitleaks checksum-verified | Workflow review |
 
@@ -63,9 +63,9 @@ _Updated 2026-12-18 (Phase 6 WS-3: checkout, orders, holds; four independent rev
 | Error tracking (Sentry with personal-data scrubbing) | Phase 8 |
 | Threat model and data classification | Phase 3/4 security task (`PROJECT_STATE/03_PENDING_WORK.md`) |
 | HSTS raised to one year; subdomains/preload | After HTTPS is stable on the real domain |
-| One customer can hold stock and slot places with many open orders (rate-limited to 10 placements an hour; pay-on-delivery holds last until staff act) | KI-044: owner/Architect decision on a per-customer open-order cap (needs a contract change) |
-| An expired pay-now hold on a sold-out product comes back only when someone places an order for it or `expire_unpaid_orders` runs | KI-043: owner decision (see `PROJECT_STATE/04_KNOWN_ISSUES.md`) |
-| Staff can view every customer's saved addresses and pins (support), reads not logged | KI-045: owner decision with KI-041 |
+| ~~One customer can hold stock and slot places with many open orders~~ | **Done (D-098/D-099, KI-044):** at most `max_open_orders` open orders per customer (default 5, 1–20), 409 `too_many_open_orders` counted under the basket lock |
+| Overdue pay-now holds must come back without waiting for an order | **Lazy expiry built (D-098, KI-043)** on basket writes, the quote and catalogue reads; Phase 8: also schedule `expire_unpaid_orders` every minute |
+| ~~Staff can view every customer's saved addresses and pins, reads not logged~~ | **Done (D-098, KI-045/KI-041):** saved-address admin removed and its permission revoked; staff see addresses only on orders; address create/change/delete audited with actor, time and id only |
 | The Google Maps server key must be restricted to the Geocoding and Routes APIs and the server's IP addresses | Phase 8 deployment checklist |
 
 ## Reporting a problem

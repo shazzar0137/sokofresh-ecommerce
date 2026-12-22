@@ -2,6 +2,19 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-3 backend, decisions D-098/D-099] - 2026-12-22 (`feature/phase-6-backend`, not merged)
+
+### Changed
+- Contract **v0.4.1** (D-099): the nine `501 not_implemented` responses removed (enum value kept); the quote answers 400 `basket_empty` and 422 `address_outside_zone` (CD-10: it re-checks county and fast radius like placement); placing an order answers 409 `too_many_open_orders` (with `limit`, `open_orders`, fresh `totals`), checked first among the 409s.
+- Overdue unpaid holds now expire lazily before basket adds/changes, the quote and product/meal-kit reads (catalogue at most once per 30 s per process; `DJANGO_LAZY_EXPIRY_CATALOGUE_INTERVAL_SECONDS`) (KI-043).
+
+### Added
+- `StoreSettings.max_open_orders` (1–20, default 5), in admin (KI-044).
+- Audit log entries for saved-address create/change/delete, with actor, time and id only (KI-041).
+
+### Removed
+- The saved-address admin page and the Staff/Admin permission to view saved addresses (revoked on role sync) (KI-045).
+
 ## [Phase 6 WS-3 backend, Milestones 1–8] - 2026-12-17 (`feature/phase-6-backend`, not merged)
 
 ### Fixed

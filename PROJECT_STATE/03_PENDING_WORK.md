@@ -80,7 +80,7 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [ ] Frontend Low items from the Phase 5 review: PERF-4 (repeated code in later chunks), QA-13 remainder (50-line limit not filled for real), SEC-4 (case variants of `/sign-in`), KI-028 (no write hold in other tabs during sign-in), KI-033 (second tab's header count; cause open).
 - [x] Frontend release gate: done on `bfc4e5c` (review §17–18); merged via PR #11.
 - [x] (done, see above) **Frontend:** build F-1…F-10 against contract v0.3.1; send `X-Turnstile-Token`; review the provisional basket error wording in `src/api/errors.ts`; use `store-settings.has_demo_data` (FB-2).
-- [ ] Phase 8: schedule `purge_unverified_accounts` and `purge_guest_baskets` daily (host cron), next to `purge_expired_cache` hourly; schedule `clearsessions`.
+- [ ] Phase 8: schedule `purge_unverified_accounts` and `purge_guest_baskets` daily (host cron), next to `purge_expired_cache` hourly; schedule `clearsessions`. **Deployment requirement (D-098):** schedule `expire_unpaid_orders` every minute; lazy expiry (KI-043) is the safety net, not the only path.
 - [ ] Backend Low items from the Phase 5 reviews (completion report §Outstanding): BSEC-4 permission re-grants, pytest-randomly not installed, global network guard for tests, basket smoke checks through the rewrite.
 - [x] **Owner:** P5-MFA and P5-DEL decided (D-081: own PR, Phase 6 Stage 0; D-082: Phase 7).
 - [ ] Integration-review Low items left open (report §7): BSEC-2/3/4/8/9, INT-6, API-5..8, PERF-4..8. **Done by the Phase 5 frontend:** A11Y-3, A11Y-4/API-9, INT-3, INT-5, INT-7, QA-5/11/12, PERF-1; API-4 partly (new basket and allauth mocks follow the backend and are validated against the contract; older catalogue mock differences not re-checked). INT-8/FSEC-3: only the title "error wording" is recorded; basket and sign-in wording was reviewed (UX-10), the original detail could not be found.
@@ -95,9 +95,11 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [x] **WS-3 M6** race-for-last-item test + deterministic negative control (2026-12-18; 20/20 runs).
 - [x] **WS-3 M7** order reads and staff admin (2026-12-18).
 - [x] **WS-3 M8** (2026-12-18): HTTP race in Real-stack CI, four reviews, fixes, completion report (`backend/documentation/quality/PHASE_6_WS3_BACKEND_REPORT.md`).
-- [ ] **Owner:** KI-043 (expired holds without a scheduler: lazy expiry on basket/quote/catalogue, schedule the command now, or both), KI-044 (open-order cap), KI-045 (staff view of addresses); merge PR #17.
-- [ ] **Architect:** contract v0.4.1 (remove the 501 entries; add the quote's agreed 400 `basket_empty` to the generated file) as its own small PR; re-measure the JS budget after PR #16 and PR #17 are in main.
-- [ ] **Architect: CD-10 proposal** — quote re-checks the fast radius and answers 422 `address_outside_zone` (KI-040). Owner/Architect: address audit (KI-041). Restrict the production Maps key to Geocoding + Routes and the server IPs (deploy, Phase 8).
+- [x] **Owner (2026-12-18, D-098):** KI-043 lazy expiry, KI-044 open-order cap (5), KI-045 address admin removed, KI-041 address audit — built in PR #17. **Still open: owner merges PR #17.**
+- [x] **Architect (D-099):** contract v0.4.1 built in PR #17 (501s removed; quote 400 `basket_empty` and 422 `address_outside_zone`; C-7 409 `too_many_open_orders`). Re-measure the JS budget after PR #16 and PR #17 are in main (still open).
+- [x] CD-10 accepted and built (KI-040); address audit built (KI-041).
+- [ ] Restrict the production Maps key to Geocoding + Routes and the server IPs (deploy, Phase 8).
+- [ ] **Frontend (WS-4), D-099:** regenerate types after PR #17; show `too_many_open_orders` with a link to the order list; handle `address_outside_zone` on the quote step; acknowledge contract v0.4.1.
 - [ ] Re-measure the first-view JS budget after PR #16 and the WS-3 PR are both in main (Architect note).
 - [ ] Frontend (WS-4): review placeholder wording for the v0.4.0 error codes in `frontend/src/api/errors.ts` (server codes now derived from `USER_MESSAGES` minus client codes, to stay under the JS budget).
 - [ ] WS-2: first-view JS is 169.9 KB of 170 KB on `feature/phase-6-backend` (was just under on `main`); little room left.

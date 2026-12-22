@@ -1,6 +1,6 @@
 # Phase 6 WS-3 backend: completion report
 
-_2026-12-18. Branch `feature/phase-6-backend`, draft PR #17 (base `main`). Written by the WS-3 backend session; reviews by four independent specialist agents that did not write the code._
+_2026-12-18, updated 2026-12-22 (D-098/D-099 built). Branch `feature/phase-6-backend`, draft PR #17 (base `main`). Written by the WS-3 backend session; reviews by four independent specialist agents that did not write the code._
 
 ## 1. Result
 
@@ -10,7 +10,7 @@ Checkout and orders work end to end on the backend, and the Phase 6 exit criteri
   - In the test suite: 10 customers, real threads and database connections, CSRF on, a test-only gate that proves every request queued at the stock lock. Exactly one order, nine `out_of_stock`. **20 of 20 runs** pass.
   - A deterministic negative control finds several winners on every run. Removing the real stock lock makes the race test fail.
   - **Over real HTTP in Real-stack CI** (`next start` → Django, production settings): ten customers sign in for real and all ten orders are in flight together. One order wins, nine get `out_of_stock`, stock is 0 and the history adds up.
-- **Every contract v0.4.0 endpoint is built:** addresses (C-1…C-4), quote (C-5), slots (C-6), place order with idempotency (C-7), the order list (C-8) and order detail (C-9). Store settings show the payment hold (C-10). The generated contract is unchanged.
+- **Every contract endpoint is built (v0.4.0, now v0.4.1):** addresses (C-1…C-4), quote (C-5), slots (C-6), place order with idempotency (C-7), the order list (C-8) and order detail (C-9). Store settings show the payment hold (C-10). The generated contract changed only as v0.4.1 agreed (D-099).
 - **Staff can run orders in Django admin:**
   - read-only screens, a map link and the status history;
   - actions that go through the one status writer;
@@ -34,13 +34,13 @@ Checkout and orders work end to end on the backend, and the Phase 6 exit criteri
 
 | Check | Result |
 |---|---|
-| Backend tests | **1394 passed** (local, PostgreSQL 16, 2026-12-18). CI pytest on every push |
+| Backend tests | **1429 passed** (local, PostgreSQL 16, 2026-12-22, after D-098/D-099; was 1394 at M8). CI pytest on every push |
 | Race test | 20/20 runs each time; the QA reviewer ran it 3 more times (32 passed each, about 32 s) |
 | Real-stack HTTP race | Passed in CI on `d796eaf` and `fdfc079` (0.29 s for 10 parallel orders); the overlap evidence was added after the QA review |
 | Coverage (QA reviewer, `coverage` on orders/delivery/inventory) | 93% with branches; the remaining gaps are listed in the QA findings and mostly closed in M8 |
 | Mutation checks (QA reviewer) | 6 asked for, 5 extra. After M8, all 11 are caught: the three that survived (exact hold end in both queries, exact slot cut-off) by the new boundary tests, and (d) by a unit test that pins the history shape (the serializer used to be the only gate). g, h and k were re-checked here after the fix |
 | Lint / format | ruff clean |
-| Migrations | `makemigrations --check` clean; new migrations applied up, down and up again on a clean database |
+| Migrations | `makemigrations --check` clean; new migrations (incl. store 0005, 2026-12-22) applied up, down and up again on a clean database |
 | Contract | `spectacular --fail-on-warn` output identical to `shared/contracts/openapi.yaml` |
 | Frontend (changed only in M2: error messages, types, fixtures) | CI lint, types, contract, unit, build and the first-view budget check green; budget measured locally after merging `main`: 164.5 KB (ceiling 170) |
 | CI | All 12 checks green on `fdfc079`; this commit is checked before hand-over |
@@ -63,21 +63,19 @@ Four final reviews over the whole branch:
 | Architecture and contract (`architecture-critic`) | 1 | H1 (same as SEC-102). The generated contract lacks the quote's agreed 400 `basket_empty`. Lock order was written three ways. Quote and placement repeat the same rules. Phase 7 readiness. `no-store`. The Maps key variable name. SECURITY.md | H1: **KI-043**. One authoritative lock-order table now. A test now pins quote total = placement total and `has_stock_problems` ⇔ 409. `no-store`, the key name (`DJANGO_GOOGLE_MAPS_SERVER_KEY`), SECURITY.md and stale documents fixed. The contract fix goes into the **v0.4.1 proposal** (§5) |
 | QA and test quality (`general-purpose`) | 0 | Exact boundaries untested (hold end in the database queries, slot cut-off); placement's slot count rested on one test; no proof the HTTP race requests overlapped; a wall-clock assertion | All fixed with tests; the three surviving mutations are now caught. The HTTP race now reports and checks how many orders were in flight together |
 
-## 5. Decisions needed (not changed silently, D-093 condition 5)
+## 5. Decisions (taken 2026-12-18, built 2026-12-22)
 
-1. **KI-043 (owner): expired pay-now holds without a scheduler.**
-   - Today an expired hold returns stock only when someone places an order with that product, or when `expire_unpaid_orders` runs. A sold-out product cannot be added to a basket, so it can stay "sold out" while it is on the shelf.
-   - Options:
-     - (a) run lazy expiry before basket writes, the quote and catalogue stock reads;
-     - (b) schedule the command every minute from Phase 6;
-     - (c) both.
-2. **KI-044 (owner and Architect):** a per-customer cap on open orders. It needs a new 409 code, so a contract change.
-3. **KI-045 (owner):** whether Staff keep the view of all saved addresses (with KI-041, the address audit).
-4. **Contract v0.4.1 (Architect, frontend acknowledges).** Remove the 501 `not_implemented` entries from the nine operations, and add the agreed 400 `basket_empty` to `POST /delivery/quote` in the generated file. `not_implemented` stays in the code enum. Proposed change-log row:
+The five questions this section raised were decided by the owner (**D-098**) and the Architect (**D-099**, integration review §1.8) and built in this PR before hand-over:
 
-   > | 2026-12-18 | **v0.4.1** (no path, field or success shape changed): every v0.4.0 endpoint is built, so **501 `not_implemented`** is removed from all nine checkout operations; `not_implemented` stays in the `ProblemDetail.code` enum (unused). The generated contract gains the agreed **400 `basket_empty`** on `POST /delivery/quote` (C-5, CD-9: already in the table and already sent). Regenerate types; no frontend code change expected | CD-7 fulfilled; Architect agreement; frontend acknowledged |
+| Question | Decision | Built |
+|---|---|---|
+| KI-043 expired holds without a scheduler | (a) lazy expiry | `apps/orders/lazy_expiry.py`: one indexed EXISTS; only if something is overdue, `expire_overdue()` (skip_locked, release exactly once). Runs before basket add/change and the quote; on product and meal-kit reads at most once per 30 s per process (`DJANGO_LAZY_EXPIRY_CATALOGUE_INTERVAL_SECONDS`). A failure is logged and never breaks the request. Scheduled `expire_unpaid_orders` = Phase 8 requirement |
+| KI-044 open-order cap | 5 per customer, store setting 1–20 | `StoreSettings.max_open_orders` (+ DB CHECK, admin). Open = awaiting payment and not overdue, confirmed, preparing, out for delivery. 409 `too_many_open_orders` after the replay and the 422s, first among the 409s, counted under the basket-row lock, body adds `limit`, `open_orders`, fresh `totals`. Parallel placements at the cap tested |
+| KI-045 staff view of addresses | Only through orders | Address admin removed; `delivery.view_address` revoked from Staff and Admin by the role sync |
+| KI-041 address audit | Log the change, not the address | Audit entry on create/change/delete: actor, time, action, `Address <public id>`; `changes` empty |
+| Contract v0.4.1 / KI-040 (CD-10) | One version, no path/field/success change | 501s removed (enum value kept); quote 400 `basket_empty` and 422 `address_outside_zone` (re-checks county and fast radius like placement); C-7 409 `too_many_open_orders`; `CONTRACTS.md` change log row |
 
-5. **KI-040 (Architect):** the CD-10 proposal for the quote to re-check the fast radius. **KI-041 (owner):** the address audit.
+Frontend action (D-099, WS-4): regenerate types (done in this PR for `schema.d.ts`, plus a placeholder message), link `too_many_open_orders` to the order list, and handle `address_outside_zone` on the quote step.
 
 ## 6. Known limitations and notes
 
@@ -89,7 +87,7 @@ Four final reviews over the whole branch:
 
 ## 7. Merge steps (owner)
 
-1. Read the decisions in §5. None of them blocks merging: the current behaviour is safe (it never oversells), and the open items are recorded.
+1. §5 lists the decisions built before hand-over (D-098, D-099); nothing is waiting on the owner except the merge.
 2. Check that PR #17 shows all checks green on its latest commit.
 3. Mark the PR ready for review if it is still a draft, then **Merge pull request → Create a merge commit**. Do not squash or rebase.
-4. After merging, the Architect re-measures the JS budget with PR #16, and the v0.4.1 contract change goes in as its own small PR once agreed.
+4. After merging, the Architect re-measures the JS budget with PR #16; WS-4 acknowledges contract v0.4.1 and adds the two screens' handling (D-099). Phase 8 must schedule `expire_unpaid_orders`.

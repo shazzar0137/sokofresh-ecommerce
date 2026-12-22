@@ -73,12 +73,12 @@ Every error from `/api/v1/` and `/_allauth/` paths that Django itself produces (
 | 503 | `service_unavailable` | Database unreachable (health check, and any API request since Phase 4); `Retry-After: 5` |
 | any | `error` | Fallback for an unexpected API exception type |
 | 409 | `item_unavailable`, `insufficient_stock`, `quantity_limit`, `basket_full` | Basket (Phase 5) |
-| 400 | `basket_empty`, `idempotency_key_invalid` | Place order (v0.4.0) |
-| 409 | `zone_unavailable`, `payment_timing_unavailable`, `out_of_stock`, `slot_full`, `slot_unavailable`, `price_changed` | Place order (with `totals`; `out_of_stock` also `lines`); `zone_unavailable` also on addresses and the quote |
+| 400 | `basket_empty`, `idempotency_key_invalid` | Place order; `basket_empty` also on the quote |
+| 409 | `too_many_open_orders`, `zone_unavailable`, `payment_timing_unavailable`, `out_of_stock`, `slot_unavailable`, `slot_full`, `price_changed` | Place order (with `totals`; `too_many_open_orders` also `limit`, `open_orders`; `out_of_stock` also `lines`); `zone_unavailable` also on addresses and the quote |
 | 409 | `address_limit` | More than 20 saved addresses |
-| 422 | `address_outside_zone` | Pin does not fit the zone (with `pin_county`) |
+| 422 | `address_outside_zone` | Pin does not fit the zone (with `pin_county`): saving an address, the quote and placing an order |
 | 422 | `idempotency_key_reused` | Same `Idempotency-Key`, different order request |
-| 501 | `not_implemented` | Not sent any more (every v0.4.0 endpoint is built); still listed in the generated contract until v0.4.1 (Architect) |
+| 501 | `not_implemented` | Never sent (every checkout endpoint is built); kept in the code enum only (v0.4.1) |
 | 503 | `geo_unavailable` | Map check unavailable when saving an address |
 
 The complete list is published as an enum on `ProblemDetail.code` in the contract (from `PROBLEM_CODES` in `apps/core/exceptions.py`); a new code must be added there.
@@ -92,7 +92,7 @@ No sign-in. GET (and HEAD, OPTIONS) only; other methods are 405. Shapes: the con
 | Path | Returns | Notes |
 |---|---|---|
 | `GET /api/v1/categories` | Active categories in display order | Plain array (short list) |
-| `GET /api/v1/products` | Active products in active categories, paginated | `category` (slug; unknown → empty list), `q` (2–100 characters; English and Swahili product and category names; words of 4+ letters tolerate small typos), `ordering` (`featured` default, `price`, `-price`, `name`). Out-of-stock products are listed |
+| `GET /api/v1/products` | Active products in active categories, paginated (product and meal-kit reads first return overdue unpaid order holds, at most once every 30 s per server process; D-098) | `category` (slug; unknown → empty list), `q` (2–100 characters; English and Swahili product and category names; words of 4+ letters tolerate small typos), `ordering` (`featured` default, `price`, `-price`, `name`). Out-of-stock products are listed |
 | `GET /api/v1/products/{slug}` | Product detail with images and farm/supplier profile | 404 when hidden or unknown |
 | `GET /api/v1/meal-kits` | Active kits with items, separate total, saving, availability, paginated | Kits containing a hidden product are hidden |
 | `GET /api/v1/meal-kits/{slug}` | One kit | 404 when hidden |
@@ -116,9 +116,9 @@ Guests and signed-in customers. Writes need `X-CSRFToken`, guests included. Ever
 
 Rules: prices and totals always come from the catalogue (never from the request); stock is checked across the whole basket (kits count their items) but **never reserved**; unavailable lines stay in the basket but are not counted; warnings explain what changed (`unavailable`, `limited_stock`, `price_changed`, `zone_unavailable`, `basket_merged`). At sign-in the guest basket is merged into the account basket (quantities added and capped; the most recently changed basket's area wins). Limit: 60 basket writes per minute. A guest basket lives **30 days since its last change** (every write restarts the session's 30 days, D-078); idle guest baskets are deleted by `purge_guest_baskets`. `insufficient_stock` / `limited_stock` give an exact number only at or below the low-stock number (D-079). An inactive delivery area is ignored with a warning (`zone_unavailable`).
 
-## Endpoints (Phase 6: checkout and orders, contract v0.4.0, agreed)
+## Endpoints (Phase 6: checkout and orders, contract v0.4.1)
 
-Signed-in customers only; writes need `X-CSRFToken`. **Built:** addresses, quote, slots (Milestone 3); placing an order, `POST /orders` (Milestone 5); the order list and order detail (Milestone 7). Every v0.4.0 endpoint is built; the `501 not_implemented` entries still in the generated contract are to be removed with the Architect in Milestone 8. Per customer and hour: 20 address saves/changes/deletes, 60 quotes and 10 order placements (429). Checkout answers carry `Cache-Control: private, no-store`. Shapes, statuses and examples: the contract; semantics: `shared/documentation/CONTRACTS.md` ("Phase 6: contract v0.4.0").
+Signed-in customers only; writes need `X-CSRFToken`. **Built:** addresses, quote, slots (Milestone 3); placing an order, `POST /orders` (Milestone 5); the order list and order detail (Milestone 7). Every endpoint is built (v0.4.1 removed the 501 entries). Per customer and hour: 20 address saves/changes/deletes, 60 quotes and 10 order placements (429). At most `max_open_orders` open orders per customer (store setting, default 5): 409 `too_many_open_orders`. The quote re-checks the saved pin like placement (422 `address_outside_zone`). Basket adds/changes, the quote and catalogue reads return overdue unpaid holds first (D-098); `manage.py expire_unpaid_orders` must also run on a schedule in production (Phase 8). Checkout answers carry `Cache-Control: private, no-store`. Shapes, statuses and examples: the contract; semantics: `shared/documentation/CONTRACTS.md` ("Phase 6: contract v0.4.0, now v0.4.1").
 
 | Method and path | Purpose |
 |---|---|
