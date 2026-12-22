@@ -46,7 +46,8 @@ PROBLEM_DETAIL_SCHEMA: dict[str, Any] = {
             "description": (
                 "On every 409 from `POST /orders`: the totals recalculated now from the "
                 "basket, today's prices and the delivery fee. `delivery_fee_kes` and "
-                "`total_kes` are null on `zone_unavailable` (no fee can be worked out)."
+                "`total_kes` are null on `zone_unavailable`, and on `too_many_open_orders` "
+                "when the zone is not available (no fee can be worked out)."
             ),
         },
         "lines": {
@@ -55,6 +56,24 @@ PROBLEM_DETAIL_SCHEMA: dict[str, Any] = {
             "description": (
                 "Only on `out_of_stock`: every basket line that cannot be supplied in full."
             ),
+        },
+        "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "description": (
+                "Only on `too_many_open_orders`: the most open orders one customer may have "
+                "(store setting)."
+            ),
+            "example": 5,
+        },
+        "open_orders": {
+            "type": "integer",
+            "minimum": 0,
+            "description": (
+                "Only on `too_many_open_orders`: the customer's open orders now (waiting for "
+                "payment and not yet overdue, confirmed, being prepared, out for delivery)."
+            ),
+            "example": 5,
         },
         "pin_county": {
             "type": "string",

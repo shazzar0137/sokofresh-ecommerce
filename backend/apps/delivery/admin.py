@@ -1,5 +1,5 @@
-"""Django admin for delivery zones and slots (Admin role edits, Staff can view)
-and customers' saved addresses (read-only)."""
+"""Django admin for delivery zones and slots (Admin role edits, Staff can view).
+Customers' saved addresses have no admin page (D-098)."""
 
 from django.contrib import admin
 from django.db.models import Count
@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from apps.core.admin_mixins import MarkAsRealMixin, SlugLockedOnChangeMixin
 
-from .models import Address, DeliverySlot, DeliveryZone
+from .models import DeliverySlot, DeliveryZone
 from .quote import active_orders_q
 
 
@@ -108,34 +108,5 @@ class DeliverySlotAdmin(MarkAsRealMixin, admin.ModelAdmin):
         return False  # switch a slot off instead (orders point at it)
 
 
-@admin.register(Address)
-class AddressAdmin(admin.ModelAdmin):
-    """Customers' saved addresses, read-only (support questions). Customers
-    change them in the shop; the pin check runs only there."""
-
-    list_display = ("__str__", "zone", "county", "created_at")
-    list_filter = ("county", "zone")
-    search_fields = ("label", "address_text", "landmark")
-    readonly_fields = (
-        "public_id",
-        "customer",
-        "label",
-        "address_text",
-        "landmark",
-        "latitude",
-        "longitude",
-        "place_id",
-        "zone",
-        "county",
-        "created_at",
-        "updated_at",
-    )
-
-    def has_add_permission(self, request) -> bool:
-        return False
-
-    def has_change_permission(self, request, obj=None) -> bool:
-        return False
-
-    def has_delete_permission(self, request, obj=None) -> bool:
-        return False
+# No admin page for customers' saved addresses (D-098, KI-045): staff see the
+# address copied onto each order (orders admin, with a map link).

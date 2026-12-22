@@ -25,7 +25,7 @@ from apps.store.models import StoreSettings
 
 from .geo import GeoUnavailable, get_geo_service
 from .models import Address, DeliverySlot, DeliveryZone
-from .services import CheckoutError, field_error
+from .services import CheckoutError, ensure_pin_still_fits, field_error
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +100,7 @@ def quote(customer, address_id) -> dict:
     totals = basket_services.requested_totals(view)
     if totals.line_count == 0:
         raise CheckoutError(400, "basket_empty", "Your basket is empty.")
+    ensure_pin_still_fits(address, zone)  # CD-10 (D-099): the same check as placement
     if not zone.is_active:
         raise CheckoutError(409, "zone_unavailable", "We don't deliver to this area at the moment.")
     fee, threshold = basket_services.delivery_fee(zone, totals.subtotal_kes)

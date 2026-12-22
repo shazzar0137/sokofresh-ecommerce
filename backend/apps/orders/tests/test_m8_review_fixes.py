@@ -418,3 +418,66 @@ def test_shelf_count_input_is_checked(value, code):
     with pytest.raises(stock.StockError) as caught:
         stock.set_stock_from_count(item, value)
     assert caught.value.code == code
+
+
+# --- D-099 / CD-10: the quote re-checks the saved pin like placement ---------------------------
+
+
+def _quote(client, address):
+    return client.post(
+        "/api/v1/delivery/quote",
+        {"address": str(address.public_id)},
+        content_type="application/json",
+    )
+
+
+def test_the_quote_refuses_a_pin_whose_zone_moved_county(client, customer, zone):
+    from apps.delivery.models import DeliveryZone
+
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, zone)
+    DeliveryZone.objects.filter(pk=zone.pk).update(county="kiambu")
+    response = _quote(client, address)
+    assert response.status_code == 422
+    assert response.json()["code"] == "address_outside_zone"
+    assert response.json()["pin_county"] == "nairobi"
+
+
+def test_the_quote_refuses_a_pin_outside_the_fast_radius(client, customer):
+    from decimal import Decimal
+
+    store(
+        dispatch_latitude=Decimal("-1.286389"),
+        dispatch_longitude=Decimal("36.817223"),
+        fast_radius_km=5,
+    )
+    fast = DeliveryZoneFactory(
+        slug="cbd", county="nairobi", mode="fast", eta_min_minutes=45, eta_max_minutes=90
+    )
+    put_in_basket(customer, product(), 1)
+    far = make_address(customer, fast, latitude=Decimal("-1.400000"))  # about 13 km out
+    near = make_address(customer, fast, latitude=Decimal("-1.283000"))
+    assert _quote(client, far).json()["code"] == "address_outside_zone"
+    assert _quote(client, near).status_code == 200
+
+
+def test_quote_and_placement_agree_on_a_pin_that_no_longer_fits(client, customer, zone):
+    """A quote never promises what placement refuses (CD-10)."""
+    from apps.delivery.models import DeliveryZone
+
+    put_in_basket(customer, product(), 1)
+    address = make_address(customer, zone)
+    slot = make_slot(zone)
+    DeliveryZone.objects.filter(pk=zone.pk).update(county="machakos")
+    quote = _quote(client, address).json()
+    placed = place(client, body_for(address, slot=slot, total=250)).json()
+    assert quote["code"] == placed["code"] == "address_outside_zone"
+
+
+def test_the_quote_says_basket_empty_before_checking_the_pin(client, customer, zone):
+    from apps.delivery.models import DeliveryZone
+
+    address = make_address(customer, zone)
+    DeliveryZone.objects.filter(pk=zone.pk).update(county="kiambu")
+    response = _quote(client, address)
+    assert response.status_code == 400 and response.json()["code"] == "basket_empty"

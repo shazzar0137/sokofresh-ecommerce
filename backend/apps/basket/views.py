@@ -21,6 +21,7 @@ from rest_framework.views import APIView
 from apps.catalogue.models import MealKit, Product
 from apps.core.exceptions import problem_response
 from apps.core.ratelimit import AnonAtomicThrottle, BasketWriteThrottle, UserAtomicThrottle
+from apps.orders import lazy_expiry
 
 from . import services
 from .serializers import (
@@ -217,6 +218,7 @@ class BasketLinesView(BasketAPIView):
     def post(self, request: Request) -> Response:
         data = AddLineSerializer(data=request.data)
         data.is_valid(raise_exception=True)
+        lazy_expiry.before_stock_change()  # D-098: overdue holds come back before stock is read
         values = data.validated_data
         if values.get("product"):
             item = (
@@ -259,6 +261,7 @@ class BasketLineView(BasketAPIView):
     def patch(self, request: Request, line_id) -> Response:
         data = UpdateLineSerializer(data=request.data)
         data.is_valid(raise_exception=True)
+        lazy_expiry.before_stock_change()  # D-098
         basket = services.set_quantity(request, line_id, data.validated_data["quantity"])
         return self.basket_response(request, basket)
 

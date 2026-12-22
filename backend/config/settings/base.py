@@ -274,7 +274,7 @@ SPECTACULAR_SETTINGS = {
         "they are not in this file. Their paths, payloads and errors are documented "
         "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.4.0",
+    "VERSION": "0.4.1",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
@@ -364,6 +364,12 @@ OUTBOUND_HTTP_TIMEOUT_SECONDS = env.float("OUTBOUND_HTTP_TIMEOUT_SECONDS", defau
 # Development and tests use the fake (no network). Production needs
 # GoogleGeoService and a server key (prod.py); CI may use the fake under a flag.
 GEO_BACKEND = env("GEO_BACKEND", default="apps.delivery.geo.FakeGeoService").strip()
+# D-098 (KI-043): catalogue reads return overdue pay-now holds at most this often
+# per process (basket writes and the quote always check). apps/orders/lazy_expiry.py
+LAZY_EXPIRY_CATALOGUE_INTERVAL_SECONDS = env.int(
+    "DJANGO_LAZY_EXPIRY_CATALOGUE_INTERVAL_SECONDS", default=30
+)
+
 # Environment variable DJANGO_GOOGLE_MAPS_SERVER_KEY (plan Appendix A step 7).
 GOOGLE_MAPS_SERVER_KEY = env("DJANGO_GOOGLE_MAPS_SERVER_KEY", default="")
 

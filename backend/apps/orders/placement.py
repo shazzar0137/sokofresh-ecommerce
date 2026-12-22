@@ -40,6 +40,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.basket import services as basket_services
@@ -48,7 +49,7 @@ from apps.catalogue import services as catalogue
 from apps.catalogue.models import MealKit, Product
 from apps.delivery.models import Address, DeliverySlot, DeliveryZone
 from apps.delivery.quote import active_orders_q
-from apps.delivery.services import CheckoutError, field_error, within_fast_radius
+from apps.delivery.services import CheckoutError, ensure_pin_still_fits, field_error
 from apps.inventory import services as stock
 from apps.inventory.services import stock_view
 from apps.store.models import StoreSettings
@@ -291,20 +292,26 @@ def _place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> 
         zone = address.zone
         slot = _slot_field(zone, data.get("slot"))
 
-        # 3d. The saved pin still fits its zone (no Google call while placing).
-        if address.county != zone.county or (
-            zone.mode == DeliveryZone.Mode.FAST
-            and not within_fast_radius(address.latitude, address.longitude)
-        ):
-            raise CheckoutError(
-                422,
-                "address_outside_zone",
-                f"This address no longer fits {zone.name}. Edit the pin or choose another area.",
-                {"pin_county": address.county},
-            )
+        # 3d. The saved pin still fits its zone (no Google call while placing); the
+        # quote runs the same check (CD-10).
+        ensure_pin_still_fits(address, zone)
 
         # 3e. The 409s, in the contract's order, each with the totals.
         store = StoreSettings.current()
+        # D-098/D-099 (KI-044): counted under the basket row lock, so two parallel
+        # placements by one customer cannot both slip under the cap.
+        open_now = open_order_count(customer)
+        if open_now >= store.max_open_orders:
+            _refuse(
+                _Problem(
+                    409,
+                    "too_many_open_orders",
+                    f"You already have {open_now} open orders. Wait for one to be delivered "
+                    "or cancel one, then try again.",
+                    {"limit": store.max_open_orders, "open_orders": open_now},
+                ),
+                _totals(lines, zone if zone.is_active else None),
+            )
         if not zone.is_active:
             _refuse(
                 _Problem(409, "zone_unavailable", "We don't deliver to this area at the moment."),
@@ -378,6 +385,20 @@ def _place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> 
         BasketLine.objects.filter(basket=basket).delete()
         basket.save(update_fields=["updated_at"])
     return Placed(order, created=True)
+
+
+def open_order_count(customer) -> int:
+    """D-099: open = waiting for payment and not yet overdue, confirmed, being
+    prepared or out for delivery."""
+    now = timezone.now()
+    return (
+        Order.objects.filter(customer=customer)
+        .filter(
+            Q(status__in=(S.CONFIRMED, S.PREPARING, S.OUT_FOR_DELIVERY))
+            | Q(status=S.AWAITING_PAYMENT, reserved_until__gt=now)
+        )
+        .count()
+    )
 
 
 def _basket_product_ids(customer) -> set[int]:

@@ -7,8 +7,8 @@ permissions, so anything the owner grants by hand in admin is kept.
 - Staff: manage products, images, meal kits, categories, farms/suppliers and
   stock; view store settings, zones, stock history and the audit log.
 - Admin: the same plus editing store settings, delivery zones and slots.
-- Phase 6: both may view delivery slots and customers' saved addresses
-  (support); addresses cannot be changed in admin.
+- Phase 6: both may view delivery slots. Customers' saved addresses have no
+  admin page (D-098, KI-045): staff see the address copied onto each order.
 - Both may view customers' baskets (Phase 5); nobody can change them in admin.
 - Phase 6 orders: both may view orders and move them along or cancel them,
   only through admin actions (``advance_order``, ``cancel_order``); nobody can
@@ -28,7 +28,7 @@ STAFF_PERMISSIONS = {
     },
     "inventory": {"stocklevel": ("view", "change"), "stockmovement": ("view",)},
     "store": {"storesettings": ("view",)},
-    "delivery": {"deliveryzone": ("view",), "deliveryslot": ("view",), "address": ("view",)},
+    "delivery": {"deliveryzone": ("view",), "deliveryslot": ("view",)},
     "auditlog": {"logentry": ("view",)},
     # Phase 5: baskets are read-only for everyone (support questions).
     "basket": {"basket": ("view",), "basketline": ("view",)},
@@ -71,7 +71,25 @@ def _grant(group_name: str, pairs: list[tuple[str, str]]) -> None:
             group.permissions.add(permission)
 
 
+# Taken back from both roles (granted by earlier versions; D-098, KI-045).
+REVOKED = [("delivery", "view_address")]
+
+
+def _revoke(group_name: str, pairs: list[tuple[str, str]]) -> None:
+    from django.contrib.auth.models import Group, Permission
+
+    group = Group.objects.filter(name=group_name).first()
+    if group is None:
+        return
+    for app_label, codename in pairs:
+        group.permissions.remove(
+            *Permission.objects.filter(content_type__app_label=app_label, codename=codename)
+        )
+
+
 def sync_role_permissions(sender=None, **kwargs) -> None:
     staff = _codenames(STAFF_PERMISSIONS)
     _grant("Staff", staff)
     _grant("Admin", staff + _codenames(ADMIN_EXTRA))
+    for role in ("Staff", "Admin"):
+        _revoke(role, REVOKED)

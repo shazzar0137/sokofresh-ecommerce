@@ -103,6 +103,23 @@ def _lock_customer(customer) -> None:
     get_user_model().objects.select_for_update(no_key=True).filter(pk=customer.pk).first()
 
 
+def ensure_pin_still_fits(address: Address, zone: DeliveryZone) -> None:
+    """A saved pin may stop fitting its zone after it was checked: staff can move a
+    zone to another county, switch it to fast or move the dispatch point. Placement
+    and the quote (CD-10, D-099) both refuse with 422 ``address_outside_zone``, so a
+    quote never promises what placement refuses. No Google call."""
+    if address.county != zone.county or (
+        zone.mode == DeliveryZone.Mode.FAST
+        and not within_fast_radius(address.latitude, address.longitude)
+    ):
+        raise CheckoutError(
+            422,
+            "address_outside_zone",
+            f"This address no longer fits {zone.name}. Edit the pin or choose another area.",
+            {"pin_county": address.county},
+        )
+
+
 def _refuse_if_at_limit(customer) -> None:
     if Address.objects.filter(customer=customer).count() >= MAX_ADDRESSES_PER_CUSTOMER:
         raise CheckoutError(
@@ -110,6 +127,28 @@ def _refuse_if_at_limit(customer) -> None:
             "address_limit",
             f"You can save up to {MAX_ADDRESSES_PER_CUSTOMER} addresses. Delete one first.",
         )
+
+
+def audit_address(address: Address, actor, action: str) -> None:
+    """D-098 (KI-041): record that an address was created, changed or deleted, by
+    whom and when, with the address id only. The street, landmark, label, pin and
+    place id are never copied into the log (written in the same transaction)."""
+    from auditlog.models import LogEntry
+    from django.contrib.contenttypes.models import ContentType
+
+    LogEntry.objects.create(
+        content_type=ContentType.objects.get_for_model(Address),
+        object_pk=str(address.pk),
+        object_id=address.pk,
+        object_repr=f"Address {address.public_id}",
+        action={
+            "create": LogEntry.Action.CREATE,
+            "update": LogEntry.Action.UPDATE,
+            "delete": LogEntry.Action.DELETE,
+        }[action],
+        changes=None,
+        actor=actor,
+    )
 
 
 def create_address(customer, data: dict) -> Address:
@@ -123,7 +162,7 @@ def create_address(customer, data: dict) -> Address:
     with transaction.atomic():
         _lock_customer(customer)
         _refuse_if_at_limit(customer)
-        return Address.objects.create(
+        address = Address.objects.create(
             customer=customer,
             label=data.get("label", ""),
             address_text=data["address_text"],
@@ -134,6 +173,8 @@ def create_address(customer, data: dict) -> Address:
             zone=zone,
             county=zone.county,
         )
+        audit_address(address, customer, "create")
+        return address
 
 
 def customer_address(customer, public_id) -> Address:
@@ -201,6 +242,7 @@ def update_address(customer, public_id, data: dict) -> Address:
                 locked.zone = zone
                 locked.county = zone.county
             locked.save()
+            audit_address(locked, customer, "update")
         locked.zone = zone if moving else address.zone
         return locked
     raise CheckoutError(
@@ -224,6 +266,7 @@ def delete_address(customer, public_id) -> None:
         )
         if address is None:  # deleted meanwhile
             raise Http404
+        audit_address(address, customer, "delete")
         address.delete()
 
 

@@ -1,12 +1,10 @@
 # ruff: noqa: E501  (this file is mostly contract text: error descriptions and examples)
 """Checkout API: addresses, delivery quote and slots, placing and reading orders.
 
-Contract v0.4.0, agreed 2026-12-17 (shared/documentation/CONTRACTS.md). Every
-endpoint is built. The generated contract still lists 501 ``not_implemented``
-on each operation (``_NOT_BUILT``) until the Architect agrees its removal (a
-v0.4.1 change-log row): removing it changes the published contract. All
-endpoints need a signed-in customer and CSRF on writes; answers carry
-``Cache-Control: private, no-store`` (addresses and pins are personal data).
+Contract v0.4.1 (shared/documentation/CONTRACTS.md; v0.4.0 agreed 2026-12-17,
+v0.4.1 by the Architect, D-099). Every endpoint is built. All endpoints need a
+signed-in customer and CSRF on writes; answers carry ``Cache-Control: private,
+no-store`` (addresses and pins are personal data).
 """
 
 import uuid
@@ -39,7 +37,7 @@ from apps.delivery.serializers import (
 )
 from apps.delivery.services import CheckoutError, address_data
 
-from . import placement, reads
+from . import lazy_expiry, placement, reads
 from .serializers import (
     OrderSerializer,
     OrderSummarySerializer,
@@ -65,11 +63,6 @@ _RATE = (
     429,
     "Too many requests; see `Retry-After`.",
     [("rate_limited", "Request was throttled. Expected available in 30 seconds.", {})],
-)
-_NOT_BUILT = (
-    501,
-    "Contract v0.4.0 draft: not built yet.",
-    [("not_implemented", "This endpoint is not built yet.", {})],
 )
 _VALIDATION = (
     422,
@@ -143,7 +136,7 @@ class AddressListView(CheckoutDraftView):
         summary="The customer's saved addresses",
         description="Newest first, at most 20. Not paginated. Only the signed-in customer's own.",
         responses={200: AddressSerializer(many=True)},
-        extensions=x_errors(_AUTH, _RATE, _NOT_BUILT),
+        extensions=x_errors(_AUTH, _RATE),
         tags=["addresses"],
     )
     def get(self, request: Request) -> Response:
@@ -177,9 +170,7 @@ class AddressListView(CheckoutDraftView):
                 request_only=True,
             )
         ],
-        extensions=x_errors(
-            _AUTH, _CSRF, _ADDRESS_CHECKS, _ADDRESS_CONFLICTS, _RATE, _NOT_BUILT, _GEO
-        ),
+        extensions=x_errors(_AUTH, _CSRF, _ADDRESS_CHECKS, _ADDRESS_CONFLICTS, _RATE, _GEO),
         tags=["addresses"],
     )
     def post(self, request: Request) -> Response:
@@ -214,7 +205,6 @@ class AddressDetailView(CheckoutDraftView):
             _ADDRESS_CHECKS,
             _ADDRESS_CONFLICTS,
             _RATE,
-            _NOT_BUILT,
             _GEO,
         ),
         tags=["addresses"],
@@ -235,7 +225,7 @@ class AddressDetailView(CheckoutDraftView):
                 "address_id", OpenApiTypes.UUID, OpenApiParameter.PATH, description="Address id."
             )
         ],
-        extensions=x_errors(_AUTH, _CSRF, _NOT_FOUND_ADDRESS, _RATE, _NOT_BUILT),
+        extensions=x_errors(_AUTH, _CSRF, _NOT_FOUND_ADDRESS, _RATE),
         tags=["addresses"],
     )
     def delete(self, request: Request, address_id) -> Response:
@@ -254,9 +244,11 @@ class DeliveryQuoteView(CheckoutDraftView):
         summary="Delivery mode, fee and options for an address",
         description=(
             "The zone of the address decides mode and fee (A-4). Fast zones: an arrival "
-            "estimate (Google Routes when available, else the zone's own estimate; never an "
-            "error). Slot zones: the next 7 days' slots. `total_kes` is the value to send as "
-            "`expected_total_kes` when placing the order. Read-only: nothing is reserved."
+            "estimate: the zone's own estimate, raised to the Google Routes drive time when "
+            "that is longer (never an error). Slot zones: the next 7 days' slots. `total_kes` "
+            "is the value to send as `expected_total_kes` when placing the order. Read-only: "
+            "nothing is reserved, but overdue unpaid holds are returned first (D-098). The "
+            "saved pin is re-checked against its zone exactly as placement does (CD-10)."
         ),
         request=QuoteAddressSerializer,
         responses={200: DeliveryQuoteSerializer},
@@ -271,9 +263,25 @@ class DeliveryQuoteView(CheckoutDraftView):
             _AUTH,
             _CSRF,
             (
+                400,
+                "The basket is empty (CD-9).",
+                [("basket_empty", "Your basket is empty.", {})],
+            ),
+            (
                 422,
-                "Invalid body, or not one of this customer's addresses (field `address`).",
-                [("validation_error", "One or more fields are invalid.", {})],
+                "Invalid body, or not one of this customer's addresses (field `address`); or "
+                "`address_outside_zone`: the saved pin no longer fits its zone (its county or "
+                "the fast radius changed since it was saved), the same check as placement "
+                "(CD-10).",
+                [
+                    ("validation_error", "One or more fields are invalid.", {}),
+                    (
+                        "address_outside_zone",
+                        "This address no longer fits Kilimani. Edit the pin or choose another "
+                        "area.",
+                        {"pin_county": "nairobi"},
+                    ),
+                ],
             ),
             (
                 409,
@@ -281,13 +289,13 @@ class DeliveryQuoteView(CheckoutDraftView):
                 [("zone_unavailable", "We don't deliver to this area at the moment.", {})],
             ),
             _RATE,
-            _NOT_BUILT,
         ),
         tags=["delivery"],
     )
     def post(self, request: Request) -> Response:
         body = QuoteAddressSerializer(data=request.data)
         body.is_valid(raise_exception=True)
+        lazy_expiry.before_stock_change()  # D-098: stock flags and slot places are current
         data = delivery_quote.quote(request.user, body.validated_data["address"])
         return Response(DeliveryQuoteSerializer(data).data)
 
@@ -316,7 +324,6 @@ class DeliverySlotListView(CheckoutDraftView):
                 [("validation_error", "One or more fields are invalid.", {})],
             ),
             _RATE,
-            _NOT_BUILT,
         ),
         tags=["delivery"],
     )
@@ -338,11 +345,18 @@ _PLACE_400 = (
 _PLACE_409 = (
     409,
     "The order cannot be placed as sent. Nothing was reserved and the basket is unchanged. "
-    "Only one problem is reported, in this order: zone_unavailable, payment_timing_unavailable, "
-    "out_of_stock, slot_full / slot_unavailable, price_changed. Every 409 carries `totals` "
+    "Only one problem is reported, in this order: too_many_open_orders, zone_unavailable, "
+    "payment_timing_unavailable, out_of_stock, slot_unavailable, slot_full, price_changed. "
+    "Every 409 carries `totals` "
     "recalculated now; `out_of_stock` also lists `lines`. After the customer accepts new "
     "totals or changes anything, send a **new** Idempotency-Key.",
     [
+        (
+            "too_many_open_orders",
+            "You already have 5 open orders. Wait for one to be delivered or cancel one, then "
+            "try again.",
+            {"limit": 5, "open_orders": 5, "totals": _TOTALS},
+        ),
         (
             "zone_unavailable",
             "We don't deliver to this area at the moment.",
@@ -421,7 +435,7 @@ class OrderListView(CheckoutDraftView):
             ),
         ],
         responses={200: PaginatedOrderSummaryListSerializer},
-        extensions=x_errors(_AUTH, _VALIDATION, _RATE, _NOT_BUILT),
+        extensions=x_errors(_AUTH, _VALIDATION, _RATE),
         tags=["orders"],
     )
     def get(self, request: Request) -> Response:
@@ -454,12 +468,14 @@ class OrderListView(CheckoutDraftView):
             "rate 429 → header 400 `idempotency_key_invalid` → body 422 `validation_error` → "
             "(customer's basket locked) existing key: 200 replay or 422 `idempotency_key_reused` "
             "→ 400 `basket_empty` → 422 `validation_error` for address / slot fields → 422 "
-            "`address_outside_zone` → 409 `zone_unavailable` → `payment_timing_unavailable` → "
-            "`out_of_stock` → `slot_full` / `slot_unavailable` → `price_changed`. So a retry after "
+            "`address_outside_zone` → 409 `too_many_open_orders` → `zone_unavailable` → "
+            "`payment_timing_unavailable` → `out_of_stock` → `slot_unavailable` → `slot_full` → "
+            "`price_changed`. So a retry after "
             "success gets the 200 replay even though the basket is now empty.\n\n"
             "Pay now: the order is `awaiting_payment` and holds its stock until `reserved_until` "
             "(store setting `payment_hold_minutes`, default 30). Pay on delivery: `confirmed`, "
-            "held until delivered or cancelled. Payment itself is Phase 7."
+            "held until delivered or cancelled. Payment itself is Phase 7. A customer may have at "
+            "most `max_open_orders` open orders (store setting, default 5; D-098)."
         ),
         parameters=[
             OpenApiParameter(
@@ -502,7 +518,7 @@ class OrderListView(CheckoutDraftView):
                 request_only=True,
             ),
         ],
-        extensions=x_errors(_PLACE_400, _AUTH, _CSRF, _PLACE_409, _PLACE_422, _RATE, _NOT_BUILT),
+        extensions=x_errors(_PLACE_400, _AUTH, _CSRF, _PLACE_409, _PLACE_422, _RATE),
         tags=["orders"],
     )
     def post(self, request: Request) -> Response:
@@ -544,7 +560,6 @@ class OrderDetailView(CheckoutDraftView):
             _AUTH,
             (404, "Not one of this customer's orders.", [("not_found", "Not found.", {})]),
             _RATE,
-            _NOT_BUILT,
         ),
         tags=["orders"],
     )

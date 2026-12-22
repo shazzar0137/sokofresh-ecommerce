@@ -134,3 +134,30 @@ def test_reading_orders_does_not_use_the_order_limit(client, settings):
         assert [client.get("/api/v1/orders").status_code for _ in range(3)] == [200] * 3
     finally:
         SimpleRateThrottle.THROTTLE_RATES = original
+
+
+def test_contract_v041_has_no_501_and_the_agreed_quote_answers():
+    """D-099: v0.4.1 drops 501 from every checkout operation (the code stays in the
+    enum), and the quote documents 400 basket_empty and 422 address_outside_zone."""
+    from pathlib import Path
+
+    import yaml
+    from django.conf import settings as django_settings
+
+    contract = yaml.safe_load(
+        (Path(django_settings.BASE_DIR).parent / "shared/contracts/openapi.yaml").read_text()
+    )
+    assert contract["info"]["version"] == "0.4.1"
+    checkout = [
+        operation
+        for path, item in contract["paths"].items()
+        if path.startswith(("/api/v1/addresses", "/api/v1/delivery/", "/api/v1/orders"))
+        for operation in item.values()
+        if isinstance(operation, dict) and "responses" in operation
+    ]
+    assert len(checkout) == 9
+    assert all("501" not in operation["responses"] for operation in checkout)
+    quote = contract["paths"]["/api/v1/delivery/quote"]["post"]["responses"]
+    assert {"400", "422", "409"} <= set(quote)
+    code_enum = contract["components"]["schemas"]["ProblemDetail"]["properties"]["code"]["enum"]
+    assert "not_implemented" in code_enum and "too_many_open_orders" in code_enum

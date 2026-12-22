@@ -79,6 +79,14 @@ class StoreSettings(models.Model):
         help_text="Pay now: minutes an unpaid order holds its stock before it expires (10–120). "
         "Pay-on-delivery orders hold stock until delivered or cancelled.",
     )
+    # D-098 (owner, KI-044): open orders one customer may have at once.
+    max_open_orders = models.PositiveSmallIntegerField(
+        default=5,
+        validators=[MinValueValidator(1), MaxValueValidator(20)],
+        help_text="Open orders one customer may have at once (1–20): waiting for payment, "
+        "confirmed, being prepared or out for delivery. Stops one account holding the "
+        "stock and slot places.",
+    )
 
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -98,6 +106,10 @@ class StoreSettings(models.Model):
             models.CheckConstraint(
                 condition=Q(payment_hold_minutes__gte=10) & Q(payment_hold_minutes__lte=120),
                 name="store_settings_payment_hold_range",
+            ),
+            models.CheckConstraint(
+                condition=Q(max_open_orders__gte=1) & Q(max_open_orders__lte=20),
+                name="store_settings_max_open_orders_range",
             ),
             models.CheckConstraint(
                 condition=(Q(dispatch_latitude__isnull=True) & Q(dispatch_longitude__isnull=True))

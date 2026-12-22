@@ -89,6 +89,7 @@ _TITLES = {
     "slot_full": "Delivery slot is full",
     "slot_unavailable": "Delivery slot can no longer be booked",
     "price_changed": "Prices or fees changed",
+    "too_many_open_orders": "Too many open orders",
     "error": "Request failed",
     "server_error": "Something went wrong",
 }

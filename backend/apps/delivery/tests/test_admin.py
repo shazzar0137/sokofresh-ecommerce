@@ -38,14 +38,14 @@ def _start():
     return now.replace(hour=12, minute=0, second=0, microsecond=0)
 
 
-def test_staff_can_view_slots_and_addresses_but_not_change_them(admin_login, staff_user):
+def test_staff_can_view_slots_but_not_change_them(admin_login, staff_user):
     client = admin_login(staff_user)
     zone = DeliveryZoneFactory(mode="slots")
     slot = make_slot(zone)
     address = make_address(UserFactory(), zone)
     assert client.get(SLOTS).status_code == 200
     assert client.get(f"{SLOTS}add/").status_code == 403
-    assert client.get(f"{ADDRESSES}{address.pk}/change/").status_code == 200  # view page
+    assert client.get(f"{ADDRESSES}{address.pk}/change/").status_code == 404  # D-098: no page
     assert client.post(f"{SLOTS}{slot.pk}/change/", _form(zone, _start())).status_code == 403
 
 
@@ -70,12 +70,31 @@ def test_a_slot_cannot_belong_to_a_fast_zone_or_end_before_it_starts(admin_login
     assert response.status_code == 200 and not DeliverySlot.objects.exists()
 
 
-def test_slots_are_never_deleted_and_addresses_never_changed(admin_login, superuser):
+def test_slots_are_never_deleted_and_saved_addresses_have_no_admin(admin_login, superuser):
     client = admin_login(superuser)
     zone = DeliveryZoneFactory(mode="slots")
     slot = make_slot(zone)
     address = make_address(UserFactory(), zone)
     assert client.get(f"{SLOTS}{slot.pk}/delete/").status_code == 403
-    assert client.get(f"{ADDRESSES}add/").status_code == 403
-    assert client.post(f"{ADDRESSES}{address.pk}/change/", {"label": "x"}).status_code == 403
-    assert client.get(f"{ADDRESSES}{address.pk}/delete/").status_code == 403
+    # D-098 (KI-045): staff see addresses only through orders; not even superusers
+    # get a saved-address page.
+    for url in ("", "add/", f"{address.pk}/change/", f"{address.pk}/delete/"):
+        assert client.get(f"{ADDRESSES}{url}").status_code == 404, url
+
+
+def test_earlier_grants_of_the_address_permission_are_taken_back(db):
+    """D-098 (KI-045): databases set up by earlier versions gave both roles
+    delivery.view_address; the role sync now removes it."""
+    from django.contrib.auth.models import Group, Permission
+
+    from apps.store.permissions import sync_role_permissions
+
+    view_address = Permission.objects.get(
+        content_type__app_label="delivery", codename="view_address"
+    )
+    for name in ("Staff", "Admin"):
+        Group.objects.get(name=name).permissions.add(view_address)
+    sync_role_permissions()
+    for name in ("Staff", "Admin"):
+        assert not Group.objects.get(name=name).permissions.filter(pk=view_address.pk).exists()
+    assert Group.objects.get(name="Staff").permissions.filter(codename="view_deliveryslot").exists()

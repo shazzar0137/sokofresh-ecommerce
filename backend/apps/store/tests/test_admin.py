@@ -259,6 +259,7 @@ def test_admin_role_can_edit_store_settings(boss):
             "allow_pay_now": "on",
             "allow_pay_on_delivery": "",
             "payment_hold_minutes": "45",
+            "max_open_orders": "5",
         },
     )
     assert response.status_code == 302, response.context["adminform"].form.errors
