@@ -102,6 +102,36 @@ Numbers reserved here: **D-098** (owner) and **D-099** (Architect). The WS-3 ses
 
 **Where it is built:** in PR #17, which is still a draft. It is then one reviewed backend PR and one contract version for the frontend. The decision work gets its own focused review before hand-over.
 
+### 1.9 Check of the WS-3 report after D-098/D-099 (2026-12-22)
+
+PR #17 head `de169ce`. The Architect checked the code and CI directly, not the report alone.
+
+| Item | Found in code | Status |
+|---|---|---|
+| KI-043 lazy expiry (D-098 a) | `apps/orders/lazy_expiry.py`: one indexed EXISTS, then `expire_overdue()` with `skip_locked`. Called before basket add/change (`basket/views.py`) and before the quote and placement (`orders/views.py`). Catalogue reads are limited by a 30 s interval per process (`catalogue/views.py`, four views). Failures are logged and never break the request | Addressed |
+| KI-044 cap of 5 (D-098) | `StoreSettings.max_open_orders` (admin). `placement.py` refuses with 409 `too_many_open_orders`, body has `limit` and `open_orders`. The documented order puts it first among the 409s | Addressed |
+| KI-045 addresses only via orders | `delivery/admin.py` registers only `DeliveryZone` and `DeliverySlot` | Addressed |
+| KI-041 change-only audit | `delivery/services.audit_address()` on create/update/delete; ids only; test `test_address_audit.py` | Addressed |
+| Contract v0.4.1 (D-099, incl. CD-10) | Commit `b310006` | Built; the contract re-check against the frontend is done at integration |
+| CI | All checks green except pip-audit (Pillow, below) | OK once PR #19 is in `main` |
+
+Not yet verified by the Architect: behaviour against PostgreSQL and over HTTP (§2, after the merge).
+
+### 1.10 D-100: Pillow CVE-2026-137940 (owner, 2026-12-22)
+
+**Owner decision:** treat it as an open backend security-maintenance item, with no dependency change now. Number **D-100** is reserved here. The WS-3 session adds the row in `02_DECISIONS_AND_CHANGES.md` and sets KI-047 to "open, maintenance".
+
+**Facts checked:**
+- pip-audit on the PR #17 lock reports exactly one finding: `pillow 13.0.0 CVE-2026-137940`, with no fix version.
+- Pillow is used only in `apps/catalogue/images.py` (`Image`, `ImageCms`, `ImageOps`). `ImageMath` is not used anywhere.
+
+**Change:** PR #19 (`8ecb98d`). pip-audit ignores **only** this ID, with a comment giving the reason, D-100 and a review date of **2027-01-15**. All CI checks are green.
+- Checked locally: pip-audit passes with the flag ("1 ignored") and still shows the finding without it.
+
+**Follow-up:** upgrade Pillow and remove the flag when a fixed release appears, or review again by 2027-01-15.
+
+Next free numbers: **D-101**, **KI-048**.
+
 ### 1.7 Working copies
 
 Implementation sessions must not edit the same shared working copy at the same time (plan §9). The Architect works in its own cloud copies. Owner to keep WS-3 the only implementation session in the shared working copy until it hands over.
