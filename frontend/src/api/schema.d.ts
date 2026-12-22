@@ -207,7 +207,7 @@ export interface paths {
         put?: never;
         /**
          * Delivery mode, fee and options for an address
-         * @description The zone of the address decides mode and fee (A-4). Fast zones: an arrival estimate (Google Routes when available, else the zone's own estimate; never an error). Slot zones: the next 7 days' slots. `total_kes` is the value to send as `expected_total_kes` when placing the order. Read-only: nothing is reserved.
+         * @description The zone of the address decides mode and fee (A-4). Fast zones: an arrival estimate: the zone's own estimate, raised to the Google Routes drive time when that is longer (never an error). Slot zones: the next 7 days' slots. `total_kes` is the value to send as `expected_total_kes` when placing the order. Read-only: nothing is reserved, but overdue unpaid holds are returned first (D-098). The saved pin is re-checked against its zone exactly as placement does (CD-10).
          */
         post: operations["delivery_quote"];
         delete?: never;
@@ -320,9 +320,9 @@ export interface paths {
          *     - a refused request (any 4xx) records nothing, so the same key may be sent again; only a key that already placed an order gives 422 for a different request.
          *     Client rule: make a new key each time the customer presses Place order, and reuse it only for automatic retries of that press (timeout, network error). Accepting new totals or changing anything else is a new press, so a new key.
          *
-         *     **Checks, in this order** (the first that fails answers): sign-in 401 → CSRF 403 → rate 429 → header 400 `idempotency_key_invalid` → body 422 `validation_error` → (customer's basket locked) existing key: 200 replay or 422 `idempotency_key_reused` → 400 `basket_empty` → 422 `validation_error` for address / slot fields → 422 `address_outside_zone` → 409 `zone_unavailable` → `payment_timing_unavailable` → `out_of_stock` → `slot_full` / `slot_unavailable` → `price_changed`. So a retry after success gets the 200 replay even though the basket is now empty.
+         *     **Checks, in this order** (the first that fails answers): sign-in 401 → CSRF 403 → rate 429 → header 400 `idempotency_key_invalid` → body 422 `validation_error` → (customer's basket locked) existing key: 200 replay or 422 `idempotency_key_reused` → 400 `basket_empty` → 422 `validation_error` for address / slot fields → 422 `address_outside_zone` → 409 `too_many_open_orders` → `zone_unavailable` → `payment_timing_unavailable` → `out_of_stock` → `slot_unavailable` → `slot_full` → `price_changed`. So a retry after success gets the 200 replay even though the basket is now empty.
          *
-         *     Pay now: the order is `awaiting_payment` and holds its stock until `reserved_until` (store setting `payment_hold_minutes`, default 30). Pay on delivery: `confirmed`, held until delivered or cancelled. Payment itself is Phase 7.
+         *     Pay now: the order is `awaiting_payment` and holds its stock until `reserved_until` (store setting `payment_hold_minutes`, default 30). Pay on delivery: `confirmed`, held until delivered or cancelled. Payment itself is Phase 7. A customer may have at most `max_open_orders` open orders (store setting, default 5; D-098).
          */
         post: operations["orders_create"];
         delete?: never;
@@ -1104,14 +1104,14 @@ export interface components {
              * @example validation_error
              * @enum {string}
              */
-            code: "validation_error" | "malformed_request" | "not_authenticated" | "authentication_failed" | "permission_denied" | "not_found" | "method_not_allowed" | "not_acceptable" | "unsupported_media_type" | "rate_limited" | "csrf_failed" | "bad_request" | "service_unavailable" | "item_unavailable" | "insufficient_stock" | "quantity_limit" | "basket_full" | "not_implemented" | "address_limit" | "address_outside_zone" | "geo_unavailable" | "basket_empty" | "idempotency_key_invalid" | "idempotency_key_reused" | "zone_unavailable" | "payment_timing_unavailable" | "out_of_stock" | "slot_full" | "slot_unavailable" | "price_changed" | "error" | "server_error";
+            code: "validation_error" | "malformed_request" | "not_authenticated" | "authentication_failed" | "permission_denied" | "not_found" | "method_not_allowed" | "not_acceptable" | "unsupported_media_type" | "rate_limited" | "csrf_failed" | "bad_request" | "service_unavailable" | "item_unavailable" | "insufficient_stock" | "quantity_limit" | "basket_full" | "not_implemented" | "address_limit" | "address_outside_zone" | "geo_unavailable" | "basket_empty" | "idempotency_key_invalid" | "idempotency_key_reused" | "zone_unavailable" | "payment_timing_unavailable" | "out_of_stock" | "slot_full" | "slot_unavailable" | "price_changed" | "too_many_open_orders" | "error" | "server_error";
             errors: components["schemas"]["FieldError"][];
             /**
              * @description Only on `quantity_limit` (always) and `insufficient_stock` (basket): the most this line can hold now. On `insufficient_stock` it is given only when every product involved is sold out or at/below its low-stock number (D-079); otherwise absent. Absent on other errors.
              * @example 3
              */
             max_quantity?: number;
-            /** @description On every 409 from `POST /orders`: the totals recalculated now from the basket, today's prices and the delivery fee. `delivery_fee_kes` and `total_kes` are null on `zone_unavailable` (no fee can be worked out). */
+            /** @description On every 409 from `POST /orders`: the totals recalculated now from the basket, today's prices and the delivery fee. `delivery_fee_kes` and `total_kes` are null on `zone_unavailable`, and on `too_many_open_orders` when the zone is not available (no fee can be worked out). */
             totals?: {
                 subtotal_kes: number;
                 kit_savings_kes: number;
@@ -1120,6 +1120,16 @@ export interface components {
             };
             /** @description Only on `out_of_stock`: every basket line that cannot be supplied in full. */
             lines?: components["schemas"]["OutOfStockLine"][];
+            /**
+             * @description Only on `too_many_open_orders`: the most open orders one customer may have (store setting).
+             * @example 5
+             */
+            limit?: number;
+            /**
+             * @description Only on `too_many_open_orders`: the customer's open orders now (waiting for payment and not yet overdue, confirmed, being prepared, out for delivery).
+             * @example 5
+             */
+            open_orders?: number;
             /**
              * @description Only on `address_outside_zone`: the county the pin is in (one we deliver to), so the zone list can be narrowed; null when the pin is outside our counties.
              * @enum {string|null}
@@ -1189,15 +1199,6 @@ export interface operations {
             };
             /** @description Too many requests; see `Retry-After`. */
             429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Contract v0.4.0 draft: not built yet. */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1291,15 +1292,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Contract v0.4.0 draft: not built yet. */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
             /** @description The map check (Google Geocoding) is unavailable; try again. Nothing was saved. */
             503: {
                 headers: {
@@ -1377,15 +1369,6 @@ export interface operations {
             };
             /** @description Too many requests; see `Retry-After`. */
             429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Contract v0.4.0 draft: not built yet. */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1484,15 +1467,6 @@ export interface operations {
             };
             /** @description Too many requests; see `Retry-After`. */
             429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Contract v0.4.0 draft: not built yet. */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2017,6 +1991,15 @@ export interface operations {
                     "application/json": components["schemas"]["DeliveryQuote"];
                 };
             };
+            /** @description The basket is empty (CD-9). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
             /** @description Not signed in. */
             401: {
                 headers: {
@@ -2044,7 +2027,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Invalid body, or not one of this customer's addresses (field `address`). */
+            /** @description Invalid body, or not one of this customer's addresses (field `address`); or `address_outside_zone`: the saved pin no longer fits its zone (its county or the fast radius changed since it was saved), the same check as placement (CD-10). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2055,15 +2038,6 @@ export interface operations {
             };
             /** @description Too many requests; see `Retry-After`. */
             429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Contract v0.4.0 draft: not built yet. */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2131,15 +2105,6 @@ export interface operations {
             };
             /** @description Too many requests; see `Retry-After`. */
             429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Contract v0.4.0 draft: not built yet. */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2336,15 +2301,6 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description Contract v0.4.0 draft: not built yet. */
-            501: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
             /** @description Client error */
             "4XX": {
                 headers: {
@@ -2426,7 +2382,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
-            /** @description The order cannot be placed as sent. Nothing was reserved and the basket is unchanged. Only one problem is reported, in this order: zone_unavailable, payment_timing_unavailable, out_of_stock, slot_full / slot_unavailable, price_changed. Every 409 carries `totals` recalculated now; `out_of_stock` also lists `lines`. After the customer accepts new totals or changes anything, send a **new** Idempotency-Key. */
+            /** @description The order cannot be placed as sent. Nothing was reserved and the basket is unchanged. Only one problem is reported, in this order: too_many_open_orders, zone_unavailable, payment_timing_unavailable, out_of_stock, slot_unavailable, slot_full, price_changed. Every 409 carries `totals` recalculated now; `out_of_stock` also lists `lines`. After the customer accepts new totals or changes anything, send a **new** Idempotency-Key. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2446,15 +2402,6 @@ export interface operations {
             };
             /** @description Too many requests; see `Retry-After`. */
             429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Contract v0.4.0 draft: not built yet. */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2522,15 +2469,6 @@ export interface operations {
             };
             /** @description Too many requests; see `Retry-After`. */
             429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Contract v0.4.0 draft: not built yet. */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };
