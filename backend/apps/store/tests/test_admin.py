@@ -625,3 +625,20 @@ def test_stock_race_writes_no_admin_history(staff, data, monkeypatch):
         {"change_by": "-2", "note": "sold", "low_stock_threshold": ""},
     )
     assert AdminLog.objects.count() == before
+
+
+def test_address_audit_entries_are_visible_without_the_address_permission(staff, staff_user):
+    """D-098 + review M1: Staff no longer hold delivery.view_address, yet the
+    address audit entries (actor, time, id only) still show in the audit log."""
+    from apps.accounts.tests.factories import UserFactory
+    from apps.delivery.services import audit_address
+    from apps.orders.tests.factories import make_address
+
+    customer = UserFactory()
+    address = make_address(customer)
+    audit_address(address, customer, "create")
+    staff_user = type(staff_user).objects.get(pk=staff_user.pk)
+    assert not staff_user.has_perm("delivery.view_address")
+    response = staff.get(f"{ADMIN}auditlog/logentry/")
+    reprs = {e.object_repr for e in response.context["cl"].result_list}
+    assert f"Address {address.public_id}" in reprs

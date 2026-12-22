@@ -43,9 +43,8 @@ class DeliveryZoneSerializer(PublicModelSerializer):
         )
 
 
-# --- Phase 6 (contract v0.4.0): addresses, slots and the delivery quote ------------
-# Draft shapes. Endpoints answer 501 `not_implemented` until they are built
-# (docs/PHASE_6_PLAN.md §6); the frontend builds against these schemas and mocks.
+# --- Phase 6 (contract v0.4.1): addresses, slots and the delivery quote ------------
+# Agreed shapes (docs/PHASE_6_PLAN.md §6; shared/documentation/CONTRACTS.md).
 
 COUNTY_CHOICES = DeliveryZone.County.choices
 

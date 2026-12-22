@@ -95,6 +95,7 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [x] **WS-3 M6** race-for-last-item test + deterministic negative control (2026-12-18; 20/20 runs).
 - [x] **WS-3 M7** order reads and staff admin (2026-12-18).
 - [x] **WS-3 M8** (2026-12-18): HTTP race in Real-stack CI, four reviews, fixes, completion report (`backend/documentation/quality/PHASE_6_WS3_BACKEND_REPORT.md`).
+- [ ] **Owner (KI-047):** Pillow CVE-2026-137940 makes CI pip-audit fail with no fixed release: wait and upgrade, or ignore that one ID in CI with a dated note.
 - [x] **Owner (2026-12-18, D-098):** KI-043 lazy expiry, KI-044 open-order cap (5), KI-045 address admin removed, KI-041 address audit — built in PR #17. **Still open: owner merges PR #17.**
 - [x] **Architect (D-099):** contract v0.4.1 built in PR #17 (501s removed; quote 400 `basket_empty` and 422 `address_outside_zone`; C-7 409 `too_many_open_orders`). Re-measure the JS budget after PR #16 and PR #17 are in main (still open).
 - [x] CD-10 accepted and built (KI-040); address audit built (KI-041).

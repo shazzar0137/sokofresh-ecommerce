@@ -106,10 +106,16 @@ class LogEntryAdmin(_AuditlogLogEntryAdmin):
             for content_type in ContentType.objects.filter(
                 pk__in=queryset.values("content_type").distinct()
             )
-            if request.user.has_perm(f"{content_type.app_label}.view_{content_type.model}")
+            if (content_type.app_label, content_type.model) in AUDIT_ALWAYS_VISIBLE
+            or request.user.has_perm(f"{content_type.app_label}.view_{content_type.model}")
         ]
         return queryset.filter(content_type__in=allowed)
 
+
+# Saved addresses have no admin page and no view permission (D-098), but their
+# audit entries hold only actor, time, action and the address id (KI-041), so
+# anyone who may open the audit log sees them.
+AUDIT_ALWAYS_VISIBLE = {("delivery", "address")}
 
 admin.site.unregister(LogEntry)
 admin.site.register(LogEntry, LogEntryAdmin)

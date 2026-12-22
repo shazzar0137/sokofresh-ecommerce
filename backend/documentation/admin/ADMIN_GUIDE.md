@@ -257,7 +257,8 @@ addresses (owner decision D-098): you see the address on each order, copied as
 the customer gave it, with the **Open in Google Maps** link. Customers change
 their saved addresses in the shop, where the pin is checked. Every create,
 change or delete of a saved address is recorded in **Audit log → Log entries**
-with who and when, but not the address itself.
+with who and when, but not the address itself; anyone who can open the audit
+log sees these entries.
 
 ## Demo data (development and staging only)
 

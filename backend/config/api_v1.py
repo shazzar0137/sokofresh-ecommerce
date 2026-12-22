@@ -47,7 +47,7 @@ urlpatterns = [
     path("basket/lines/<uuid:line_id>", BasketLineView.as_view(), name="basket-line"),
     path("basket/zone", BasketZoneView.as_view(), name="basket-zone"),
     path("basket/review", BasketReviewView.as_view(), name="basket-review"),
-    # Checkout and orders (Phase 6, contract v0.4.0 draft: 501 until built)
+    # Checkout and orders (Phase 6, contract v0.4.1)
     path("addresses", AddressListView.as_view(), name="address-list"),
     path("addresses/<uuid:address_id>", AddressDetailView.as_view(), name="address-detail"),
     path("delivery/quote", DeliveryQuoteView.as_view(), name="delivery-quote"),

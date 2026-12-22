@@ -16,6 +16,21 @@ def phone_numbers() -> dict:
 
 
 @pytest.fixture(autouse=True)
+def _catalogue_lazy_expiry_quiet():
+    """Catalogue reads skip the lazy-expiry check (D-098) unless a test opens it.
+
+    The 30-second interval is per process, so without this a test's query count
+    would depend on which test ran before it. Tests of the check itself call
+    ``lazy_expiry.reset_catalogue_interval()``.
+    """
+    from apps.orders import lazy_expiry
+
+    lazy_expiry._last_catalogue_check = float("inf")
+    yield
+    lazy_expiry._last_catalogue_check = float("inf")
+
+
+@pytest.fixture(autouse=True)
 def _clear_sms_outbox():
     """Each test starts with an empty in-memory SMS outbox."""
     from apps.notifications import sms

@@ -1,6 +1,6 @@
-"""Orders API shapes (Phase 6, contract v0.4.0 draft; docs/PHASE_6_PLAN.md §5.3–5.5, §6).
+"""Orders API shapes (Phase 6, contract v0.4.1; docs/PHASE_6_PLAN.md §5.3–5.5, §6).
 
-Endpoints answer 501 `not_implemented` until they are built. Money is whole
+Money is whole
 Kenyan shillings (integers) everywhere.
 """
 

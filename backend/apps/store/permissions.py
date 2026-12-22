@@ -1,8 +1,11 @@
 """Django admin permissions for the Staff and Admin role groups (Phase 4 models).
 
 Applied after every ``migrate`` (post_migrate), because Django creates model
-permissions only after the migrations have run. It only **adds** missing
-permissions, so anything the owner grants by hand in admin is kept.
+permissions only after the migrations have run. It adds missing permissions,
+so anything the owner grants by hand in admin is kept, with one exception:
+``REVOKED`` permissions (today only ``delivery.view_address``, D-098) are taken
+back from both role groups on every run. Address audit entries stay visible to
+anyone who can view the audit log (they hold only actor, time and the id).
 
 - Staff: manage products, images, meal kits, categories, farms/suppliers and
   stock; view store settings, zones, stock history and the audit log.

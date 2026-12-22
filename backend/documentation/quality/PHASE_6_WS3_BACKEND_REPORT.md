@@ -34,7 +34,7 @@ Checkout and orders work end to end on the backend, and the Phase 6 exit criteri
 
 | Check | Result |
 |---|---|
-| Backend tests | **1429 passed** (local, PostgreSQL 16, 2026-12-22, after D-098/D-099; was 1394 at M8). CI pytest on every push |
+| Backend tests | **1430 passed** (local, PostgreSQL 16, 2026-12-22, after D-098/D-099 and the focused review fixes; was 1394 at M8). CI pytest on every push |
 | Race test | 20/20 runs each time; the QA reviewer ran it 3 more times (32 passed each, about 32 s) |
 | Real-stack HTTP race | Passed in CI on `d796eaf` and `fdfc079` (0.29 s for 10 parallel orders); the overlap evidence was added after the QA review |
 | Coverage (QA reviewer, `coverage` on orders/delivery/inventory) | 93% with branches; the remaining gaps are listed in the QA findings and mostly closed in M8 |
@@ -75,9 +75,13 @@ The five questions this section raised were decided by the owner (**D-098**) and
 | KI-041 address audit | Log the change, not the address | Audit entry on create/change/delete: actor, time, action, `Address <public id>`; `changes` empty |
 | Contract v0.4.1 / KI-040 (CD-10) | One version, no path/field/success change | 501s removed (enum value kept); quote 400 `basket_empty` and 422 `address_outside_zone` (re-checks county and fast radius like placement); C-7 409 `too_many_open_orders`; `CONTRACTS.md` change log row |
 
+**Focused review of these changes (2026-12-22):** `feature-dev:code-reviewer`, which did not write the code, read the changes (it had no shell; I ran the tests). No critical or high findings. Confirmed and fixed: **M1**, the audit log hid the new address entries from Staff and Admin because the address view permission was revoked; they are now always visible to anyone who can open the audit log (they hold ids only), with a test. **M2**, two catalogue query-count tests failed when run alone because of the process-wide 30 s check; a shared test fixture now keeps the check quiet unless a test opens it (reproduced as failing, then passing). **L1/L2**, stale docstring and "501 until built" comments corrected. **L3**, addresses deleted with their customer are not audited: recorded as KI-046 for Phase 7 account deletion. The reviewer also noted the parallel cap test cannot by itself prove the count is taken under the basket lock; the order is shown by the code and the `test_open_order_cap.py` sequence tests.
+
 Frontend action (D-099, WS-4): regenerate types (done in this PR for `schema.d.ts`, plus a placeholder message), link `too_many_open_orders` to the order list, and handle `address_outside_zone` on the quote step.
 
 ## 6. Known limitations and notes
+
+- **pip-audit is red since 2026-12-22 (not caused by this PR, lock file unchanged):** a new Pillow advisory, CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9), an integer overflow in `ImageMath`, affects every Pillow version up to 13.1.0, and no fixed release is listed yet. SokoFresh uses Pillow only in `apps/catalogue/images.py` (`Image`, `ImageCms`, `ImageOps`) and never calls `ImageMath`. `main` will fail the same check on its next run. **Owner decision:** wait for the Pillow fix and upgrade, or temporarily ignore this one ID in CI with a dated note. I have not changed the CI check.
 
 - **Dev server in CI:** the Real-stack job runs Django's development server with production settings (an existing pattern). Real hosting is Phase 8.
 - **Restrict the Maps key:** the Google Maps server key must be limited to the Geocoding and Routes APIs and the server's IP addresses (Phase 8 checklist).
