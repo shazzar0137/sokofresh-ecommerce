@@ -80,13 +80,30 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [ ] Frontend Low items from the Phase 5 review: PERF-4 (repeated code in later chunks), QA-13 remainder (50-line limit not filled for real), SEC-4 (case variants of `/sign-in`), KI-028 (no write hold in other tabs during sign-in), KI-033 (second tab's header count; cause open).
 - [x] Frontend release gate: done on `bfc4e5c` (review §17–18); merged via PR #11.
 - [x] (done, see above) **Frontend:** build F-1…F-10 against contract v0.3.1; send `X-Turnstile-Token`; review the provisional basket error wording in `src/api/errors.ts`; use `store-settings.has_demo_data` (FB-2).
-- [ ] Phase 8: schedule `purge_unverified_accounts` and `purge_guest_baskets` daily (host cron), next to `purge_expired_cache` hourly; schedule `clearsessions`.
+- [ ] Phase 8: schedule `purge_unverified_accounts` and `purge_guest_baskets` daily (host cron), next to `purge_expired_cache` hourly; schedule `clearsessions`. **Deployment requirement (D-098):** schedule `expire_unpaid_orders` every minute; lazy expiry (KI-043) is the safety net, not the only path.
 - [ ] Backend Low items from the Phase 5 reviews (completion report §Outstanding): BSEC-4 permission re-grants, pytest-randomly not installed, global network guard for tests, basket smoke checks through the rewrite.
 - [x] **Owner:** P5-MFA and P5-DEL decided (D-081: own PR, Phase 6 Stage 0; D-082: Phase 7).
 - [ ] Integration-review Low items left open (report §7): BSEC-2/3/4/8/9, INT-6, API-5..8, PERF-4..8. **Done by the Phase 5 frontend:** A11Y-3, A11Y-4/API-9, INT-3, INT-5, INT-7, QA-5/11/12, PERF-1; API-4 partly (new basket and allauth mocks follow the backend and are validated against the contract; older catalogue mock differences not re-checked). INT-8/FSEC-3: only the title "error wording" is recorded; basket and sign-in wording was reviewed (UX-10), the original detail could not be found.
 
 ## Phase 5 carry-forward (register: `docs/PHASE_5_COMPLETION_REPORT.md` §7; keep each at its own timing)
-- [ ] **Phase 6, first backend task:** RB-1 (moved kit with a sold-out part can take the customer's stock) + RB-2 (stock + 1 test).
+- [x] **Phase 6, first backend task (done 2026-12-17, WS-3 M1, `feature/phase-6-backend`):** RB-1 (moved kit with a sold-out part can take the customer's stock) + RB-2 (stock + 1 test).
+- [x] **WS-3 M2: contract v0.4.0** agreed 2026-12-17 (Architect + owner, CD-1…CD-9).
+- [x] **WS-3 M3** (2026-12-17): models, GeoService, addresses, quote, slots, slot admin; two reviews, findings fixed.
+- [x] **WS-3 M4** reservation, release, expiry, payment-window rule, shelf counts (2026-12-18); review fixed.
+- [x] **KI-042** resolved by D-097 (count before packing; all open orders held until delivered, cancelled or expired).
+- [x] **WS-3 M5** place order (2026-12-18).
+- [x] **WS-3 M6** race-for-last-item test + deterministic negative control (2026-12-18; 20/20 runs).
+- [x] **WS-3 M7** order reads and staff admin (2026-12-18).
+- [x] **WS-3 M8** (2026-12-18): HTTP race in Real-stack CI, four reviews, fixes, completion report (`backend/documentation/quality/PHASE_6_WS3_BACKEND_REPORT.md`).
+- [ ] **Security maintenance (KI-047, D-100):** when Pillow releases a fix for CVE-2026-137940, upgrade Pillow and remove the `--ignore-vuln` flag in `.github/workflows/backend-ci.yml`; review by **2027-01-15** at the latest.
+- [x] **Owner (2026-12-18, D-098):** KI-043 lazy expiry, KI-044 open-order cap (5), KI-045 address admin removed, KI-041 address audit — built in PR #17. **Still open: owner merges PR #17.**
+- [x] **Architect (D-099):** contract v0.4.1 built in PR #17 (501s removed; quote 400 `basket_empty` and 422 `address_outside_zone`; C-7 409 `too_many_open_orders`). Re-measure the JS budget after PR #16 and PR #17 are in main (still open).
+- [x] CD-10 accepted and built (KI-040); address audit built (KI-041).
+- [ ] Restrict the production Maps key to Geocoding + Routes and the server IPs (deploy, Phase 8).
+- [ ] **Frontend (WS-4), D-099:** regenerate types after PR #17; show `too_many_open_orders` with a link to the order list; handle `address_outside_zone` on the quote step; acknowledge contract v0.4.1.
+- [ ] Re-measure the first-view JS budget after PR #16 and the WS-3 PR are both in main (Architect note).
+- [ ] Frontend (WS-4): review placeholder wording for the v0.4.0 error codes in `frontend/src/api/errors.ts` (server codes now derived from `USER_MESSAGES` minus client codes, to stay under the JS budget).
+- [ ] WS-2: first-view JS is 169.9 KB of 170 KB on `feature/phase-6-backend` (was just under on `main`); little room left.
 - [ ] **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007). **WS-2 done on its branch (2026-12-16, D-094), PR to `main` waiting for the owner:** O-13 Option B measured as agreed, storefront 164.4 kB (ceiling 170); KI-036 fixed. Owner to confirm the measured basket state and the touch first-tap trade-off (WS-2 report §6).
 - [ ] **Before go-live:** O-14 (quantities in the not-merged notice; additive contract change).
 - [ ] **Phase 7:** D-082 account deletion request.

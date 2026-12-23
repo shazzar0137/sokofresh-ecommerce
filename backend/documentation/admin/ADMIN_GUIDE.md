@@ -75,6 +75,8 @@ recorded in the server log.
 | Delete categories, farms/suppliers, meal kits | No | Yes (only if nothing uses them) |
 | Delete products or stock rows | No one: untick **Active** instead | No one |
 | Change or delete stock history | No one | No one |
+| See orders; move them along; cancel them (with a reason) | Yes | Yes |
+| Edit, add or delete an order, or change its history | No one | No one |
 
 Roles are groups. To give someone a role: **Accounts → Users →** click the user
 → **Groups** → choose **Staff** or **Admin** → tick **Staff status** → **Save**.
@@ -88,7 +90,7 @@ Roles are groups. To give someone a role: **Accounts → Users →** click the u
 4. Click **Save** at the bottom of the list.
 
 Whole shillings only. The was-price must be higher than the price, or it is
-refused. Every price change is recorded with your name (**Auditlog → Log entries**).
+refused. Every price change is recorded with your name (**Audit log → Log entries**).
 Customers see the new price within about 30 seconds.
 
 ## Change stock
@@ -97,10 +99,40 @@ You never type over the stock number. Instead:
 
 1. **Inventory → Stock levels** → click the product.
 2. Use **one** of the two boxes:
-   - **Set stock to**: after counting, e.g. `40`.
+   - **Counted on the shelf**: **count before packing** orders, then type
+     **everything on the shelf**, including items kept aside for open orders,
+     e.g. `40`.
    - **Add or remove**: e.g. `20` for a delivery, `-3` for spoiled items.
 3. Write a **Reason** (required), e.g. "Morning count" or "3 spoiled".
 4. **Save**.
+
+**Items held by open orders.** When a customer places an order, its items are
+taken out of the sellable stock straight away and held for that order. The stock
+page shows them in **Held by open orders**. When you count, those items are
+still on the shelf, so the system subtracts them for you:
+
+> Example: 10 tomatoes are sellable and an open order holds 4 more (14 on the
+> shelf). You count **12** (2 went bad) and type `12`. The page now shows
+> 8 sellable + 4 held. If that order is later cancelled or not paid in time, the
+> 4 come back and 12 are sellable: nothing is counted twice.
+
+**Always count before packing.** The system treats the items of every open
+order (waiting for payment, confirmed, being packed, on the way) as still on the
+shelf until the order is delivered, cancelled or expired. It does not know which
+items you have already put in a bag. If you count after packing, your sellable
+stock comes out too low. The stock page shows the held items by stage, with a
+**Warning** when some belong to orders being packed or on the way: either count
+before packing, or add those packed items to your count.
+
+If your count is lower than the held items, nothing is saved: count again, or
+cancel the orders whose items are really gone. Delivered orders no longer hold
+anything (those items were sold).
+
+**Unpaid orders.** A pay-now order holds its items for the payment time set in
+**Store settings** (default 30 minutes). After that it expires and the items
+come back automatically: the shop does it when anyone opens a product or meal
+kit page, changes a basket or asks for a delivery quote. A late payment never
+brings an expired order back.
 
 Stock cannot go below 0; trying to remove more than is left shows an error and
 changes nothing. Every change is kept in **Inventory → Stock movements** with
@@ -142,8 +174,22 @@ unavailable on the website when any item is inactive or short of stock.
 - **Free delivery from (KES)**: empty means no free delivery.
 - **Payment timing**: at least one of "pay now" and "pay on delivery" must stay
   ticked. A change affects new orders only.
-- Dispatch point and fast-delivery radius are not shown to customers (used from
-  Phase 7).
+- **Payment hold minutes** (10–120, default 30): how long an unpaid "pay now"
+  order keeps its items reserved. After that the order expires and the items go
+  back on sale. "Pay on delivery" orders keep their items until delivered or
+  cancelled.
+- **Max open orders** (1–20, default 5): how many open orders one customer may
+  have at once (waiting for payment, confirmed, being prepared or out for
+  delivery). A customer at the limit is asked to wait until an order is
+  delivered or cancelled. This stops one account holding the stock and the
+  delivery places.
+- **Dispatch point** (latitude and longitude) and **fast radius km**: not shown to
+  customers. A pin in a *fast* zone must be within this straight-line distance of
+  the dispatch point. **Set the dispatch point before using fast zones**: without
+  it, no address can be saved, quoted or ordered in a fast zone. If you move the
+  dispatch point or change a zone's county, customers whose saved pin no longer
+  fits are asked to edit the pin at checkout. The demo seed can fill a sample
+  point (Nairobi CBD).
 
 ## Delivery zones (Admin role)
 
@@ -151,6 +197,68 @@ unavailable on the website when any item is inactive or short of stock.
 Machakos), the areas covered (shown to customers), mode (fast or time slots),
 fee, optional free-delivery amount for that zone, and for fast zones the
 estimated arrival range in minutes.
+
+## Delivery slots (Admin role edits; Staff can view)
+
+**Delivery → Delivery slots** lists the time windows customers can book in
+**slot** zones (times are Nairobi time).
+
+1. Click **Add delivery slot**.
+2. **Zone**: only slot zones are listed.
+3. **Starts at** / **Ends at**: the delivery window, e.g. 09:00 to 12:00.
+4. **Cutoff at**: orders for this slot close at this time (at or before the start),
+   e.g. 07:00.
+5. **Capacity**: the most orders this slot can take.
+6. Click **Save**.
+
+Customers only see whether a slot is available, never how many places are left.
+The list shows **Orders holding a place** (orders not cancelled or expired, and
+unpaid orders still within their payment hold). A slot is never deleted once it
+exists: untick **Is active** to stop offering it.
+
+## Orders (Staff and Admin)
+
+Go to **Orders → Orders**. The list shows the newest orders first. Use the
+filters on the right (**Status**, **Payment timing**, **Delivery mode**,
+**Zone**, **Placed at**) or type an order reference such as `SF-7K3M9QX2` in
+the search box.
+
+Click a reference to see the order: its items, the delivery time, the address
+as the customer gave it, an **Open in Google Maps** link for the rider, the
+totals, and the **Status history** (who changed what, when and why). You cannot
+type into an order: it is a record of what the customer bought.
+
+**Moving an order along.** Tick one or more orders in the list, choose an
+action from the **Action** menu, then click **Go**:
+
+1. **Start preparing (confirmed orders)**: you have started picking and packing.
+2. **Out for delivery (orders being prepared)**: the rider has left.
+3. **Mark delivered (orders out for delivery)**: the customer has the goods.
+   The items are now sold and are no longer held.
+
+An order that is not at the right step is left as it is, and a yellow message
+lists it with the reason (for example, another staff member moved it first).
+Pay-now orders that are still **Waiting for payment** cannot be prepared yet;
+payment arrives in Phase 7.
+
+**Cancelling.** Tick the orders, choose **Cancel… (choose a reason; stock comes
+back)**, click **Go**. On the next page choose **Why** (for example *The
+customer asked to cancel*), add a **Note** if useful (required for *Other*;
+customers never see notes), then click **Cancel these orders**. The items go
+back to the sellable stock straight away. Delivered orders cannot be cancelled.
+
+Unpaid pay-now orders expire when their payment time ends; you do not cancel
+those by hand. Their items come back when anyone uses the shop (see **Unpaid
+orders** under *Change stock*); on the live server a scheduled job also runs
+`manage.py expire_unpaid_orders` every minute (set up at deployment).
+
+**Customers' addresses.** There is no admin page for customers' saved
+addresses (owner decision D-098): you see the address on each order, copied as
+the customer gave it, with the **Open in Google Maps** link. Customers change
+their saved addresses in the shop, where the pin is checked. Every create,
+change or delete of a saved address is recorded in **Audit log → Log entries**
+with who and when, but not the address itself; anyone who can open the audit
+log sees these entries.
 
 ## Demo data (development and staging only)
 

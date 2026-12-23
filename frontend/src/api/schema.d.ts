@@ -4,6 +4,54 @@
  */
 
 export interface paths {
+    "/api/v1/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The customer's saved addresses
+         * @description Newest first, at most 20. Not paginated. Only the signed-in customer's own.
+         */
+        get: operations["addresses_list"];
+        put?: never;
+        /**
+         * Save an address
+         * @description Checks the confirmed pin on the server (A-4): Kenya and one of our counties, the county matches the zone's, and for a fast zone within the fast-delivery radius (straight line from the dispatch point). The address stores our zone's county.
+         */
+        post: operations["addresses_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/addresses/{address_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a saved address
+         * @description Orders already placed keep their own copy of the address.
+         */
+        delete: operations["addresses_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a saved address
+         * @description Any subset of the fields. Changing latitude, longitude or zone needs `pin_confirmed: true` and runs the pin check again. Orders already placed keep their own copy of the address.
+         */
+        patch: operations["addresses_partial_update"];
+        trace?: never;
+    };
     "/api/v1/basket": {
         parameters: {
             query?: never;
@@ -148,6 +196,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/delivery/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delivery mode, fee and options for an address
+         * @description The zone of the address decides mode and fee (A-4). Fast zones: an arrival estimate: the zone's own estimate, raised to the Google Routes drive time when that is longer (never an error). Slot zones: the next 7 days' slots. `total_kes` is the value to send as `expected_total_kes` when placing the order. Read-only: nothing is reserved, but overdue unpaid holds are returned first (D-098). The saved pin is re-checked against its zone exactly as placement does (CD-10).
+         */
+        post: operations["delivery_quote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/delivery/slots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Delivery slots of a zone
+         * @description The next 7 days' slots of an active slot zone, in time order (Africa/Nairobi). Each shows only whether it can be booked (`is_available`), never how many places remain. Capacity is checked again when the order is placed. A fast zone has no slots (empty list). Not paginated.
+         */
+        get: operations["delivery_slots_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -200,6 +288,61 @@ export interface paths {
          * @description An active kit. Kits containing a hidden product are hidden (404).
          */
         get: operations["meal_kits_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The customer's orders
+         * @description Newest first, paginated (`?page=`, `page_size` 1–100). Only the customer's own.
+         */
+        get: operations["orders_list"];
+        put?: never;
+        /**
+         * Place an order from the basket
+         * @description Recalculates everything on the server (prices, counted stock, kit parts, fee, slot) and reserves the stock in one transaction. A line is never shrunk: if any quantity cannot be supplied, the whole order is refused (409 `out_of_stock`). The basket is emptied only when the order is placed.
+         *
+         *     **Idempotency-Key** (required header, UUID, unique per customer):
+         *     - first success: **201** with the order;
+         *     - same key and the same request (same `address`, `payment_timing`, `slot`, `expected_total_kes`): **200** with the original order, nothing reserved again, even if the basket changed since;
+         *     - same key, different request: **422** `idempotency_key_reused`;
+         *     - a refused request (any 4xx) records nothing, so the same key may be sent again; only a key that already placed an order gives 422 for a different request.
+         *     Client rule: make a new key each time the customer presses Place order, and reuse it only for automatic retries of that press (timeout, network error). Accepting new totals or changing anything else is a new press, so a new key.
+         *
+         *     **Checks, in this order** (the first that fails answers): sign-in 401 → CSRF 403 → rate 429 → header 400 `idempotency_key_invalid` → body 422 `validation_error` → (customer's basket locked) existing key: 200 replay or 422 `idempotency_key_reused` → 400 `basket_empty` → 422 `validation_error` for address / slot fields → 422 `address_outside_zone` → 409 `too_many_open_orders` → `zone_unavailable` → `payment_timing_unavailable` → `out_of_stock` → `slot_unavailable` → `slot_full` → `price_changed`. So a retry after success gets the 200 replay even though the basket is now empty.
+         *
+         *     Pay now: the order is `awaiting_payment` and holds its stock until `reserved_until` (store setting `payment_hold_minutes`, default 30). Pay on delivery: `confirmed`, held until delivered or cancelled. Payment itself is Phase 7. A customer may have at most `max_open_orders` open orders (store setting, default 5; D-098).
+         */
+        post: operations["orders_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orders/{reference}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One order with its status history
+         * @description Only the customer's own orders; any other reference gives 404 (A-7). The reference is read case-insensitively and surrounding spaces are ignored (`sf-7k3m9qx2 ` finds `SF-7K3M9QX2`).
+         */
+        get: operations["orders_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -282,6 +425,56 @@ export interface components {
              * @default 1
              */
             quantity?: number;
+        };
+        Address: {
+            /** Format: uuid */
+            readonly id: string;
+            /** @description The customer's name for it, e.g. "Home". */
+            label: string;
+            /** @description Building, street and area, as the customer typed it. */
+            address_text: string;
+            /** @description Landmark or directions for the rider. */
+            landmark: string;
+            /** Format: decimal */
+            latitude: string;
+            /** Format: decimal */
+            longitude: string;
+            /** @description Google place ID, when the pin came from search. */
+            place_id: string | null;
+            zone: components["schemas"]["ZoneRef"];
+            /**
+             * @description Our zone's county, stored after the pin check passed (never Google's answer).
+             *
+             *     * `nairobi` - Nairobi
+             *     * `kiambu` - Kiambu
+             *     * `kajiado` - Kajiado
+             *     * `machakos` - Machakos
+             */
+            county: components["schemas"]["DeliveryCountyEnum"];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description POST (all required except label, landmark, place_id) and PATCH (any subset).
+         *     Changing latitude, longitude or zone needs ``pin_confirmed: true`` and is checked again.
+         */
+        AddressWriteRequest: {
+            /** @default  */
+            label?: string;
+            address_text: string;
+            /** @default  */
+            landmark?: string;
+            /** Format: decimal */
+            latitude: string;
+            /** Format: decimal */
+            longitude: string;
+            place_id?: string | null;
+            /** @description Slug of an active delivery zone. */
+            zone: string;
+            /** @description Must be true: the customer saw the pin on the map and confirmed it (A-4). */
+            pin_confirmed: boolean;
         };
         Basket: {
             lines: components["schemas"]["BasketLine"][];
@@ -400,6 +593,50 @@ export interface components {
          * @enum {string}
          */
         DeliveryModeEnum: "fast" | "slots";
+        DeliveryQuote: {
+            zone: components["schemas"]["ZoneRef"];
+            mode: components["schemas"]["DeliveryModeEnum"];
+            /** @description Current prices × the quantities in the basket (the same rule as placing the order, so total_kes can be sent as expected_total_kes). */
+            basket_subtotal_kes: number;
+            /** @description True when any basket line cannot be supplied in full now (sold out, not on sale, or limited stock): placing the order would give 409 out_of_stock, so send the customer back to the basket first. */
+            has_stock_problems: boolean;
+            /** @description The zone's delivery fee. */
+            base_fee_kes: number;
+            /** @description Zone threshold, else the store default; null = none. */
+            free_delivery_threshold_kes: number | null;
+            /** @description 0 when the subtotal reaches the free-delivery threshold, else base_fee_kes. */
+            delivery_fee_kes: number;
+            /** @description basket_subtotal_kes + delivery_fee_kes: the value to send as expected_total_kes. */
+            total_kes: number;
+            /** @description Fast zones: arrival estimate; null for slot zones. */
+            eta_min_minutes: number | null;
+            eta_max_minutes: number | null;
+            /** @description Slot zones: the next 7 days' slots; empty for fast zones. */
+            slots: components["schemas"]["DeliverySlot"][];
+        };
+        DeliverySlot: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date
+             * @description Delivery date (Africa/Nairobi).
+             */
+            date: string;
+            /**
+             * Format: date-time
+             * @description With the +03:00 offset.
+             */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /**
+             * Format: date-time
+             * @description Orders for this slot close at this time.
+             */
+            cutoff_at: string;
+            /** @description False when full or past its cut-off. The remaining number of places is never shown. */
+            is_available: boolean;
+        };
         DeliveryZone: {
             readonly slug: string;
             readonly name: string;
@@ -499,6 +736,124 @@ export interface components {
         };
         /** @enum {unknown} */
         NullEnum: null;
+        Order: {
+            /** @description Public order reference (A-7), e.g. SF-7K3M9QX2. Unguessable; use it in URLs. */
+            reference: string;
+            status: components["schemas"]["OrderStatusEnum"];
+            payment_timing: components["schemas"]["PaymentTimingEnum"];
+            /**
+             * Format: date-time
+             * @description Pay now: when the stock hold ends (placement + payment_hold_minutes, A-1); kept after the order moves on. Show a countdown only while status is awaiting_payment. Pay on delivery: null.
+             */
+            reserved_until: string | null;
+            /** Format: date-time */
+            placed_at: string;
+            address: components["schemas"]["OrderAddress"];
+            delivery: components["schemas"]["OrderDelivery"];
+            lines: components["schemas"]["OrderLine"][];
+            totals: components["schemas"]["OrderTotals"];
+            /** @description Oldest first; the first is placement. */
+            history: components["schemas"]["OrderStatusEvent"][];
+        };
+        /**
+         * @description Snapshot of the delivery address at placement (editing or deleting the saved
+         *     address later does not change it).
+         */
+        OrderAddress: {
+            label: string;
+            address_text: string;
+            landmark: string;
+            /** Format: decimal */
+            latitude: string;
+            /** Format: decimal */
+            longitude: string;
+        };
+        OrderDelivery: {
+            zone: components["schemas"]["ZoneRef"];
+            mode: components["schemas"]["DeliveryModeEnum"];
+            /** @description Slot zones: the booked slot; else null. */
+            slot: components["schemas"]["OrderSlot"] | null;
+            /** @description Fast zones: the zone's arrival estimate copied at placement (no Google call while placing); null for slot zones. */
+            eta_min_minutes: number | null;
+            eta_max_minutes: number | null;
+        };
+        /** @description A snapshot taken when the order was placed: later catalogue changes never alter it. */
+        OrderLine: {
+            kind: components["schemas"]["OrderLineKindEnum"];
+            slug: string;
+            name_en: string;
+            name_sw: string | null;
+            unit_price_kes: number;
+            quantity: number;
+            line_total_kes: number;
+            /** @description Kit lines: the kit's parts; else empty. */
+            parts: components["schemas"]["OrderLinePart"][];
+        };
+        /**
+         * @description * `product` - Product
+         *     * `meal_kit` - Meal kit
+         * @enum {string}
+         */
+        OrderLineKindEnum: "product" | "meal_kit";
+        OrderLinePart: {
+            slug: string;
+            name_en: string;
+            name_sw: string | null;
+            /** @description Units per one kit. */
+            quantity: number;
+        };
+        /** @description The booked slot, as it was at placement (no availability flag). */
+        OrderSlot: {
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+        };
+        /**
+         * @description * `awaiting_payment` - Waiting for payment (pay now)
+         *     * `confirmed` - Confirmed (pay on delivery)
+         *     * `preparing` - Being prepared
+         *     * `out_for_delivery` - Out for delivery
+         *     * `delivered` - Delivered
+         *     * `cancelled` - Cancelled
+         *     * `expired` - Expired (not paid in time)
+         * @enum {string}
+         */
+        OrderStatusEnum: "awaiting_payment" | "confirmed" | "preparing" | "out_for_delivery" | "delivered" | "cancelled" | "expired";
+        /** @description What the customer sees of the history: status and time only (no staff notes). */
+        OrderStatusEvent: {
+            status: components["schemas"]["OrderStatusEnum"];
+            /** Format: date-time */
+            changed_at: string;
+        };
+        OrderSummary: {
+            reference: string;
+            status: components["schemas"]["OrderStatusEnum"];
+            payment_timing: components["schemas"]["PaymentTimingEnum"];
+            /**
+             * Format: date-time
+             * @description As on Order: pay now only; countdown only while awaiting_payment.
+             */
+            reserved_until: string | null;
+            /** Format: date-time */
+            placed_at: string;
+            /** @description Sum of line quantities. */
+            item_count: number;
+            total_kes: number;
+        };
+        /** @description A placed order's totals (never null). */
+        OrderTotals: {
+            /** @description Sum of the line totals. */
+            subtotal_kes: number;
+            /** @description Information only: already inside the kit prices. */
+            kit_savings_kes: number;
+            /** @description After the free-delivery threshold. */
+            delivery_fee_kes: number;
+            /** @description subtotal_kes + delivery_fee_kes. */
+            total_kes: number;
+        };
         PaginatedMealKitList: {
             /** @example 123 */
             count: number;
@@ -513,6 +868,14 @@ export interface components {
              */
             previous: string | null;
             results: components["schemas"]["MealKit"][];
+        };
+        /** @description Same page shape as the catalogue lists (apps.core.pagination). */
+        PaginatedOrderSummaryList: {
+            count: number;
+            /** @description Relative link, e.g. /api/v1/orders?page=2. */
+            next: string | null;
+            previous: string | null;
+            results: components["schemas"]["OrderSummary"][];
         };
         PaginatedProductSummaryList: {
             /** @example 123 */
@@ -529,9 +892,56 @@ export interface components {
             previous: string | null;
             results: components["schemas"]["ProductSummary"][];
         };
+        /**
+         * @description POST (all required except label, landmark, place_id) and PATCH (any subset).
+         *     Changing latitude, longitude or zone needs ``pin_confirmed: true`` and is checked again.
+         */
+        PatchedAddressWriteRequest: {
+            /** @default  */
+            label?: string;
+            address_text?: string;
+            /** @default  */
+            landmark?: string;
+            /** Format: decimal */
+            latitude?: string;
+            /** Format: decimal */
+            longitude?: string;
+            place_id?: string | null;
+            /** @description Slug of an active delivery zone. */
+            zone?: string;
+            /** @description Must be true: the customer saw the pin on the map and confirmed it (A-4). */
+            pin_confirmed?: boolean;
+        };
         PatchedUpdateLineRequest: {
             /** @description New quantity (remove the line for 0). */
             quantity?: number;
+        };
+        /**
+         * @description * `pay_now` - Pay now
+         *     * `pay_on_delivery` - Pay on delivery
+         * @enum {string}
+         */
+        PaymentTimingEnum: "pay_now" | "pay_on_delivery";
+        PlaceOrderRequest: {
+            /**
+             * Format: uuid
+             * @description One of the customer's saved addresses.
+             */
+            address: string;
+            /**
+             * @description Must be allowed by store settings now.
+             *
+             *     * `pay_now` - Pay now
+             *     * `pay_on_delivery` - Pay on delivery
+             */
+            payment_timing: components["schemas"]["PaymentTimingEnum"];
+            /**
+             * Format: uuid
+             * @description Required for a slot zone (a slot of that zone); must be null for a fast zone.
+             */
+            slot?: string | null;
+            /** @description The total the customer saw (DeliveryQuote.total_kes). Any difference from the server's recalculation is 409 `price_changed` (A-6). */
+            expected_total_kes: number;
         };
         ProductDetail: {
             /** @description URL slug for /products/{slug}. */
@@ -579,6 +989,14 @@ export interface components {
             readonly tile_tone: (components["schemas"]["TileToneEnum"] | components["schemas"]["NullEnum"]) | null;
             /** @description Sample data from the demo seed command (not real prices or stock). */
             readonly is_demo: boolean;
+        };
+        /** @description Body of POST /delivery/quote (component name: QuoteAddressRequest). */
+        QuoteAddressRequest: {
+            /**
+             * Format: uuid
+             * @description One of the customer's saved addresses.
+             */
+            address: string;
         };
         /**
          * @description * `not_sold` - not_sold
@@ -631,6 +1049,8 @@ export interface components {
             readonly free_delivery_threshold_kes: number | null;
             readonly allow_pay_now: boolean;
             readonly allow_pay_on_delivery: boolean;
+            /** @description Pay now: minutes an unpaid order holds its stock (A-1, default 30). Pay-on-delivery orders hold stock until delivered or cancelled. */
+            readonly payment_hold_minutes: number;
             /** @description True while sample records from the demo seed are on sale (products, meal kits or delivery areas). The storefront shows its demo notice when true (FB-2). */
             readonly has_demo_data: boolean;
         };
@@ -653,6 +1073,18 @@ export interface components {
          * @enum {string}
          */
         TileToneEnum: "green" | "rose" | "lilac" | "lime" | "mango" | "avocado" | "lemon" | "maize" | "rice" | "wheat" | "sky" | "shell" | "lake" | "peach" | "mint";
+        ZoneRef: {
+            slug: string;
+            name: string;
+            county: components["schemas"]["DeliveryCountyEnum"];
+            /**
+             * @description Set by the zone (D-062, A-4): fast = same day with an arrival estimate; slots = the customer picks a delivery slot.
+             *
+             *     * `fast` - Fast (same day, estimated arrival)
+             *     * `slots` - Time slots
+             */
+            mode: components["schemas"]["DeliveryModeEnum"];
+        };
         ZoneRequest: {
             /** @description Delivery-zone slug from GET /delivery-zones, or null to clear. */
             zone: string | null;
@@ -672,13 +1104,37 @@ export interface components {
              * @example validation_error
              * @enum {string}
              */
-            code: "validation_error" | "malformed_request" | "not_authenticated" | "authentication_failed" | "permission_denied" | "not_found" | "method_not_allowed" | "not_acceptable" | "unsupported_media_type" | "rate_limited" | "csrf_failed" | "bad_request" | "service_unavailable" | "item_unavailable" | "insufficient_stock" | "quantity_limit" | "basket_full" | "error" | "server_error";
+            code: "validation_error" | "malformed_request" | "not_authenticated" | "authentication_failed" | "permission_denied" | "not_found" | "method_not_allowed" | "not_acceptable" | "unsupported_media_type" | "rate_limited" | "csrf_failed" | "bad_request" | "service_unavailable" | "item_unavailable" | "insufficient_stock" | "quantity_limit" | "basket_full" | "not_implemented" | "address_limit" | "address_outside_zone" | "geo_unavailable" | "basket_empty" | "idempotency_key_invalid" | "idempotency_key_reused" | "zone_unavailable" | "payment_timing_unavailable" | "out_of_stock" | "slot_full" | "slot_unavailable" | "price_changed" | "too_many_open_orders" | "error" | "server_error";
             errors: components["schemas"]["FieldError"][];
             /**
              * @description Only on `quantity_limit` (always) and `insufficient_stock` (basket): the most this line can hold now. On `insufficient_stock` it is given only when every product involved is sold out or at/below its low-stock number (D-079); otherwise absent. Absent on other errors.
              * @example 3
              */
             max_quantity?: number;
+            /** @description On every 409 from `POST /orders`: the totals recalculated now from the basket, today's prices and the delivery fee. `delivery_fee_kes` and `total_kes` are null on `zone_unavailable`, and on `too_many_open_orders` when the zone is not available (no fee can be worked out). */
+            totals?: {
+                subtotal_kes: number;
+                kit_savings_kes: number;
+                delivery_fee_kes: number | null;
+                total_kes: number | null;
+            };
+            /** @description Only on `out_of_stock`: every basket line that cannot be supplied in full. */
+            lines?: components["schemas"]["OutOfStockLine"][];
+            /**
+             * @description Only on `too_many_open_orders`: the most open orders one customer may have (store setting).
+             * @example 5
+             */
+            limit?: number;
+            /**
+             * @description Only on `too_many_open_orders`: the customer's open orders now (waiting for payment and not yet overdue, confirmed, being prepared, out for delivery).
+             * @example 5
+             */
+            open_orders?: number;
+            /**
+             * @description Only on `address_outside_zone`: the county the pin is in (one we deliver to), so the zone list can be narrowed; null when the pin is outside our counties.
+             * @enum {string|null}
+             */
+            pin_county?: "nairobi" | "kiambu" | "kajiado" | "machakos" | null;
         };
         FieldError: {
             /**
@@ -691,6 +1147,21 @@ export interface components {
             /** @example Enter a valid Kenyan mobile number. */
             message: string;
         };
+        OutOfStockLine: {
+            /**
+             * Format: uuid
+             * @description Basket line id.
+             */
+            line_id: string;
+            /** @enum {string} */
+            kind: "product" | "meal_kit";
+            slug: string;
+            name_en: string;
+            name_sw: string | null;
+            requested_quantity: number;
+            /** @description How many can be supplied now, after the basket lines before it. Exact only where the catalogue shows exact stock (sold out, or at/below the low-stock number, D-079); otherwise null. */
+            available_quantity: number | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -700,6 +1171,338 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    addresses_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Address"][];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    addresses_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddressWriteRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Address"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The zone is not active, or the customer already has 20 addresses. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Invalid body, or the pin does not fit the chosen zone (A-4): its county differs from the zone's, it is outside the counties we deliver to, or a fast zone's pin is beyond the fast-delivery radius. `pin_confirmed` must be true. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The map check (Google Geocoding) is unavailable; try again. Nothing was saved. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    addresses_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Address id. */
+                address_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not one of this customer's addresses (other customers' ids also give 404). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    addresses_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Address id. */
+                address_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedAddressWriteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Address"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not one of this customer's addresses (other customers' ids also give 404). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The zone is not active, or the customer already has 20 addresses. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Invalid body, or the pin does not fit the chosen zone (A-4): its county differs from the zone's, it is outside the counties we deliver to, or a fast zone's pin is beyond the fast-delivery radius. `pin_confirmed` must be true. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The map check (Google Geocoding) is unavailable; try again. Nothing was saved. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     basket_retrieve: {
         parameters: {
             query?: never;
@@ -1167,6 +1970,168 @@ export interface operations {
             };
         };
     };
+    delivery_quote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuoteAddressRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryQuote"];
+                };
+            };
+            /** @description The basket is empty (CD-9). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The address's zone is not active now. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Invalid body, or not one of this customer's addresses (field `address`); or `address_outside_zone`: the saved pin no longer fits its zone (its county or the fast radius changed since it was saved), the same check as placement (CD-10). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    delivery_slots_list: {
+        parameters: {
+            query: {
+                /** @description Zone slug. */
+                zone: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliverySlot"][];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description `zone` missing or not an active zone. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
     health_retrieve: {
         parameters: {
             query?: never;
@@ -1265,6 +2230,250 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MealKit"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    orders_list: {
+        parameters: {
+            query?: {
+                /** @description Page number, from 1. */
+                page?: number;
+                /** @description 1–100, default 24. */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedOrderSummaryList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Invalid request body or query. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    orders_create: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID for each new order request; the same one only for an identical retry. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Identical retry (same key, same request): the original order; nothing reserved again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Placed: stock reserved, basket emptied. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description The basket has nothing to order, or the `Idempotency-Key` header is missing or not a UUID. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The order cannot be placed as sent. Nothing was reserved and the basket is unchanged. Only one problem is reported, in this order: too_many_open_orders, zone_unavailable, payment_timing_unavailable, out_of_stock, slot_unavailable, slot_full, price_changed. Every 409 carries `totals` recalculated now; `out_of_stock` also lists `lines`. After the customer accepts new totals or changes anything, send a **new** Idempotency-Key. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Invalid body (including: address not the customer's, slot missing for a slot zone, slot given for a fast zone, slot of another zone); the saved pin no longer fits its zone; or the Idempotency-Key was already used by this customer for a different request. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    orders_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description e.g. SF-7K3M9QX2. */
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not one of this customer's orders. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
                 };
             };
             /** @description Client error */

@@ -141,3 +141,45 @@ def test_remove_clears_the_announcement_left_by_older_seeds():
     _seed("--remove")
     row.refresh_from_db()
     assert row.announcement_text == "" and not row.announcement_is_active
+
+
+# --- Phase 6 (Q-6): demo slots and dispatch point ----------------------------------
+
+
+def test_seed_adds_demo_slots_to_demo_slot_zones_once():
+    from apps.delivery.models import DeliverySlot
+
+    _seed()
+    slot_zones = DeliveryZone.objects.filter(is_demo=True, mode="slots")
+    assert slot_zones.exists()
+    slots = DeliverySlot.objects.filter(zone__in=slot_zones)
+    count = slots.count()
+    assert 0 < count <= demo_data.SLOT_DAYS * len(demo_data.SLOT_TIMES) * slot_zones.count()
+    assert all(s.is_demo and s.capacity == demo_data.SLOT_CAPACITY for s in slots)
+    assert not DeliverySlot.objects.filter(zone__mode="fast").exists()
+    _seed()  # repeatable: nothing doubled
+    assert DeliverySlot.objects.filter(zone__in=slot_zones).count() == count
+
+
+def test_seed_sets_a_demo_dispatch_point_only_with_the_flag_and_remove_undoes_it():
+    from decimal import Decimal
+
+    _seed()
+    row = StoreSettings.current()
+    assert row.dispatch_latitude is None
+    _seed("--with-store-settings")
+    row.refresh_from_db()
+    assert (row.dispatch_latitude, row.dispatch_longitude) == tuple(
+        map(Decimal, demo_data.DISPATCH_POINT)
+    )
+    _seed("--remove")
+    row.refresh_from_db()
+    assert row.dispatch_latitude is None
+
+
+def test_remove_switches_demo_slots_off():
+    from apps.delivery.models import DeliverySlot
+
+    _seed()
+    _seed("--remove")
+    assert not DeliverySlot.objects.filter(is_demo=True, is_active=True).exists()

@@ -29,6 +29,14 @@ class StoreSettingsSerializer(PublicModelSerializer):
         )
     )
 
+    payment_hold_minutes = serializers.IntegerField(
+        read_only=True,
+        min_value=10,
+        max_value=120,
+        help_text="Pay now: minutes an unpaid order holds its stock (A-1, default 30). "
+        "Pay-on-delivery orders hold stock until delivered or cancelled.",
+    )
+
     class Meta:
         model = StoreSettings
         fields = (
@@ -44,6 +52,7 @@ class StoreSettingsSerializer(PublicModelSerializer):
             "free_delivery_threshold_kes",
             "allow_pay_now",
             "allow_pay_on_delivery",
+            "payment_hold_minutes",
             "has_demo_data",
         )
 
