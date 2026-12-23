@@ -112,4 +112,11 @@ jobs:
       - name: Audit locked dependencies for known vulnerabilities
         run: |
           uv export --format requirements-txt --all-groups --no-emit-project > "$RUNNER_TEMP/requirements.txt"
-          uv run pip-audit -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off
+          # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9, Pillow ImageMath integer overflow) is
+          # ignored on purpose (owner decision D-100, 2026-12-22): no fixed Pillow release
+          # exists yet, and SokoFresh never uses ImageMath (only Image, ImageCms, ImageOps in
+          # apps/catalogue/images.py). Tracked as an open security-maintenance item (KI-047).
+          # Remove this flag and upgrade Pillow as soon as a fixed release appears;
+          # review again by 2027-01-15 at the latest. Every other advisory still fails CI.
+          uv run pip-audit -r "$RUNNER_TEMP/requirements.txt" --disable-pip --progress-spinner off \
+            --ignore-vuln CVE-2026-137940
