@@ -1,6 +1,6 @@
 # Phase 6 Integration Review (WS-5, Project Architect)
 
-_Started 2026-12-18. Plan: `docs/PHASE_6_PLAN.md` §12. **Status: pre-integration checks only.** The integration review itself (real-stack journey, concurrent last-item orders, expiry and release against PostgreSQL, specialist reviews, pass/fail on the exit criterion) starts after WS-3 (PR #17) and WS-4 (PR #18) are merged into `main`._
+_Started 2026-12-18. Plan: `docs/PHASE_6_PLAN.md` §12. **Status: complete, 2026-12-23. The exit requirements pass; fixes are in PR #20.** §1 is the record of the checks before the merges (it describes the state on its own dates); §2 is the final integration review._
 
 ## 1. Pre-integration checks (2026-12-18)
 
