@@ -46,6 +46,7 @@ Paths are relative to the project root. Update this index whenever a document is
 | `backend/documentation/security/SECURITY.md` | Backend security controls with their tests, and known gaps |
 | `docs/PHASE_5_PLAN.md` | Phase 5 (Accounts & basket) brief: goal, exit criteria, settled decisions, backend and frontend itineraries, coordination rules, tests, risks, Architect end check |
 | `docs/PHASE_5_COMPLETION_REPORT.md` | Phase 5 closure (Architect, 2026-12-16): merge record, delivered scope, quality-gate evidence, scope moved by the owner, carry-forward register with timings, lessons |
+| `frontend/documentation/quality/PHASE_6_WS4_COMPLETION_REPORT.md` | Phase 6 WS-4 (frontend product page, checkout, orders): what was built, idempotency-key rules, tests, first-view sizes and proposed budgets, four reviews, owner items |
 | `frontend/documentation/quality/PHASE_6_WS2_COMPLETION_REPORT.md` | Phase 6 WS-2 (frontend Stage 0): JS budget metric and reduction, KI-036 cause and fix, tests, reviews, owner items |
 | `docs/PHASE_6_PLAN.md` | Phase 6 plan (for owner review): exit criterion, decisions, A-1…A-7, Stage 0, reservation/release/expiry design, race test, status history, contract v0.4.0, budget baseline, frontend design, workstreams, risks, Google Cloud setup (Appendix A) |
 | `docs/PHASE_6_SESSION_PROMPTS.md` | Shared Phase 6 execution rules and prompts for WS-1…WS-5 (use only after approval) |
@@ -61,7 +62,8 @@ Paths are relative to the project root. Update this index whenever a document is
 | `backend/documentation/quality/PHASE_5_BACKEND_REVIEW.md` | Phase 5 independent reviews (security, code, QA) and re-review: findings and what was done |
 | `backend/documentation/architecture/PHASE_5_BACKEND_IMPLEMENTATION_MAP.md` | Stage 0 audit and implementation map for Phase 5 backend |
 | `backend/documentation/integrations/AFRICAS_TALKING.md` | Africa's Talking SMS: how it works, settings, owner's sandbox check (click paths) |
-| `backend/documentation/admin/ADMIN_GUIDE.md` | Staff guide to Django admin: prices, stock, products, meal kits, store settings, zones, demo data (click paths) |
+| `backend/documentation/quality/PHASE_6_WS3_BACKEND_REPORT.md` | Phase 6 WS-3 backend completion report: milestones, real test numbers, four reviews and what happened to each finding, decisions (D-098/D-099 built 2026-12-22) needed, merge steps |
+| `backend/documentation/admin/ADMIN_GUIDE.md` | Staff guide to Django admin: sign-in with emailed codes, prices, stock and shelf counts, products, meal kits, store settings, zones, delivery slots, orders (actions, cancelling), saved addresses, demo data (click paths) |
 | `shared/documentation/CONTRACTS.md` | How the generated OpenAPI contract is shared; points F-1 to F-7 and the Frontend's response (F-8) |
 | `PHASE_3_FRONTEND_COMPLETION_REPORT.md` | Phase 3 frontend: files, dependencies, configuration, tokens, API readiness, tests, security, Git, remaining issues |
 | `frontend/documentation/quality/FRONTEND_REVIEW_REPORT.md` | Independent frontend review: agents, findings, corrections, re-reviews, test evidence |

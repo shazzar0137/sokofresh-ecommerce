@@ -72,6 +72,18 @@ export async function fetchProducts(query: ProductListQuery): Promise<FetchResul
   return result;
 }
 
+export type ProductDetail = components["schemas"]["ProductDetail"];
+
+/** One product for its page (D-084). Hidden or unknown slugs give 404 (kept a second, like any failure). */
+export async function fetchProduct(slug: string): Promise<FetchResult<ProductDetail>> {
+  "use cache";
+  cacheTag("catalogue", "products", `product:${slug}`);
+  const result = await settle(() => unwrap(createServerApiClient().GET("/api/v1/products/{slug}", { params: { path: { slug } } })));
+  if (result.ok) cacheLife({ stale: 30, revalidate: 30, expire: 300 });
+  else cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  return result;
+}
+
 export async function fetchCategories(): Promise<FetchResult<components["schemas"]["Category"][]>> {
   "use cache";
   cacheTag("catalogue", "categories");

@@ -17,6 +17,7 @@ import { TILE_TONES, type TileTone } from "@/features/catalogue/tile-tones";
  */
 
 type ProductSummary = components["schemas"]["ProductSummary"];
+type ProductDetail = components["schemas"]["ProductDetail"];
 type MealKit = components["schemas"]["MealKit"];
 type DeliveryZone = components["schemas"]["DeliveryZone"];
 type StoreSettings = components["schemas"]["StoreSettings"];
@@ -52,6 +53,23 @@ export interface ProductCardModel {
   image: ImageModel | null;
   categorySlug: string;
   isDemo: boolean;
+}
+
+export interface SourceModel {
+  name: string;
+  /** "farm" or "supplier", as the API says. */
+  kind: string;
+  location: string | null;
+  story: string | null;
+}
+
+/** The product page (D-084): the card model plus the description, more photos and the farm. */
+export interface ProductDetailModel extends ProductCardModel {
+  description: string | null;
+  /** Further photos, after the main one (duplicates of it and refused addresses left out). */
+  moreImages: ImageModel[];
+  categoryName: string | null;
+  source: SourceModel | null;
 }
 
 export interface MealKitItemModel {
@@ -108,6 +126,8 @@ export interface StoreInfo {
   freeDeliveryThreshold: number | null;
   allowPayNow: boolean;
   allowPayOnDelivery: boolean;
+  /** How long a pay-now order holds stock while waiting for payment (C-10, A-1: 10–120, default 30). */
+  paymentHoldMinutes: number;
 }
 
 /** Whole, non-negative shillings (integer KES, ADR-0003). */
@@ -208,6 +228,32 @@ export function mapProduct(product: ProductSummary, options: MapOptions): Produc
     image: mapImage(product.image, options.allowedImageOrigins, () => options.onDrop?.("product", product.slug, "image address not allowed: photo not shown")),
     categorySlug,
     isDemo: product.is_demo === true,
+  };
+}
+
+/** The page's model, with the same checks as a card (an invalid price means no model). */
+export function mapProductDetail(product: ProductDetail, options: MapOptions): ProductDetailModel | null {
+  const card = mapProduct(product, options);
+  if (!card) return null;
+  const moreImages = (product.images ?? []).flatMap((image) => {
+    const model = mapImage(image, options.allowedImageOrigins);
+    return model && model.url !== card.image?.url ? [model] : [];
+  });
+  const sourceName = text(product.source?.name);
+  return {
+    ...card,
+    description: text(product.description_en),
+    moreImages: moreImages.slice(0, 4),
+    categoryName: text(product.category?.name_en),
+    source:
+      product.source && sourceName
+        ? {
+            name: sourceName,
+            kind: product.source.kind,
+            location: [text(product.source.location), text(product.source.county)].filter(Boolean).join(", ") || null,
+            story: text(product.source.story),
+          }
+        : null,
   };
 }
 
@@ -319,6 +365,8 @@ export function mapStoreSettings(settings: StoreSettings): StoreInfo {
     freeDeliveryThreshold: isPositiveKes(settings.free_delivery_threshold_kes) ? settings.free_delivery_threshold_kes : null,
     allowPayNow: settings.allow_pay_now === true,
     allowPayOnDelivery: settings.allow_pay_on_delivery === true,
+    paymentHoldMinutes:
+      Number.isSafeInteger(settings.payment_hold_minutes) && settings.payment_hold_minutes >= 10 && settings.payment_hold_minutes <= 120 ? settings.payment_hold_minutes : 30,
   };
 }
 

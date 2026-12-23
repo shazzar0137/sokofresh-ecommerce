@@ -94,6 +94,9 @@ export default defineConfig({
         // Cloudflare's published "always passes" test site key (Phase 5 sign-in). The
         // Turnstile script itself is answered by a stand-in in the tests (basket.spec.ts).
         NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA",
+        // Not a real key: the Maps script is answered by a stand-in in the tests
+        // (support/fake-google-maps.js), so Google is never called.
+        NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: "e2e-not-a-real-key",
         // The storefront server key (D-061), when the real backend expects one.
         ...(process.env.STOREFRONT_SERVER_KEY ? { STOREFRONT_SERVER_KEY: process.env.STOREFRONT_SERVER_KEY } : {}),
       },

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
@@ -254,13 +255,7 @@ test("guest basket on the real API: add, reload, fee from the chosen area, total
   expect(text).toContain(kes(basket.total_kes!));
   expect(text).toContain(`Delivery to ${basket.zone!.name}`);
 
-  await page.getByRole("button", { name: "Checkout" }).click();
-  // Scoped to the basket: the same words are also in the screen-reader-only message area (R-10).
-  await expect(
-    page
-      .getByRole("region", { name: "Your basket" })
-      .getByText(/Checkout opens soon/),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your basket" }).getByRole("link", { name: "Checkout" })).toHaveAttribute("href", "/checkout");
 });
 
 /**
@@ -558,4 +553,55 @@ test.describe.serial("sign-in against the real API (one at a time)", () => {
       .click();
     await expect(page.getByText(/Signed in as \+2547\*+\d{3}/)).toBeVisible();
   });
+});
+
+/**
+ * Phase 6 (WS-4): a whole order against the real API under production
+ * settings, with the backend's FakeGeoService (no Google calls) and the
+ * stand-in Google Maps script in the browser. Needs the checkout endpoints
+ * (contract v0.4.0, WS-3): against a backend without them it is skipped with
+ * that reason, never passed.
+ */
+const FAKE_GOOGLE_MAPS = readFileSync(join(__dirname, "support", "fake-google-maps.js"), "utf8");
+
+test("checkout against the real API: new address with a pin, fast delivery, pay on delivery, order in the list (WS-4)", async ({ page, request, baseURL }) => {
+  const smsLog = smsLogOrSkip();
+  const probe = await request.get(`${baseURL}/api/v1/orders`);
+  // A backend without the route answers 404; with it, a signed-out read is 401.
+  test.skip(probe.status() === 404, "the backend has no checkout endpoints yet (contract v0.4.0, WS-3)");
+  test.slow();
+  const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
+  const phone = `0712 ${digits.slice(0, 3)} ${digits.slice(3)}`;
+  await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", (route) => route.fulfill({ contentType: "text/javascript", body: TURNSTILE_STAND_IN }));
+  await page.route("https://maps.googleapis.com/maps/api/js?*", (route) => route.fulfill({ contentType: "text/javascript", body: FAKE_GOOGLE_MAPS }));
+
+  await page.goto("/shop?ordering=price");
+  await basketCount(page);
+  await page.getByRole("list", { name: "Products" }).getByRole("button", { name: /^Add .* to basket$/ }).first().click();
+  await expect.poll(() => basketCount(page)).toBe(1);
+  await signInWithRealCode(page, phone, smsLog);
+  await expect(page).toHaveURL(/\/shop\?ordering=price$/);
+
+  await page.goto("/checkout");
+  const form = page.getByRole("form", { name: "New delivery address" });
+  await form.getByLabel("Delivery area").selectOption("kilimani");
+  await form.getByRole("combobox", { name: "Search for your address" }).fill("green court");
+  await form.getByRole("option", { name: /Green Court/ }).click();
+  await form.getByRole("checkbox", { name: "The pin is where the rider should come." }).check();
+  await form.getByRole("button", { name: "Save address" }).click();
+
+  await expect(page.getByRole("heading", { level: 2, name: /Delivery time/ })).toBeFocused();
+  await expect(page.getByText("Fast delivery to Kilimani")).toBeVisible();
+  await page.getByRole("button", { name: "Continue to payment" }).click();
+  await page.getByRole("radio", { name: /Pay on delivery/ }).check();
+  await page.getByRole("button", { name: "Review your order" }).click();
+  await page.getByRole("button", { name: "Place order" }).click();
+
+  await page.waitForURL(/\/orders\/SF-[0-9ABCDEFGHJKMNPQRSTVWXYZ]{8}\?placed=1$/);
+  const reference = new URL(page.url()).pathname.split("/").pop()!;
+  await expect(page.getByRole("heading", { level: 1, name: "Thank you! Your order is placed" })).toBeVisible();
+  await expect(page.getByText("Confirmed").first()).toBeVisible();
+  await page.goto("/orders");
+  await expect(page.getByRole("link", { name: new RegExp(`Order ${reference}`) })).toBeVisible();
+  await expect.poll(() => basketCount(page)).toBe(0);
 });

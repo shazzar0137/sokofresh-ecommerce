@@ -1,5 +1,10 @@
 # 01 Current State
 
+> **2026-12-23 (verified on `feature/phase-6-frontend`, PR #18, not merged):** `main` (WS-3, contract v0.4.1) is merged into the WS-4 branch. Checkout and orders are now **verified against the real backend** under production settings (real-backend spec 11/11, local stack; Real-stack CI runs it too). The new v0.4.1 answers are handled. KI-048 is fixed. Vitest 915. Not deployable.
+> **2026-12-17 (verified on `feature/phase-6-frontend`, not merged):** the frontend has a product page, checkout (signed in, Maps on the address step only) and order pages on contract v0.4.0. They are verified against the mocks only (contract tests, Vitest 891, Playwright). They are **not** verified against the real backend yet, because the checkout routes are in WS-3, not merged. Not deployable.
+_Branch `feature/phase-6-backend` (WS-3, not merged, 2026-12-17; D-098/D-099 built 2026-12-22: contract **v0.4.1**, lazy expiry, open-order cap 5, no saved-address admin, address audit, store 0005, backend 1429 passed): RB-1/RB-2 fixed; contract v0.4.0 **agreed**; built: order tables, status transitions with stock release/consume and expiry (`expire_unpaid_orders`), shelf-count stock form, addresses API, quote, slots, GeoService, slot admin, `payment_hold_minutes`; `POST /orders` places orders; order list and detail; staff order admin with actions. Migrations delivery 0003, orders 0001–0005, inventory 0004–0005, store 0004. Backend 1394 passed; HTTP race in Real-stack CI (race for the last item: 20/20 runs) (2026-12-18, main merged in). Main unchanged below._
+_Branch `feature/phase-6-staff-mfa` (WS-1, not merged, 2026-12-16): staff admin two-step sign-in with emailed codes built and tested (999 backend tests passed); see 00_HANDOVER. Main unchanged below._
+
 _Last verified: 2026-12-16 (`origin/main` = `45c21cc`, PR #12 Phase 5 closeout docs on top of `5487b34`: Phase 5 merged by the owner on 2026-12-14 via PR #8, #11, #10; Phase 5 closed 2026-12-16. Report: `docs/PHASE_5_COMPLETION_REPORT.md`)_
 
 ## Verified on disk
@@ -89,7 +94,7 @@ _Last verified: 2026-12-16 (`origin/main` = `45c21cc`, PR #12 Phase 5 closeout d
 - Frontend storefront features still to build: product detail page, checkout and address picker (Maps), order confirmation and tracking (Phase 6); rider screens (Phase 7). Basket and sign-in exist (Phase 5).
 - Orders, delivery slots/quote, `GeoService` (Phase 6); payments and riders (Phase 7); farm profile endpoint `/sources/{slug}`.
 - Production static/media serving (KI-013, KI-023).
-- Live SMS (backend on `main`, not switched on; needs the live-SMS hardening items and O-4), staff MFA (D-081, own PR in Phase 6 Stage 0), account deletion request (D-082, Phase 7).
+- Live SMS (backend on `main`, not switched on; needs the live-SMS hardening items and O-4), staff MFA (D-081: built on the WS-1 branch, emailed codes, D-096; needs an email provider before deployment, KI-039), account deletion request (D-082, Phase 7).
 - Any hosting, Neon database, or third-party account set up by Claude.
 
 ## Pre-existing content

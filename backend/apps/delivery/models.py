@@ -2,12 +2,17 @@
 
 B-8: coverage is Nairobi County plus Kiambu, Kajiado and Machakos. B-14: a
 zone holds fees and naming; its mode (fast / slots) can be set per zone by
-staff. Slots, cut-offs, the Google-based quote and riders arrive in Phase 7.
+staff. Phase 6 adds customers' saved addresses (pin checked against the zone,
+A-4) and delivery slots with cut-offs; riders arrive in Phase 7.
 """
 
+import uuid
+
+from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import F, Q
+from django.utils import timezone
 
 from apps.core.models import SLUG_REGEX, slug_validator
 
@@ -116,3 +121,98 @@ class DeliveryZone(models.Model):
             and self.eta_max_minutes < self.eta_min_minutes
         ):
             raise ValidationError({"eta_max_minutes": "The maximum must not be below the minimum."})
+
+
+# --- Phase 6: saved addresses and delivery slots ---------------------------------------
+
+COUNTIES = ["nairobi", "kiambu", "kajiado", "machakos"]
+MAX_ADDRESSES_PER_CUSTOMER = 20
+
+
+class Address(models.Model):
+    """A customer's delivery address with a confirmed map pin (A-4, ADR-0013).
+
+    ``county`` is our zone's county, stored once the pin check passed; Google's
+    answer is only a temporary check and is not kept. Orders copy what they need,
+    so editing or deleting an address never changes a placed order.
+    """
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    customer = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="addresses"
+    )
+    label = models.CharField(max_length=40, blank=True)
+    address_text = models.CharField(max_length=240)
+    landmark = models.CharField(max_length=240, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    place_id = models.CharField(max_length=300, blank=True)  # "" = none (API: null)
+    zone = models.ForeignKey(DeliveryZone, on_delete=models.PROTECT, related_name="addresses")
+    county = models.CharField(max_length=20, choices=DeliveryZone.County.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at", "-id")
+        indexes = [models.Index(fields=["customer", "-created_at"], name="address_customer_idx")]
+        constraints = [
+            models.CheckConstraint(condition=~Q(address_text=""), name="address_text_set"),
+            models.CheckConstraint(
+                condition=Q(latitude__gte=-90) & Q(latitude__lte=90), name="address_latitude_range"
+            ),
+            models.CheckConstraint(
+                condition=Q(longitude__gte=-180) & Q(longitude__lte=180),
+                name="address_longitude_range",
+            ),
+            models.CheckConstraint(condition=Q(county__in=COUNTIES), name="address_county_valid"),
+        ]
+
+    def __str__(self) -> str:
+        return self.label or self.address_text[:40]
+
+
+class DeliverySlot(models.Model):
+    """A delivery window of a slot zone, managed in admin (Q-6). Customers see only
+    whether it can be booked; capacity counts active orders at placement."""
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    zone = models.ForeignKey(DeliveryZone, on_delete=models.PROTECT, related_name="slots")
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    cutoff_at = models.DateTimeField(help_text="Orders for this slot close at this time.")
+    capacity = models.PositiveSmallIntegerField(
+        validators=[MinValueValidator(1)], help_text="Most orders this slot can take."
+    )
+    is_active = models.BooleanField(default=True)
+    is_demo = models.BooleanField(default=False, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("starts_at", "id")
+        indexes = [models.Index(fields=["zone", "starts_at"], name="slot_zone_start_idx")]
+        constraints = [
+            models.UniqueConstraint(fields=["zone", "starts_at"], name="slot_unique_zone_start"),
+            models.CheckConstraint(
+                condition=Q(ends_at__gt=F("starts_at")), name="slot_ends_after_start"
+            ),
+            models.CheckConstraint(
+                condition=Q(cutoff_at__lte=F("starts_at")), name="slot_cutoff_not_after_start"
+            ),
+            models.CheckConstraint(condition=Q(capacity__gte=1), name="slot_capacity_positive"),
+        ]
+
+    def __str__(self) -> str:
+        local = timezone.localtime(self.starts_at)
+        return f"{self.zone} {local:%a %d %b %H:%M}"
+
+    def clean(self) -> None:
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        if self.zone_id and self.zone.mode != DeliveryZone.Mode.SLOTS:
+            raise ValidationError({"zone": "Slots belong to slot zones; this is a fast zone."})
+        if self.starts_at and self.ends_at and self.ends_at <= self.starts_at:
+            raise ValidationError({"ends_at": "The slot must end after it starts."})
+        if self.starts_at and self.cutoff_at and self.cutoff_at > self.starts_at:
+            raise ValidationError({"cutoff_at": "The cut-off must be at or before the start."})

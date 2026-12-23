@@ -2,8 +2,9 @@ import { http, HttpResponse } from "msw/http";
 
 import type { components } from "@/api/schema";
 
-import { categories, deliveryZones, filterProducts, mealKits, paginate, products, storeSettings } from "./fixtures/catalogue";
-import { createMockStore, type MockResponse, type MockStore } from "./fixtures/store";
+import { categories, deliveryZones, filterProducts, mealKits, paginate, productDetail, products, storeSettings } from "./fixtures/catalogue";
+import { createCheckoutMock } from "./fixtures/checkout";
+import { createMockStore, type MockCheckoutSettings, type MockResponse, type MockStore } from "./fixtures/store";
 
 /**
  * MSW request handlers: mock answers for API calls during development and tests.
@@ -50,20 +51,32 @@ function readPaging(url: URL, defaultSize: number): { page: number; pageSize: nu
 
 /** One shared visitor for MSW (a browser tab or a test); reset between tests. */
 const SID = "msw";
-let store: MockStore = createMockStore({ products, mealKits, deliveryZones });
+let store: MockStore;
+let checkoutSettings: MockCheckoutSettings;
+let checkout: ReturnType<typeof createCheckoutMock>;
 
-/** Fresh basket and sign-in state (Vitest's setup calls this after every test). */
+/** Fresh basket, sign-in, address and order state (Vitest's setup calls this after every test). */
 export function resetMockStore(): MockStore {
   store = createMockStore({ products, mealKits, deliveryZones });
+  const { allow_pay_now, allow_pay_on_delivery, payment_hold_minutes, free_delivery_threshold_kes } = storeSettings;
+  checkoutSettings = { allow_pay_now, allow_pay_on_delivery, payment_hold_minutes, free_delivery_threshold_kes };
+  checkout = createCheckoutMock(store.checkoutDeps(checkoutSettings));
   return store;
 }
+resetMockStore();
 
 /** The current store, for tests that change prices or stock. */
 export function mockStore(): MockStore {
   return store;
 }
 
+/** The checkout mock and its settings, for tests (fill a slot, close a zone, switch a payment option off). */
+export function mockCheckout() {
+  return { checkout, settings: checkoutSettings };
+}
+
 function reply({ status, body, headers }: MockResponse) {
+  if (status === 204) return new HttpResponse(null, { status, headers: { ...headers, ...mockHeaders } });
   return HttpResponse.json(body as object, { status, headers: { ...headers, ...mockHeaders } });
 }
 
@@ -100,14 +113,39 @@ export const handlers = [
   http.put("*/api/v1/basket/zone", async ({ request }) => csrfMissing(request) ?? reply(store.setZone(SID, await readJson(request)))),
   http.post("*/api/v1/basket/review", ({ request }) => csrfMissing(request) ?? reply(store.review(SID))),
 
+  // Checkout (contract v0.4.0, C-1…C-9): signed-in customers only; writes need the CSRF header.
+  http.get("*/api/v1/addresses", () => reply(checkout.listAddresses(SID))),
+  http.post("*/api/v1/addresses", async ({ request }) => csrfMissing(request) ?? reply(checkout.createAddress(SID, await readJson(request)))),
+  http.patch("*/api/v1/addresses/:id", async ({ request, params }) =>
+    csrfMissing(request) ?? reply(checkout.updateAddress(SID, String(params.id), await readJson(request))),
+  ),
+  http.delete("*/api/v1/addresses/:id", ({ request, params }) => csrfMissing(request) ?? reply(checkout.deleteAddress(SID, String(params.id)))),
+  http.post("*/api/v1/delivery/quote", async ({ request }) => csrfMissing(request) ?? reply(checkout.quote(SID, await readJson(request)))),
+  http.get("*/api/v1/delivery/slots", ({ request }) => reply(checkout.slots(SID, new URL(request.url).searchParams.get("zone")))),
+  http.post("*/api/v1/orders", async ({ request }) =>
+    csrfMissing(request) ?? reply(checkout.placeOrder(SID, request.headers.get("Idempotency-Key"), await readJson(request))),
+  ),
+  http.get("*/api/v1/orders", ({ request }) => {
+    const paging = readPaging(new URL(request.url), 24);
+    if (paging instanceof Response) return paging;
+    return reply(checkout.listOrders(SID, paging.page, paging.pageSize));
+  }),
+  http.get("*/api/v1/orders/:reference", ({ params }) => reply(checkout.getOrder(SID, String(params.reference)))),
+
   http.get("*/api/v1/health", () => HttpResponse.json<Health>(healthy, { headers: mockHeaders })),
 
   http.get("*/api/v1/categories", () => HttpResponse.json(categories, { headers: mockHeaders })),
 
   http.get("*/api/v1/delivery-zones", () => HttpResponse.json(deliveryZones, { headers: mockHeaders })),
 
-  http.get("*/api/v1/store-settings", () => HttpResponse.json(storeSettings, { headers: mockHeaders })),
+  http.get("*/api/v1/store-settings", () => HttpResponse.json({ ...storeSettings, ...checkoutSettings }, { headers: mockHeaders })),
 
+  http.get("*/api/v1/products/:slug", ({ params }) => {
+    const slug = String(params.slug);
+    if (slug === "fail-503") return problem(503, "service_unavailable");
+    const detail = productDetail(slug);
+    return detail ? HttpResponse.json(detail, { headers: mockHeaders }) : problem(404, "not_found");
+  }),
   http.get("*/api/v1/products", ({ request }) => {
     const url = new URL(request.url);
     const q = url.searchParams.get("q");

@@ -1,13 +1,497 @@
 openapi: 3.0.3
 info:
   title: SokoFresh API
-  version: 0.3.3
+  version: 0.4.1
   description: REST API for the SokoFresh storefront and rider screens. Generated
     from the Django code by drf-spectacular; do not edit the generated file by hand.
     Sign-in endpoints are provided by django-allauth headless under /_allauth/; they
     are not in this file. Their paths, payloads and errors are documented and pinned
     by tests in shared/documentation/CONTRACTS.md (Phase 5).
 paths:
+  /api/v1/addresses:
+    get:
+      operationId: addresses_list
+      description: Newest first, at most 20. Not paginated. Only the signed-in customer's
+        own.
+      summary: The customer's saved addresses
+      tags:
+      - addresses
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Address'
+          description: ''
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    post:
+      operationId: addresses_create
+      description: 'Checks the confirmed pin on the server (A-4): Kenya and one of
+        our counties, the county matches the zone''s, and for a fast zone within the
+        fast-delivery radius (straight line from the dispatch point). The address
+        stores our zone''s county.'
+      summary: Save an address
+      tags:
+      - addresses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddressWriteRequest'
+            examples:
+              NewAddress:
+                value:
+                  label: Home
+                  address_text: Apartment 4B, Argwings Kodhek Road, Kilimani
+                  landmark: Opposite the petrol station
+                  latitude: '-1.292100'
+                  longitude: '36.787600'
+                  place_id: null
+                  zone: kilimani
+                  pin_confirmed: true
+                summary: New address
+        required: true
+      security:
+      - sessionCookie: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Security token missing or invalid
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '422':
+          description: 'Invalid body, or the pin does not fit the chosen zone (A-4):
+            its county differs from the zone''s, it is outside the counties we deliver
+            to, or a fast zone''s pin is beyond the fast-delivery radius. `pin_confirmed`
+            must be true.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation failed
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+                address_outside_zone:
+                  value:
+                    type: about:blank
+                    title: Pin is outside the delivery area
+                    status: 422
+                    detail: This pin is in Kiambu, not in Kilimani. Choose the area
+                      the pin is in.
+                    code: address_outside_zone
+                    errors: []
+                    pin_county: kiambu
+        '409':
+          description: The zone is not active, or the customer already has 20 addresses.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                zone_unavailable:
+                  value:
+                    type: about:blank
+                    title: Delivery area not available
+                    status: 409
+                    detail: We don't deliver to this area at the moment.
+                    code: zone_unavailable
+                    errors: []
+                address_limit:
+                  value:
+                    type: about:blank
+                    title: Too many saved addresses
+                    status: 409
+                    detail: You can save up to 20 addresses. Delete one first.
+                    code: address_limit
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        '503':
+          description: The map check (Google Geocoding) is unavailable; try again.
+            Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                geo_unavailable:
+                  value:
+                    type: about:blank
+                    title: Map check unavailable
+                    status: 503
+                    detail: We can't check the pin right now. Please try again shortly.
+                    code: geo_unavailable
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/addresses/{address_id}:
+    patch:
+      operationId: addresses_partial_update
+      description: 'Any subset of the fields. Changing latitude, longitude or zone
+        needs `pin_confirmed: true` and runs the pin check again. Orders already placed
+        keep their own copy of the address.'
+      summary: Change a saved address
+      parameters:
+      - in: path
+        name: address_id
+        schema:
+          type: string
+          format: uuid
+        description: Address id.
+        required: true
+      tags:
+      - addresses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAddressWriteRequest'
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Address'
+          description: ''
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Security token missing or invalid
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '404':
+          description: Not one of this customer's addresses (other customers' ids
+            also give 404).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_found:
+                  value:
+                    type: about:blank
+                    title: Not found
+                    status: 404
+                    detail: Not found.
+                    code: not_found
+                    errors: []
+        '422':
+          description: 'Invalid body, or the pin does not fit the chosen zone (A-4):
+            its county differs from the zone''s, it is outside the counties we deliver
+            to, or a fast zone''s pin is beyond the fast-delivery radius. `pin_confirmed`
+            must be true.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation failed
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+                address_outside_zone:
+                  value:
+                    type: about:blank
+                    title: Pin is outside the delivery area
+                    status: 422
+                    detail: This pin is in Kiambu, not in Kilimani. Choose the area
+                      the pin is in.
+                    code: address_outside_zone
+                    errors: []
+                    pin_county: kiambu
+        '409':
+          description: The zone is not active, or the customer already has 20 addresses.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                zone_unavailable:
+                  value:
+                    type: about:blank
+                    title: Delivery area not available
+                    status: 409
+                    detail: We don't deliver to this area at the moment.
+                    code: zone_unavailable
+                    errors: []
+                address_limit:
+                  value:
+                    type: about:blank
+                    title: Too many saved addresses
+                    status: 409
+                    detail: You can save up to 20 addresses. Delete one first.
+                    code: address_limit
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        '503':
+          description: The map check (Google Geocoding) is unavailable; try again.
+            Nothing was saved.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                geo_unavailable:
+                  value:
+                    type: about:blank
+                    title: Map check unavailable
+                    status: 503
+                    detail: We can't check the pin right now. Please try again shortly.
+                    code: geo_unavailable
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    delete:
+      operationId: addresses_destroy
+      description: Orders already placed keep their own copy of the address.
+      summary: Delete a saved address
+      parameters:
+      - in: path
+        name: address_id
+        schema:
+          type: string
+          format: uuid
+        description: Address id.
+        required: true
+      tags:
+      - addresses
+      security:
+      - sessionCookie: []
+      responses:
+        '204':
+          description: No response body
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Security token missing or invalid
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '404':
+          description: Not one of this customer's addresses (other customers' ids
+            also give 404).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_found:
+                  value:
+                    type: about:blank
+                    title: Not found
+                    status: 404
+                    detail: Not found.
+                    code: not_found
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
   /api/v1/basket:
     get:
       operationId: basket_retrieve
@@ -587,6 +1071,238 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/delivery/quote:
+    post:
+      operationId: delivery_quote
+      description: 'The zone of the address decides mode and fee (A-4). Fast zones:
+        an arrival estimate: the zone''s own estimate, raised to the Google Routes
+        drive time when that is longer (never an error). Slot zones: the next 7 days''
+        slots. `total_kes` is the value to send as `expected_total_kes` when placing
+        the order. Read-only: nothing is reserved, but overdue unpaid holds are returned
+        first (D-098). The saved pin is re-checked against its zone exactly as placement
+        does (CD-10).'
+      summary: Delivery mode, fee and options for an address
+      tags:
+      - delivery
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteAddressRequest'
+            examples:
+              Quote:
+                value:
+                  address: 0d6c1f3e-5b8a-4c62-9f3e-2a7b1c9d4e10
+        required: true
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryQuote'
+          description: ''
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Security token missing or invalid
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '400':
+          description: The basket is empty (CD-9).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                basket_empty:
+                  value:
+                    type: about:blank
+                    title: Basket is empty
+                    status: 400
+                    detail: Your basket is empty.
+                    code: basket_empty
+                    errors: []
+        '422':
+          description: 'Invalid body, or not one of this customer''s addresses (field
+            `address`); or `address_outside_zone`: the saved pin no longer fits its
+            zone (its county or the fast radius changed since it was saved), the same
+            check as placement (CD-10).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation failed
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+                address_outside_zone:
+                  value:
+                    type: about:blank
+                    title: Pin is outside the delivery area
+                    status: 422
+                    detail: This address no longer fits Kilimani. Edit the pin or
+                      choose another area.
+                    code: address_outside_zone
+                    errors: []
+                    pin_county: nairobi
+        '409':
+          description: The address's zone is not active now.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                zone_unavailable:
+                  value:
+                    type: about:blank
+                    title: Delivery area not available
+                    status: 409
+                    detail: We don't deliver to this area at the moment.
+                    code: zone_unavailable
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/delivery/slots:
+    get:
+      operationId: delivery_slots_list
+      description: The next 7 days' slots of an active slot zone, in time order (Africa/Nairobi).
+        Each shows only whether it can be booked (`is_available`), never how many
+        places remain. Capacity is checked again when the order is placed. A fast
+        zone has no slots (empty list). Not paginated.
+      summary: Delivery slots of a zone
+      parameters:
+      - in: query
+        name: zone
+        schema:
+          type: string
+        description: Zone slug.
+        required: true
+      tags:
+      - delivery
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DeliverySlot'
+          description: ''
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '422':
+          description: '`zone` missing or not an active zone.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation failed
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
   /api/v1/health:
     get:
       operationId: health_retrieve
@@ -684,6 +1400,470 @@ paths:
               schema:
                 $ref: '#/components/schemas/MealKit'
           description: ''
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/orders:
+    get:
+      operationId: orders_list
+      description: Newest first, paginated (`?page=`, `page_size` 1–100). Only the
+        customer's own.
+      summary: The customer's orders
+      parameters:
+      - in: query
+        name: page
+        schema:
+          type: integer
+        description: Page number, from 1.
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: 1–100, default 24.
+      tags:
+      - orders
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOrderSummaryList'
+          description: ''
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '422':
+          description: Invalid request body or query.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation failed
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    post:
+      operationId: orders_create
+      description: |-
+        Recalculates everything on the server (prices, counted stock, kit parts, fee, slot) and reserves the stock in one transaction. A line is never shrunk: if any quantity cannot be supplied, the whole order is refused (409 `out_of_stock`). The basket is emptied only when the order is placed.
+
+        **Idempotency-Key** (required header, UUID, unique per customer):
+        - first success: **201** with the order;
+        - same key and the same request (same `address`, `payment_timing`, `slot`, `expected_total_kes`): **200** with the original order, nothing reserved again, even if the basket changed since;
+        - same key, different request: **422** `idempotency_key_reused`;
+        - a refused request (any 4xx) records nothing, so the same key may be sent again; only a key that already placed an order gives 422 for a different request.
+        Client rule: make a new key each time the customer presses Place order, and reuse it only for automatic retries of that press (timeout, network error). Accepting new totals or changing anything else is a new press, so a new key.
+
+        **Checks, in this order** (the first that fails answers): sign-in 401 → CSRF 403 → rate 429 → header 400 `idempotency_key_invalid` → body 422 `validation_error` → (customer's basket locked) existing key: 200 replay or 422 `idempotency_key_reused` → 400 `basket_empty` → 422 `validation_error` for address / slot fields → 422 `address_outside_zone` → 409 `too_many_open_orders` → `zone_unavailable` → `payment_timing_unavailable` → `out_of_stock` → `slot_unavailable` → `slot_full` → `price_changed`. So a retry after success gets the 200 replay even though the basket is now empty.
+
+        Pay now: the order is `awaiting_payment` and holds its stock until `reserved_until` (store setting `payment_hold_minutes`, default 30). Pay on delivery: `confirmed`, held until delivered or cancelled. Payment itself is Phase 7. A customer may have at most `max_open_orders` open orders (store setting, default 5; D-098).
+      summary: Place an order from the basket
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+          format: uuid
+        description: A new UUID for each new order request; the same one only for
+          an identical retry.
+        required: true
+      tags:
+      - orders
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceOrderRequest'
+            examples:
+              SlotZone,PayNow:
+                value:
+                  address: 0d6c1f3e-5b8a-4c62-9f3e-2a7b1c9d4e10
+                  payment_timing: pay_now
+                  slot: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                  expected_total_kes: 1600
+                summary: Slot zone, pay now
+              FastZone,PayOnDelivery:
+                value:
+                  address: 0d6c1f3e-5b8a-4c62-9f3e-2a7b1c9d4e10
+                  payment_timing: pay_on_delivery
+                  slot: null
+                  expected_total_kes: 1600
+                summary: Fast zone, pay on delivery
+        required: true
+      security:
+      - sessionCookie: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: 'Placed: stock reserved, basket emptied.'
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: 'Identical retry (same key, same request): the original order;
+            nothing reserved again.'
+        '400':
+          description: The basket has nothing to order, or the `Idempotency-Key` header
+            is missing or not a UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                basket_empty:
+                  value:
+                    type: about:blank
+                    title: Basket is empty
+                    status: 400
+                    detail: Your basket is empty.
+                    code: basket_empty
+                    errors: []
+                idempotency_key_invalid:
+                  value:
+                    type: about:blank
+                    title: Idempotency-Key missing or invalid
+                    status: 400
+                    detail: Send an Idempotency-Key header with a new UUID.
+                    code: idempotency_key_invalid
+                    errors: []
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Security token missing or invalid
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '409':
+          description: 'The order cannot be placed as sent. Nothing was reserved and
+            the basket is unchanged. Only one problem is reported, in this order:
+            too_many_open_orders, zone_unavailable, payment_timing_unavailable, out_of_stock,
+            slot_unavailable, slot_full, price_changed. Every 409 carries `totals`
+            recalculated now; `out_of_stock` also lists `lines`. After the customer
+            accepts new totals or changes anything, send a **new** Idempotency-Key.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                too_many_open_orders:
+                  value:
+                    type: about:blank
+                    title: Too many open orders
+                    status: 409
+                    detail: You already have 5 open orders. Wait for one to be delivered
+                      or cancel one, then try again.
+                    code: too_many_open_orders
+                    errors: []
+                    limit: 5
+                    open_orders: 5
+                    totals:
+                      subtotal_kes: 1450
+                      kit_savings_kes: 50
+                      delivery_fee_kes: 150
+                      total_kes: 1600
+                zone_unavailable:
+                  value:
+                    type: about:blank
+                    title: Delivery area not available
+                    status: 409
+                    detail: We don't deliver to this area at the moment.
+                    code: zone_unavailable
+                    errors: []
+                    totals:
+                      subtotal_kes: 1450
+                      kit_savings_kes: 50
+                      delivery_fee_kes: null
+                      total_kes: null
+                payment_timing_unavailable:
+                  value:
+                    type: about:blank
+                    title: Payment option not available
+                    status: 409
+                    detail: Paying now is not available at the moment.
+                    code: payment_timing_unavailable
+                    errors: []
+                    totals:
+                      subtotal_kes: 1450
+                      kit_savings_kes: 50
+                      delivery_fee_kes: 150
+                      total_kes: 1600
+                out_of_stock:
+                  value:
+                    type: about:blank
+                    title: Not enough stock
+                    status: 409
+                    detail: Some items are no longer available in the quantity in
+                      your basket.
+                    code: out_of_stock
+                    errors: []
+                    totals:
+                      subtotal_kes: 1450
+                      kit_savings_kes: 50
+                      delivery_fee_kes: 150
+                      total_kes: 1600
+                    lines:
+                    - line_id: 5b0c2b8e-1d3a-4f2e-9c1a-7e6d5c4b3a21
+                      kind: product
+                      slug: sukuma-wiki
+                      name_en: Sukuma wiki (bunch)
+                      name_sw: Sukuma wiki (fungu)
+                      requested_quantity: 4
+                      available_quantity: 3
+                slot_full:
+                  value:
+                    type: about:blank
+                    title: Delivery slot is full
+                    status: 409
+                    detail: This delivery slot is full. Choose another slot.
+                    code: slot_full
+                    errors: []
+                    totals:
+                      subtotal_kes: 1450
+                      kit_savings_kes: 50
+                      delivery_fee_kes: 150
+                      total_kes: 1600
+                slot_unavailable:
+                  value:
+                    type: about:blank
+                    title: Delivery slot can no longer be booked
+                    status: 409
+                    detail: This delivery slot can no longer be booked. Choose another
+                      slot.
+                    code: slot_unavailable
+                    errors: []
+                    totals:
+                      subtotal_kes: 1450
+                      kit_savings_kes: 50
+                      delivery_fee_kes: 150
+                      total_kes: 1600
+                price_changed:
+                  value:
+                    type: about:blank
+                    title: Prices or fees changed
+                    status: 409
+                    detail: Prices or the delivery fee changed. Check the new total.
+                    code: price_changed
+                    errors: []
+                    totals:
+                      subtotal_kes: 1500
+                      kit_savings_kes: 50
+                      delivery_fee_kes: 150
+                      total_kes: 1650
+        '422':
+          description: 'Invalid body (including: address not the customer''s, slot
+            missing for a slot zone, slot given for a fast zone, slot of another zone);
+            the saved pin no longer fits its zone; or the Idempotency-Key was already
+            used by this customer for a different request.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation failed
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+                address_outside_zone:
+                  value:
+                    type: about:blank
+                    title: Pin is outside the delivery area
+                    status: 422
+                    detail: This address is no longer inside its delivery area. Update
+                      the pin.
+                    code: address_outside_zone
+                    errors: []
+                    pin_county: nairobi
+                idempotency_key_reused:
+                  value:
+                    type: about:blank
+                    title: Idempotency-Key already used for a different request
+                    status: 422
+                    detail: This Idempotency-Key was used for a different order request.
+                    code: idempotency_key_reused
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/orders/{reference}:
+    get:
+      operationId: orders_retrieve
+      description: Only the customer's own orders; any other reference gives 404 (A-7).
+        The reference is read case-insensitively and surrounding spaces are ignored
+        (`sf-7k3m9qx2 ` finds `SF-7K3M9QX2`).
+      summary: One order with its status history
+      parameters:
+      - in: path
+        name: reference
+        schema:
+          type: string
+        description: e.g. SF-7K3M9QX2.
+        required: true
+      tags:
+      - orders
+      security:
+      - sessionCookie: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: ''
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '404':
+          description: Not one of this customer's orders.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_found:
+                  value:
+                    type: about:blank
+                    title: Not found
+                    status: 404
+                    detail: Not found.
+                    code: not_found
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
         4XX:
           description: Client error
           content:
@@ -873,6 +2053,115 @@ components:
           default: 1
           description: How many to add to the basket (added to any quantity already
             there).
+    Address:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        label:
+          type: string
+          description: The customer's name for it, e.g. "Home".
+          maxLength: 40
+        address_text:
+          type: string
+          description: Building, street and area, as the customer typed it.
+          maxLength: 240
+        landmark:
+          type: string
+          description: Landmark or directions for the rider.
+          maxLength: 240
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+        place_id:
+          type: string
+          nullable: true
+          description: Google place ID, when the pin came from search.
+          maxLength: 300
+        zone:
+          $ref: '#/components/schemas/ZoneRef'
+        county:
+          allOf:
+          - $ref: '#/components/schemas/DeliveryCountyEnum'
+          description: |-
+            Our zone's county, stored after the pin check passed (never Google's answer).
+
+            * `nairobi` - Nairobi
+            * `kiambu` - Kiambu
+            * `kajiado` - Kajiado
+            * `machakos` - Machakos
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - address_text
+      - county
+      - created_at
+      - id
+      - label
+      - landmark
+      - latitude
+      - longitude
+      - place_id
+      - updated_at
+      - zone
+    AddressWriteRequest:
+      type: object
+      description: |-
+        POST (all required except label, landmark, place_id) and PATCH (any subset).
+        Changing latitude, longitude or zone needs ``pin_confirmed: true`` and is checked again.
+      properties:
+        label:
+          type: string
+          default: ''
+          maxLength: 40
+        address_text:
+          type: string
+          minLength: 1
+          maxLength: 240
+        landmark:
+          type: string
+          default: ''
+          maxLength: 240
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+        place_id:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 300
+        zone:
+          type: string
+          minLength: 1
+          description: Slug of an active delivery zone.
+          maxLength: 80
+          pattern: ^[-a-zA-Z0-9_]+$
+        pin_confirmed:
+          type: boolean
+          description: 'Must be true: the customer saw the pin on the map and confirmed
+            it (A-4).'
+      required:
+      - address_text
+      - latitude
+      - longitude
+      - pin_confirmed
+      - zone
     Basket:
       type: object
       properties:
@@ -1184,6 +2473,100 @@ components:
       description: |-
         * `fast` - Fast (same day, estimated arrival)
         * `slots` - Time slots
+    DeliveryQuote:
+      type: object
+      properties:
+        zone:
+          $ref: '#/components/schemas/ZoneRef'
+        mode:
+          $ref: '#/components/schemas/DeliveryModeEnum'
+        basket_subtotal_kes:
+          type: integer
+          minimum: 0
+          description: Current prices × the quantities in the basket (the same rule
+            as placing the order, so total_kes can be sent as expected_total_kes).
+        has_stock_problems:
+          type: boolean
+          description: 'True when any basket line cannot be supplied in full now (sold
+            out, not on sale, or limited stock): placing the order would give 409
+            out_of_stock, so send the customer back to the basket first.'
+        base_fee_kes:
+          type: integer
+          minimum: 0
+          description: The zone's delivery fee.
+        free_delivery_threshold_kes:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: Zone threshold, else the store default; null = none.
+        delivery_fee_kes:
+          type: integer
+          minimum: 0
+          description: 0 when the subtotal reaches the free-delivery threshold, else
+            base_fee_kes.
+        total_kes:
+          type: integer
+          minimum: 0
+          description: 'basket_subtotal_kes + delivery_fee_kes: the value to send
+            as expected_total_kes.'
+        eta_min_minutes:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: 'Fast zones: arrival estimate; null for slot zones.'
+        eta_max_minutes:
+          type: integer
+          minimum: 1
+          nullable: true
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliverySlot'
+          description: 'Slot zones: the next 7 days'' slots; empty for fast zones.'
+      required:
+      - base_fee_kes
+      - basket_subtotal_kes
+      - delivery_fee_kes
+      - eta_max_minutes
+      - eta_min_minutes
+      - free_delivery_threshold_kes
+      - has_stock_problems
+      - mode
+      - slots
+      - total_kes
+      - zone
+    DeliverySlot:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        date:
+          type: string
+          format: date
+          description: Delivery date (Africa/Nairobi).
+        starts_at:
+          type: string
+          format: date-time
+          description: With the +03:00 offset.
+        ends_at:
+          type: string
+          format: date-time
+        cutoff_at:
+          type: string
+          format: date-time
+          description: Orders for this slot close at this time.
+        is_available:
+          type: boolean
+          description: False when full or past its cut-off. The remaining number of
+            places is never shown.
+      required:
+      - cutoff_at
+      - date
+      - ends_at
+      - id
+      - is_available
+      - starts_at
     DeliveryZone:
       type: object
       properties:
@@ -1468,6 +2851,279 @@ components:
     NullEnum:
       enum:
       - null
+    Order:
+      type: object
+      properties:
+        reference:
+          type: string
+          description: Public order reference (A-7), e.g. SF-7K3M9QX2. Unguessable;
+            use it in URLs.
+          pattern: ^SF-[0-9A-HJKMNP-TV-Z]{8}$
+        status:
+          $ref: '#/components/schemas/OrderStatusEnum'
+        payment_timing:
+          $ref: '#/components/schemas/PaymentTimingEnum'
+        reserved_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'Pay now: when the stock hold ends (placement + payment_hold_minutes,
+            A-1); kept after the order moves on. Show a countdown only while status
+            is awaiting_payment. Pay on delivery: null.'
+        placed_at:
+          type: string
+          format: date-time
+        address:
+          $ref: '#/components/schemas/OrderAddress'
+        delivery:
+          $ref: '#/components/schemas/OrderDelivery'
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderLine'
+        totals:
+          $ref: '#/components/schemas/OrderTotals'
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderStatusEvent'
+          description: Oldest first; the first is placement.
+      required:
+      - address
+      - delivery
+      - history
+      - lines
+      - payment_timing
+      - placed_at
+      - reference
+      - reserved_until
+      - status
+      - totals
+    OrderAddress:
+      type: object
+      description: |-
+        Snapshot of the delivery address at placement (editing or deleting the saved
+        address later does not change it).
+      properties:
+        label:
+          type: string
+        address_text:
+          type: string
+        landmark:
+          type: string
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+      required:
+      - address_text
+      - label
+      - landmark
+      - latitude
+      - longitude
+    OrderDelivery:
+      type: object
+      properties:
+        zone:
+          $ref: '#/components/schemas/ZoneRef'
+        mode:
+          $ref: '#/components/schemas/DeliveryModeEnum'
+        slot:
+          allOf:
+          - $ref: '#/components/schemas/OrderSlot'
+          nullable: true
+          description: 'Slot zones: the booked slot; else null.'
+        eta_min_minutes:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: 'Fast zones: the zone''s arrival estimate copied at placement
+            (no Google call while placing); null for slot zones.'
+        eta_max_minutes:
+          type: integer
+          minimum: 1
+          nullable: true
+      required:
+      - eta_max_minutes
+      - eta_min_minutes
+      - mode
+      - slot
+      - zone
+    OrderLine:
+      type: object
+      description: 'A snapshot taken when the order was placed: later catalogue changes
+        never alter it.'
+      properties:
+        kind:
+          $ref: '#/components/schemas/OrderLineKindEnum'
+        slug:
+          type: string
+        name_en:
+          type: string
+        name_sw:
+          type: string
+          nullable: true
+        unit_price_kes:
+          type: integer
+          minimum: 1
+        quantity:
+          type: integer
+          maximum: 99
+          minimum: 1
+        line_total_kes:
+          type: integer
+          minimum: 1
+        parts:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderLinePart'
+          description: 'Kit lines: the kit''s parts; else empty.'
+      required:
+      - kind
+      - line_total_kes
+      - name_en
+      - name_sw
+      - parts
+      - quantity
+      - slug
+      - unit_price_kes
+    OrderLineKindEnum:
+      enum:
+      - product
+      - meal_kit
+      type: string
+      description: |-
+        * `product` - Product
+        * `meal_kit` - Meal kit
+    OrderLinePart:
+      type: object
+      properties:
+        slug:
+          type: string
+        name_en:
+          type: string
+        name_sw:
+          type: string
+          nullable: true
+        quantity:
+          type: integer
+          minimum: 1
+          description: Units per one kit.
+      required:
+      - name_en
+      - name_sw
+      - quantity
+      - slug
+    OrderSlot:
+      type: object
+      description: The booked slot, as it was at placement (no availability flag).
+      properties:
+        date:
+          type: string
+          format: date
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+      required:
+      - date
+      - ends_at
+      - starts_at
+    OrderStatusEnum:
+      enum:
+      - awaiting_payment
+      - confirmed
+      - preparing
+      - out_for_delivery
+      - delivered
+      - cancelled
+      - expired
+      type: string
+      description: |-
+        * `awaiting_payment` - Waiting for payment (pay now)
+        * `confirmed` - Confirmed (pay on delivery)
+        * `preparing` - Being prepared
+        * `out_for_delivery` - Out for delivery
+        * `delivered` - Delivered
+        * `cancelled` - Cancelled
+        * `expired` - Expired (not paid in time)
+    OrderStatusEvent:
+      type: object
+      description: 'What the customer sees of the history: status and time only (no
+        staff notes).'
+      properties:
+        status:
+          $ref: '#/components/schemas/OrderStatusEnum'
+        changed_at:
+          type: string
+          format: date-time
+      required:
+      - changed_at
+      - status
+    OrderSummary:
+      type: object
+      properties:
+        reference:
+          type: string
+          pattern: ^SF-[0-9A-HJKMNP-TV-Z]{8}$
+        status:
+          $ref: '#/components/schemas/OrderStatusEnum'
+        payment_timing:
+          $ref: '#/components/schemas/PaymentTimingEnum'
+        reserved_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: 'As on Order: pay now only; countdown only while awaiting_payment.'
+        placed_at:
+          type: string
+          format: date-time
+        item_count:
+          type: integer
+          minimum: 1
+          description: Sum of line quantities.
+        total_kes:
+          type: integer
+          minimum: 0
+      required:
+      - item_count
+      - payment_timing
+      - placed_at
+      - reference
+      - reserved_until
+      - status
+      - total_kes
+    OrderTotals:
+      type: object
+      description: A placed order's totals (never null).
+      properties:
+        subtotal_kes:
+          type: integer
+          minimum: 0
+          description: Sum of the line totals.
+        kit_savings_kes:
+          type: integer
+          minimum: 0
+          description: 'Information only: already inside the kit prices.'
+        delivery_fee_kes:
+          type: integer
+          minimum: 0
+          description: After the free-delivery threshold.
+        total_kes:
+          type: integer
+          minimum: 0
+          description: subtotal_kes + delivery_fee_kes.
+      required:
+      - delivery_fee_kes
+      - kit_savings_kes
+      - subtotal_kes
+      - total_kes
     PaginatedMealKitList:
       type: object
       required:
@@ -1493,6 +3149,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MealKit'
+    PaginatedOrderSummaryList:
+      type: object
+      description: Same page shape as the catalogue lists (apps.core.pagination).
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        next:
+          type: string
+          nullable: true
+          description: Relative link, e.g. /api/v1/orders?page=2.
+        previous:
+          type: string
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderSummary'
+      required:
+      - count
+      - next
+      - previous
+      - results
     PaginatedProductSummaryList:
       type: object
       required:
@@ -1518,6 +3197,47 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProductSummary'
+    PatchedAddressWriteRequest:
+      type: object
+      description: |-
+        POST (all required except label, landmark, place_id) and PATCH (any subset).
+        Changing latitude, longitude or zone needs ``pin_confirmed: true`` and is checked again.
+      properties:
+        label:
+          type: string
+          default: ''
+          maxLength: 40
+        address_text:
+          type: string
+          minLength: 1
+          maxLength: 240
+        landmark:
+          type: string
+          default: ''
+          maxLength: 240
+        latitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+        longitude:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,6})?$
+        place_id:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 300
+        zone:
+          type: string
+          minLength: 1
+          description: Slug of an active delivery zone.
+          maxLength: 80
+          pattern: ^[-a-zA-Z0-9_]+$
+        pin_confirmed:
+          type: boolean
+          description: 'Must be true: the customer saw the pin on the map and confirmed
+            it (A-4).'
     PatchedUpdateLineRequest:
       type: object
       properties:
@@ -1526,6 +3246,44 @@ components:
           maximum: 99
           minimum: 1
           description: New quantity (remove the line for 0).
+    PaymentTimingEnum:
+      enum:
+      - pay_now
+      - pay_on_delivery
+      type: string
+      description: |-
+        * `pay_now` - Pay now
+        * `pay_on_delivery` - Pay on delivery
+    PlaceOrderRequest:
+      type: object
+      properties:
+        address:
+          type: string
+          format: uuid
+          description: One of the customer's saved addresses.
+        payment_timing:
+          allOf:
+          - $ref: '#/components/schemas/PaymentTimingEnum'
+          description: |-
+            Must be allowed by store settings now.
+
+            * `pay_now` - Pay now
+            * `pay_on_delivery` - Pay on delivery
+        slot:
+          type: string
+          format: uuid
+          nullable: true
+          description: Required for a slot zone (a slot of that zone); must be null
+            for a fast zone.
+        expected_total_kes:
+          type: integer
+          minimum: 0
+          description: The total the customer saw (DeliveryQuote.total_kes). Any difference
+            from the server's recalculation is 409 `price_changed` (A-6).
+      required:
+      - address
+      - expected_total_kes
+      - payment_timing
     ProductDetail:
       type: object
       properties:
@@ -1710,6 +3468,16 @@ components:
       - stock
       - tile_tone
       - unit_label
+    QuoteAddressRequest:
+      type: object
+      description: 'Body of POST /delivery/quote (component name: QuoteAddressRequest).'
+      properties:
+        address:
+          type: string
+          format: uuid
+          description: One of the customer's saved addresses.
+      required:
+      - address
     ReasonEnum:
       enum:
       - not_sold
@@ -1850,6 +3618,13 @@ components:
         allow_pay_on_delivery:
           type: boolean
           readOnly: true
+        payment_hold_minutes:
+          type: integer
+          maximum: 120
+          minimum: 10
+          readOnly: true
+          description: 'Pay now: minutes an unpaid order holds its stock (A-1, default
+            30). Pay-on-delivery orders hold stock until delivered or cancelled.'
         has_demo_data:
           type: boolean
           readOnly: true
@@ -1865,6 +3640,7 @@ components:
       - hero_heading
       - hero_subheading
       - opening_hours
+      - payment_hold_minutes
       - store_name
       - support_email
       - support_phone
@@ -1904,6 +3680,28 @@ components:
         * `lake` - Lake
         * `peach` - Peach
         * `mint` - Mint
+    ZoneRef:
+      type: object
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        county:
+          $ref: '#/components/schemas/DeliveryCountyEnum'
+        mode:
+          allOf:
+          - $ref: '#/components/schemas/DeliveryModeEnum'
+          description: |-
+            Set by the zone (D-062, A-4): fast = same day with an arrival estimate; slots = the customer picks a delivery slot.
+
+            * `fast` - Fast (same day, estimated arrival)
+            * `slots` - Time slots
+      required:
+      - county
+      - mode
+      - name
+      - slug
     ZoneRequest:
       type: object
       properties:
@@ -1952,6 +3750,20 @@ components:
           - insufficient_stock
           - quantity_limit
           - basket_full
+          - not_implemented
+          - address_limit
+          - address_outside_zone
+          - geo_unavailable
+          - basket_empty
+          - idempotency_key_invalid
+          - idempotency_key_reused
+          - zone_unavailable
+          - payment_timing_unavailable
+          - out_of_stock
+          - slot_full
+          - slot_unavailable
+          - price_changed
+          - too_many_open_orders
           - error
           - server_error
           description: Stable machine-readable error code (switch on this, not on
@@ -1969,6 +3781,62 @@ components:
             is given only when every product involved is sold out or at/below its
             low-stock number (D-079); otherwise absent. Absent on other errors.'
           example: 3
+        totals:
+          type: object
+          properties:
+            subtotal_kes:
+              type: integer
+              minimum: 0
+            kit_savings_kes:
+              type: integer
+              minimum: 0
+            delivery_fee_kes:
+              type: integer
+              minimum: 0
+              nullable: true
+            total_kes:
+              type: integer
+              minimum: 0
+              nullable: true
+          required:
+          - subtotal_kes
+          - kit_savings_kes
+          - delivery_fee_kes
+          - total_kes
+          description: 'On every 409 from `POST /orders`: the totals recalculated
+            now from the basket, today''s prices and the delivery fee. `delivery_fee_kes`
+            and `total_kes` are null on `zone_unavailable`, and on `too_many_open_orders`
+            when the zone is not available (no fee can be worked out).'
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/OutOfStockLine'
+          description: 'Only on `out_of_stock`: every basket line that cannot be supplied
+            in full.'
+        limit:
+          type: integer
+          minimum: 1
+          description: 'Only on `too_many_open_orders`: the most open orders one customer
+            may have (store setting).'
+          example: 5
+        open_orders:
+          type: integer
+          minimum: 0
+          description: 'Only on `too_many_open_orders`: the customer''s open orders
+            now (waiting for payment and not yet overdue, confirmed, being prepared,
+            out for delivery).'
+          example: 5
+        pin_county:
+          type: string
+          enum:
+          - nairobi
+          - kiambu
+          - kajiado
+          - machakos
+          nullable: true
+          description: 'Only on `address_outside_zone`: the county the pin is in (one
+            we deliver to), so the zone list can be narrowed; null when the pin is
+            outside our counties.'
       required:
       - type
       - title
@@ -1994,6 +3862,43 @@ components:
       - field
       - code
       - message
+    OutOfStockLine:
+      type: object
+      properties:
+        line_id:
+          type: string
+          format: uuid
+          description: Basket line id.
+        kind:
+          type: string
+          enum:
+          - product
+          - meal_kit
+        slug:
+          type: string
+        name_en:
+          type: string
+        name_sw:
+          type: string
+          nullable: true
+        requested_quantity:
+          type: integer
+          minimum: 1
+        available_quantity:
+          type: integer
+          minimum: 0
+          nullable: true
+          description: How many can be supplied now, after the basket lines before
+            it. Exact only where the catalogue shows exact stock (sold out, or at/below
+            the low-stock number, D-079); otherwise null.
+      required:
+      - line_id
+      - kind
+      - slug
+      - name_en
+      - name_sw
+      - requested_quantity
+      - available_quantity
   securitySchemes:
     sessionCookie:
       type: apiKey

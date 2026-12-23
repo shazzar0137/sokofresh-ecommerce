@@ -12,7 +12,10 @@ import { load } from "js-yaml";
 type Schema = Record<string, unknown>;
 
 export const spec = load(readFileSync(resolve(process.cwd(), "../shared/contracts/openapi.yaml"), "utf8")) as {
-  paths: Record<string, Record<string, { responses: Record<string, { content?: Record<string, { schema: Schema }> }> }>>;
+  paths: Record<
+    string,
+    Record<string, { responses: Record<string, { content?: Record<string, { schema: Schema }> }>; requestBody?: { content?: Record<string, { schema: Schema }> } }>
+  >;
   components: { schemas: Record<string, Schema> };
 };
 
@@ -77,5 +80,13 @@ export function responseSchema(path: string, method: string, status: string): Sc
   const content = response?.content ?? {};
   const media = content["application/json"] ?? content["application/problem+json"] ?? Object.values(content)[0];
   if (!media) throw new Error(`No ${status} schema for ${method.toUpperCase()} ${path} in the contract`);
+  return media.schema;
+}
+
+/** The request body schema for a path and method, e.g. ("/api/v1/orders", "post"). */
+export function requestSchema(path: string, method: string): Schema {
+  const content = spec.paths[path]?.[method]?.requestBody?.content ?? {};
+  const media = content["application/json"];
+  if (!media) throw new Error(`No JSON request body for ${method.toUpperCase()} ${path} in the contract`);
   return media.schema;
 }

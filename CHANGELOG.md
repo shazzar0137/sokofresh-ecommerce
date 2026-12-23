@@ -2,6 +2,104 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-4 frontend, contract v0.4.1] - 2026-12-23 (`feature/phase-6-frontend`, PR #18, not merged)
+
+### Changed
+- Checkout follows contract **v0.4.1** (D-101): 409 `too_many_open_orders` explained with the counts and a "See your orders" link; 422 `address_outside_zone` from the quote returns to the address step with the placement message. Mocks follow the v0.4.1 check order and open-order cap.
+- Checkout step headings read "… (done)".
+
+### Fixed
+- KI-048: a mouse or touch press on a button partly covered by the message box was lost (the box scrolled the button away mid-click); only keyboard focus is now moved clear of it.
+- After a quote error answer, a returning connection no longer re-reads the quote and closes a half-filled address; choosing the same address again starts the quote afresh; "1 order" wording.
+
+## [Phase 6 WS-3 backend, decisions D-098/D-099] - 2026-12-22 (`feature/phase-6-backend`, not merged)
+
+### Changed
+- Contract **v0.4.1** (D-099): the nine `501 not_implemented` responses removed (enum value kept); the quote answers 400 `basket_empty` and 422 `address_outside_zone` (CD-10: it re-checks county and fast radius like placement); placing an order answers 409 `too_many_open_orders` (with `limit`, `open_orders`, fresh `totals`), checked first among the 409s.
+- Overdue unpaid holds now expire lazily before basket adds/changes, the quote and product/meal-kit reads (catalogue at most once per 30 s per process; `DJANGO_LAZY_EXPIRY_CATALOGUE_INTERVAL_SECONDS`) (KI-043).
+
+### Added
+- `StoreSettings.max_open_orders` (1–20, default 5), in admin (KI-044).
+- Audit log entries for saved-address create/change/delete, with actor, time and id only (KI-041).
+
+### Removed
+- The saved-address admin page and the Staff/Admin permission to view saved addresses (revoked on role sync) (KI-045).
+
+## [Phase 6 WS-3 backend, Milestones 1–8] - 2026-12-17 (`feature/phase-6-backend`, not merged)
+
+### Fixed
+- Basket merge (RB-1/RB-2): guest lines moved at sign-in now join after the customer's own lines, so a restocked or recounted product never moves units from the customer's lines to a moved line.
+
+### Added
+- Contract **v0.4.0 draft** (not agreed): addresses, delivery quote and slots, placing orders (Idempotency-Key, 201/200/422 rules, 409 precedence with fresh totals), order list and detail; new problem codes; the endpoints answer 501 until built.
+- `StoreSettings.payment_hold_minutes` (10–120, default 30; A-1, D-093), in admin and `GET /store-settings`.
+- Contract v0.4.0 agreed (Architect and owner); per-customer limits on address saves and the quote.
+- Order, line, reservation and status-history tables (database rules; history append-only); addresses and delivery slots.
+- GeoService (Google Geocoding/Routes behind one interface; fake for development and CI; production refuses the fake).
+- Saved addresses API with the server-side pin check; delivery quote and slots; slot admin; demo slots and dispatch point.
+
+### Milestone 8: integration and the four reviews
+- Real-stack CI: the race for the last item over real HTTP (`next start` → Django, production settings): ten customers sign in, one order wins, nine get `out_of_stock`.
+- Review fixes: a per-customer limit of 10 order placements an hour (`DJANGO_THROTTLE_ORDER_PLACE`, 429); deleting an address while an order is placed with it no longer gives a 500; the order copies slot times from the locked slot row; an idempotency-key clash is a replay or 422, never a 500; no Google call for a customer at the address limit; checkout answers `Cache-Control: private, no-store`; history events use one clock; the Maps key variable is `DJANGO_GOOGLE_MAPS_SERVER_KEY` (plan Appendix A); every held status is shown on the stock page.
+- After the QA review: exact-boundary tests (hold end in both database queries, slot cut-off, which order states fill a slot), the HTTP race checks that orders were in flight together, no wall-clock assertions.
+- Docs: one authoritative lock-order table (`backend/documentation/database/DATABASE.md`), Phase 6 rows in `SECURITY.md`, staff guide expiry wording corrected; KI-043 (expired holds and the scheduler), KI-044 (open-order cap), KI-045 (staff view of addresses) for owner decisions.
+
+### Added (Milestone 7: order reads and staff admin)
+- `GET /api/v1/orders` (newest first, paginated like the catalogue, own orders only) and `GET /api/v1/orders/{reference}` (any letter case, spaces ignored; any other reference 404; history shows status and time only).
+- Orders in Django admin: read-only list with filters and search, lines, address with an "Open in Google Maps" link, status history; actions **Start preparing**, **Out for delivery**, **Mark delivered** (`advance_order`) and **Cancel…** with a reason from a fixed list and an optional note (`cancel_order`). Both permissions for Staff and Admin (orders 0005). No add, edit or delete. Each change is in the order history and the admin change log.
+
+### Added (Milestone 6: race for the last item, the exit criterion)
+- `apps/orders/tests/test_race_last_item.py`: 10 customers, one thread and one database connection each, CSRF on, released together, for the last unit. A test-only wrapper holds the first lock holder until every other request is queued at the stock lock (no sleeps). Asserts exactly one 201 and nine 409 `out_of_stock`, stock 0, one `order_reserved` movement, no order without its hold, and a stock history that adds up. Runs 20 times (`RACE_RUNS`).
+- Deterministic negative control: the same race with the stock lock removed and every request paused after reading stock finds several winners on every run, and the race checks catch it. Removing the real lock from `lock_levels` also makes the race test fail.
+- Variations: last unit shared by a kit and a loose item; last slot place; one customer double-submitting with one key.
+
+### Fixed (Milestone 5 review)
+- Placement locks the address row (no-key) so a parallel delete cannot cause a 500; a slot removed while placing is `slot_unavailable`, not a 500; reference collisions are matched by constraint name; the placement event time equals the order time; documented why the order row is inserted after the slot lock.
+
+### Added (Milestone 5: placing an order)
+- `POST /api/v1/orders` (C-7): checks in the contract's order; idempotency (201 / 200 replay / 422 reused / 400 bad key; refused requests record nothing); the customer's basket row locked first; lazy expiry of overdue holds for the basket's products before any lock; stock read from locked rows only, line by line in basket order (kits count their parts, a line is never shrunk); slot locked last and checked with the quote's rule; order, line snapshots, one reservation per product, placement event and the emptied basket in one transaction; no Google call while placing.
+
+### Added (Milestone 4: holds, release and expiry)
+- One status writer (`orders.services.transition`) with one table of allowed changes; it writes the history and, in the same transaction, returns held stock (cancelled, expired) or marks it sold (delivered). Delivered orders cannot be cancelled; expired orders never come back.
+- `manage.py expire_unpaid_orders` (by hand now; scheduled in Phase 8) and lazy expiry for placement: one short transaction per order, skipping orders someone else is handling.
+- Payment window rule (A-3): payment only while waiting for payment and before the hold end, read after the order lock; expiry checks the opposite under the same lock.
+- Stock admin: **Counted on the shelf** replaces "Set stock to"; units held by open orders are shown and subtracted.
+- Database trigger: a reservation's release and consumption are set once and never cleared (orders 0004).
+- Shelf counts (D-097): staff count before packing; the stock page shows held items by order stage and warns when some belong to orders being packed or on the way.
+- Review fixes: one failing order no longer stops expiry (the command exits non-zero); delivery locks stock rows before consuming; `updated_at` moves on status changes; actors are validated and limited per change.
+
+### Security (Milestone 3 reviews)
+- A pin change racing another change of the same address can no longer save a pin/zone pair that was never checked: under the row lock the pin and zone are compared with the checked ones, and the check runs again (up to 3 times, then 503 `geo_unavailable`, nothing saved).
+- Google errors no longer carry the request URL (and so the Maps key) in the chained exception; logs mask `key=` in URLs; an odd Google answer is a 503, not a 500.
+- More database rules: status-history statuses, order `expired` only for pay now, order pin range, stock-movement sign by reason (orders 0003, inventory 0005).
+## [Phase 6 WS-1, staff MFA] - 2026-12-16 (`feature/phase-6-staff-mfa`, not merged)
+
+### Added
+- Staff two-step sign-in for Django admin (D-031, D-081, D-096, ADR-0015): password, then a 6-digit code emailed to the staff member (django-otp 1.8.1); works once, for 5 minutes; a new code at most once a minute; slower retries after wrong codes.
+- One-time recovery codes (10 per person, about 80 random bits, stored only as SHA-256 digests).
+- `manage.py staff_mfa enrol | new-codes | reset | status` for the owner on the server (masked phone numbers in the log, names the responsible superuser). A reset or new codes end the person's admin sessions.
+- Email settings through Django 6.1 `MAILERS` (`DJANGO_EMAIL_*`, `DJANGO_DEFAULT_FROM_EMAIL`).
+
+### Changed
+- A staff admin sign-in lasts 12 hours from sign-in (customers unchanged).
+- Production refuses to start unless email is SMTP over TLS/SSL with a sender on the site's own domain.
+
+### Removed
+- `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA` (KI-007 resolved for development; deployment needs an email provider, KI-039).
+## [Phase 6 WS-4, frontend product page and checkout] - 2026-12-17 (branch `feature/phase-6-frontend`, PR to `main`, not merged)
+
+### Added
+- Product page `/products/[slug]` (D-084); product cards link to it.
+- Checkout `/checkout` for signed-in customers: address (new addresses with a Google map pin, Kenya-only search), delivery time, payment timing, review and Place order, on contract v0.4.0 (D-095).
+- Order pages: confirmation, `/orders` and order detail with progress in plain words.
+- Header Shop and Meal kits links; "Your orders" in the Account panel.
+- `@vis.gl/react-google-maps` 1.10.2 (owner-approved), loaded only when the new-address form opens.
+
+### Changed
+- The basket's Checkout button opens the checkout ("Checkout opens soon" removed).
+- The checkout page alone allows Google Maps in its security policy.
+- The Account panel opens under its button on desktop widths (KI-035b).
+
 ## [Phase 6 WS-2, frontend Stage 0] - 2026-12-16 (branch `feature/phase-6-frontend-stage-0`, PR to `main`, not merged)
 
 ### Changed

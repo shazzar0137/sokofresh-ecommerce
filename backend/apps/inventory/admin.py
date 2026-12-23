@@ -1,9 +1,10 @@
 """Django admin for stock (B-7: staff adjust stock at any time of day).
 
 Staff never type over the stock number. The stock page has two optional boxes,
-"Set stock to" (after a count) and "Add or remove" (e.g. -3 for spoiled
-items), plus a reason. Saving goes through ``apps.inventory.services``, which
-locks the row and writes the history. History rows are read-only.
+"Counted on the shelf" (after a count; items held by open orders are subtracted)
+and "Add or remove" (e.g. -3 for spoiled items), plus a reason. Saving goes
+through ``apps.inventory.services``, which locks the row and writes the history.
+History rows are read-only.
 """
 
 from django import forms
@@ -22,11 +23,14 @@ from .models import StockLevel, StockMovement
 
 class StockLevelForm(forms.ModelForm):
     set_to = forms.IntegerField(
-        label="Set stock to",
+        label="Counted on the shelf",
         required=False,
         min_value=0,
         max_value=services.MAX_STOCK,
-        help_text="After counting: the number you can sell now.",
+        help_text=(
+            "Count before packing. Type everything on the shelf, including items kept for "
+            "open orders. Sellable stock = this count minus the held items."
+        ),
     )
     change_by = forms.IntegerField(
         label="Add or remove",
@@ -50,7 +54,9 @@ class StockLevelForm(forms.ModelForm):
         data = super().clean()
         set_to, change_by = data.get("set_to"), data.get("change_by")
         if set_to is not None and change_by is not None:
-            raise forms.ValidationError("Use either “Set stock to” or “Add or remove”, not both.")
+            raise forms.ValidationError(
+                "Use either “Counted on the shelf” or “Add or remove”, not both."
+            )
         if change_by == 0:
             self.add_error("change_by", "Enter a number other than 0.")
         if (set_to is not None or change_by) and not (data.get("note") or "").strip():
@@ -76,9 +82,15 @@ class StockLevelAdmin(admin.ModelAdmin):
     list_select_related = ("product", "product__category")
     search_fields = ("product__name_en", "product__name_sw", "product__slug")
     ordering = ("product__category__sort_order", "product__name_en")
-    readonly_fields = ("product", "quantity_available", "updated_at", "recent_history")
+    readonly_fields = (
+        "product",
+        "quantity_available",
+        "held_by_orders",
+        "updated_at",
+        "recent_history",
+    )
     fieldsets = (
-        (None, {"fields": ("product", "quantity_available", "updated_at")}),
+        (None, {"fields": ("product", "quantity_available", "held_by_orders", "updated_at")}),
         ("Change stock", {"fields": ("set_to", "change_by", "note")}),
         ("Low-stock note", {"fields": ("low_stock_threshold",)}),
         ("Recent changes", {"fields": ("recent_history",)}),
@@ -113,6 +125,38 @@ class StockLevelAdmin(admin.ModelAdmin):
             return "Out of stock"
         return "Low" if view.is_low else "OK"
 
+    @admin.display(description="Held by open orders")
+    def held_by_orders(self, obj: StockLevel) -> str:
+        breakdown = services.held_breakdown(obj.product)
+        held = sum(breakdown.values())
+        if not held:
+            return "0"
+        labels = {
+            "awaiting_payment": "waiting for payment",
+            "confirmed": "confirmed",
+            "preparing": "being packed",
+            "out_for_delivery": "on the way",
+        }
+        # Every status is shown: one without staff wording (a later phase's new
+        # status) falls back to the order's own label (review M4).
+        from apps.orders.models import Order
+
+        order = [*labels, *sorted(set(breakdown) - set(labels))]
+        parts = ", ".join(
+            f"{breakdown[status]} {labels.get(status) or Order.Status(status).label.lower()}"
+            for status in order
+            if status in breakdown
+        )
+        text = f"{held} ({parts}). On the shelf = {obj.quantity_available} sellable + {held} held."
+        packing = sum(breakdown.get(status, 0) for status in services.PACKING_STATUSES)
+        if packing:
+            text += (
+                f" Warning: {packing} belong to orders being packed or on the way and may "
+                "already be off the shelf. Count before packing, or add those items to your "
+                "count."
+            )
+        return text
+
     @admin.display(description="Last 10 changes")
     def recent_history(self, obj: StockLevel):
         movements = StockMovement.objects.filter(product_id=obj.product_id).select_related("actor")[
@@ -144,7 +188,9 @@ class StockLevelAdmin(admin.ModelAdmin):
         note = (data.get("note") or "").strip()
         try:
             if data.get("set_to") is not None:
-                services.set_stock(obj.product, data["set_to"], actor=request.user, note=note)
+                services.set_stock_from_count(
+                    obj.product, data["set_to"], actor=request.user, note=note
+                )
             elif data.get("change_by"):
                 services.adjust_stock(obj.product, data["change_by"], actor=request.user, note=note)
         except services.StockError as exc:

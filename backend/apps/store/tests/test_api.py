@@ -24,6 +24,7 @@ def test_defaults_without_any_configuration(client):
         "free_delivery_threshold_kes": None,
         "allow_pay_now": True,
         "allow_pay_on_delivery": True,
+        "payment_hold_minutes": 30,
         "has_demo_data": False,
     }
 

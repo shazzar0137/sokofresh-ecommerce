@@ -26,6 +26,9 @@ TEN_APPS = [
 # A complete, valid production configuration (fake values; nothing real).
 PROD_ENV = {
     "DJANGO_SETTINGS_MODULE": "config.settings.prod",
+    # Maps (Phase 6): the real backend with a placeholder key (nothing is called).
+    "GEO_BACKEND": "apps.delivery.geo.GoogleGeoService",
+    "DJANGO_GOOGLE_MAPS_SERVER_KEY": "test-placeholder-not-a-real-key",
     "DJANGO_SECRET_KEY": "x" * 20 + "prod-like-random-value-for-tests-only" + "y" * 20,
     "DJANGO_PHONE_HASH_KEY": "p" * 20 + "phone-hash-key-for-tests-only-not-real" + "q" * 20,
     "DJANGO_ALLOWED_HOSTS": "api.sokofresh.example",
@@ -33,7 +36,10 @@ PROD_ENV = {
     "DATABASE_URL": "postgres://u:p@localhost:5432/unused",
     "DJANGO_TRUSTED_PROXY_COUNT": "1",
     "DJANGO_CSRF_TRUSTED_ORIGINS": "https://www.sokofresh.example",
-    "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA": "true",
+    # Staff sign-in codes are emailed (D-031): SMTP over TLS, real sender (nothing is sent).
+    "DJANGO_EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+    "DJANGO_EMAIL_HOST": "smtp.sokofresh.example",
+    "DJANGO_DEFAULT_FROM_EMAIL": "SokoFresh <no-reply@sokofresh.example>",
     "DJANGO_STOREFRONT_SERVER_KEY": "s" * 10 + "storefront-server-key-not-real" + "t" * 10,
     "DJANGO_MEDIA_URL": "https://media.sokofresh.example/",
     # Not real keys: shaped like production ones (not Cloudflare's test keys).
@@ -46,7 +52,8 @@ def run_manage(*args: str, env_overrides: dict[str, str]) -> subprocess.Complete
     env = {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(("DJANGO_", "SMS_", "TURNSTILE_", "AFRICASTALKING_"))
+        if not k.startswith(("DJANGO_", "SMS_", "TURNSTILE_", "AFRICASTALKING_", "GEO_", "GOOGLE_"))
+        and k != "CI"
     }
     env.update(env_overrides)
     return subprocess.run(  # noqa: S603 - fixed arguments, test only
@@ -268,9 +275,31 @@ def test_production_settings_pass_the_deploy_checklist():
             {"DJANGO_ALLOWED_HOSTS": "*.sokofresh.example"},
             "DJANGO_ALLOWED_HOSTS must list exact host names",
         ),
-        # BSEC-1: no password-only admin unless the owner accepts it.
-        ({"DJANGO_ACCEPT_ADMIN_WITHOUT_MFA": "false"}, "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA"),
-        ({"DJANGO_ACCEPT_ADMIN_WITHOUT_MFA": ""}, "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA"),
+        # D-031: staff codes are emailed, so production needs real SMTP over TLS.
+        (
+            {"DJANGO_EMAIL_BACKEND": "django.core.mail.backends.console.EmailBackend"},
+            "DJANGO_EMAIL_BACKEND must be",
+        ),
+        (
+            {"DJANGO_EMAIL_BACKEND": "django.core.mail.backends.locmem.EmailBackend"},
+            "DJANGO_EMAIL_BACKEND must be",
+        ),
+        ({"DJANGO_EMAIL_HOST": ""}, "DJANGO_EMAIL_HOST must be set"),
+        ({"DJANGO_EMAIL_USE_TLS": "false"}, "DJANGO_EMAIL_HOST must be set"),
+        ({"DJANGO_EMAIL_USE_SSL": "true"}, "DJANGO_EMAIL_HOST must be set"),
+        (
+            {"DJANGO_DEFAULT_FROM_EMAIL": "SokoFresh <no-reply@localhost>"},
+            "DJANGO_DEFAULT_FROM_EMAIL",
+        ),
+        ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply"}, "DJANGO_DEFAULT_FROM_EMAIL"),
+        # SEC-006: the sender must be on the site's own domain.
+        ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply@example.com"}, "DJANGO_DEFAULT_FROM_EMAIL"),
+        ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply@127.0.0.1"}, "DJANGO_DEFAULT_FROM_EMAIL"),
+        ({"DJANGO_DEFAULT_FROM_EMAIL": "no-reply@example"}, "DJANGO_DEFAULT_FROM_EMAIL"),
+        (
+            {"DJANGO_DEFAULT_FROM_EMAIL": "SokoFresh <a@evil-sokofresh.example>"},
+            "DJANGO_DEFAULT_FROM_EMAIL",
+        ),
     ],
 )
 def test_production_refuses_unsafe_configuration(override, message):
@@ -306,11 +335,27 @@ def test_production_accepts_valid_storefront_origins(origins):
     assert result.returncode == 0, result.stderr
 
 
-def test_production_requires_the_admin_mfa_risk_acceptance():
-    env = {k: v for k, v in PROD_ENV.items() if k != "DJANGO_ACCEPT_ADMIN_WITHOUT_MFA"}
+def test_production_refuses_to_start_without_email_settings():
+    env = {k: v for k, v in PROD_ENV.items() if not k.startswith("DJANGO_EMAIL_")}
     result = run_manage("check", env_overrides=env)
     assert result.returncode != 0
-    assert "MFA, D-031" in result.stderr
+    assert "DJANGO_EMAIL_BACKEND must be" in result.stderr
+
+
+def test_production_starts_with_ssl_instead_of_tls():
+    env = {**PROD_ENV, "DJANGO_EMAIL_USE_TLS": "false", "DJANGO_EMAIL_USE_SSL": "true"}
+    result = run_manage("check", env_overrides=env)
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_old_password_only_admin_switch_is_gone():
+    """KI-007 closed: the risk-acceptance switch no longer exists, so setting it
+    neither starts production without email nor changes anything."""
+    env = {k: v for k, v in PROD_ENV.items() if not k.startswith("DJANGO_EMAIL_")}
+    env["DJANGO_ACCEPT_ADMIN_WITHOUT_MFA"] = "true"
+    result = run_manage("check", env_overrides=env)
+    assert result.returncode != 0
+    assert "DJANGO_EMAIL_BACKEND must be" in result.stderr
 
 
 def test_production_refuses_to_start_without_a_secret_key():
@@ -526,3 +571,70 @@ def test_production_allows_sign_up_with_live_africas_talking():
 def test_ci_simulated_sms_allows_sign_up_in_ci():
     env = {**PROD_ENV, **CI_SMS, "DJANGO_ACCOUNT_SIGNUP_OPEN": "true"}
     assert _prod_setting("ACCOUNT_SIGNUP_OPEN", env) == "True"
+
+
+# --- Maps backend in production (Phase 6, ADR-0013) ---------------------------------
+
+_FAKE = "apps.delivery.geo.FakeGeoService"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"GEO_BACKEND": _FAKE, "DJANGO_GOOGLE_MAPS_SERVER_KEY": ""}, "GEO_BACKEND must be"),
+        (  # the flag without a CI runner
+            {
+                "GEO_BACKEND": _FAKE,
+                "DJANGO_GOOGLE_MAPS_SERVER_KEY": "",
+                "DJANGO_ALLOW_CI_FAKE_GEO": "true",
+            },
+            "GEO_BACKEND must be",
+        ),
+        (  # the fake next to a real key
+            {"GEO_BACKEND": _FAKE, "DJANGO_ALLOW_CI_FAKE_GEO": "true", "CI": "true"},
+            "cannot be used with a real Google key",
+        ),
+        ({"DJANGO_GOOGLE_MAPS_SERVER_KEY": ""}, "DJANGO_GOOGLE_MAPS_SERVER_KEY must be set"),
+        (
+            {"DJANGO_ALLOW_CI_FAKE_GEO": "true", "CI": "true"},
+            "DJANGO_ALLOW_CI_FAKE_GEO is for CI only",
+        ),
+        ({"GEO_BACKEND": "apps.delivery.geo.Nope"}, "GEO_BACKEND cannot be imported"),
+    ],
+)
+def test_production_refuses_unsafe_maps_settings(overrides, message):
+    result = run_manage("check", env_overrides={**PROD_ENV, **overrides})
+    assert result.returncode != 0
+    assert message in result.stderr
+
+
+def test_ci_may_use_the_fake_maps_backend_with_the_flag():
+    env = {
+        **PROD_ENV,
+        "GEO_BACKEND": _FAKE,
+        "DJANGO_GOOGLE_MAPS_SERVER_KEY": "",
+        "DJANGO_ALLOW_CI_FAKE_GEO": "true",
+        "CI": "true",
+    }
+    result = run_manage("check", env_overrides=env)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("sender", "starts"),
+    [
+        ("SokoFresh <no-reply@sokofresh.co.ke>", True),
+        ("no-reply@api.sokofresh.co.ke", True),
+        ("no-reply@co.ke", False),  # a public suffix, not the site's domain (re-review)
+        ("no-reply@ke", False),
+    ],
+)
+def test_production_sender_must_be_the_sites_own_kenyan_domain(sender, starts):
+    env = {
+        **PROD_ENV,
+        "DJANGO_ALLOWED_HOSTS": "api.sokofresh.co.ke",
+        "DJANGO_CSRF_TRUSTED_ORIGINS": "https://www.sokofresh.co.ke",
+        "DJANGO_DEFAULT_FROM_EMAIL": sender,
+    }
+    result = run_manage("check", env_overrides=env)
+    assert (result.returncode == 0) is starts, result.stderr
