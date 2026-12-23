@@ -2,6 +2,16 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-4 frontend, contract v0.4.1] - 2026-12-23 (`feature/phase-6-frontend`, PR #18, not merged)
+
+### Changed
+- Checkout follows contract **v0.4.1** (D-101): 409 `too_many_open_orders` explained with the counts and a "See your orders" link; 422 `address_outside_zone` from the quote returns to the address step with the placement message. Mocks follow the v0.4.1 check order and open-order cap.
+- Checkout step headings read "… (done)".
+
+### Fixed
+- KI-048: a mouse or touch press on a button partly covered by the message box was lost (the box scrolled the button away mid-click); only keyboard focus is now moved clear of it.
+- After a quote error answer, a returning connection no longer re-reads the quote and closes a half-filled address; choosing the same address again starts the quote afresh; "1 order" wording.
+
 ## [Phase 6 WS-3 backend, decisions D-098/D-099] - 2026-12-22 (`feature/phase-6-backend`, not merged)
 
 ### Changed
@@ -76,6 +86,19 @@ All notable changes to this project are recorded here. Newest entries first.
 
 ### Removed
 - `DJANGO_ACCEPT_ADMIN_WITHOUT_MFA` (KI-007 resolved for development; deployment needs an email provider, KI-039).
+## [Phase 6 WS-4, frontend product page and checkout] - 2026-12-17 (branch `feature/phase-6-frontend`, PR to `main`, not merged)
+
+### Added
+- Product page `/products/[slug]` (D-084); product cards link to it.
+- Checkout `/checkout` for signed-in customers: address (new addresses with a Google map pin, Kenya-only search), delivery time, payment timing, review and Place order, on contract v0.4.0 (D-095).
+- Order pages: confirmation, `/orders` and order detail with progress in plain words.
+- Header Shop and Meal kits links; "Your orders" in the Account panel.
+- `@vis.gl/react-google-maps` 1.10.2 (owner-approved), loaded only when the new-address form opens.
+
+### Changed
+- The basket's Checkout button opens the checkout ("Checkout opens soon" removed).
+- The checkout page alone allows Google Maps in its security policy.
+- The Account panel opens under its button on desktop widths (KI-035b).
 
 ## [Phase 6 WS-2, frontend Stage 0] - 2026-12-16 (branch `feature/phase-6-frontend-stage-0`, PR to `main`, not merged)
 

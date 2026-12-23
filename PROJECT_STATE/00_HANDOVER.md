@@ -1,5 +1,24 @@
 # 00 Handover
 
+_Last updated: 2026-12-23 (`main` = `cba3bac` with PR #17 WS-3 and PR #19; WS-4 frontend PR #18 on `feature/phase-6-frontend` has main merged in, contract v0.4.1, not merged)_
+
+> **2026-12-23, WS-4 frontend on contract v0.4.1 (PR #18, `feature/phase-6-frontend`, not merged):**
+> - **Merged** `main` (`cba3bac`) into the branch (no rebase). Contract and types come from main; regenerating them gives no diff.
+> - **New answers (D-101):** 409 `too_many_open_orders` shows the counts and a link to the order list; 422 `address_outside_zone` from the quote goes back to the address step, as at placement.
+> - **Real backend:** the real-backend spec passed 11/11 against production-settings Django. It first found **KI-048**: a press on a button partly covered by the message box was lost. Fixed and tested.
+> - **Tests:** Vitest 915; checkout browser tests 30 passed, 4 skipped.
+> - **Sizes:** storefront 164.6 kB (ceiling 170); `/checkout` with no address 198.9 kB.
+> - **Review:** independent review found 3 Low, all fixed with tests.
+> - **Report:** `frontend/documentation/quality/PHASE_6_WS4_COMPLETION_REPORT.md` §8.
+> - **Next:** the owner merges PR #18 ("Create a merge commit") when CI is green; then budgets, the real-key map check and Pay now (KI-038). Next free numbers: D-102, KI-049.
+
+> **2026-12-17, Phase 6 WS-4 frontend (branch `feature/phase-6-frontend`, PR to `main`):**
+> - **Built:** product page `/products/[slug]`; contract v0.4.0 copied exactly from the backend's agreed `25149d3`, with mocks checked against the schemas; `/checkout` (address with Maps → delivery → payment timing → review → place order); `/orders` and order detail; the Checkout link replaces "Checkout opens soon"; header Shop and Meal kits links, "Your orders", KI-035b. Decision D-095.
+> - **Tests:** Vitest 891 passed. The real-backend order spec is written but waits for WS-3.
+> - **Sizes:** storefront 164.6 kB; `/checkout` 182.5 kB, or 197.7 kB when the map form opens.
+> - **Reviews:** four independent reviews; confirmed findings fixed; residuals in KI-038.
+> - **Report:** `frontend/documentation/quality/PHASE_6_WS4_COMPLETION_REPORT.md`.
+> - **Next:** the owner merges after CI. After WS-3 merges, merge `main` into this branch (no rebase) and run the real-backend order test. The owner checks the map with a real key, sets the budgets, and decides on Pay now (A-7).
 > **2026-12-22, WS-3: owner and Architect decisions D-098/D-099 built in PR #17.** Lazy expiry of overdue holds before basket add/change, the quote and product/kit reads (KI-043; scheduled `expire_unpaid_orders` stays a Phase 8 requirement); open-order cap `max_open_orders` (default 5, 1–20) with 409 `too_many_open_orders` under the basket lock (KI-044); saved-address admin removed and its view permission revoked (KI-045); address audit with actor, time and id only (KI-041); contract **v0.4.1** (501s removed; quote 400 `basket_empty` and 422 `address_outside_zone`, CD-10/KI-040; `CONTRACTS.md` change log). Migration store 0005. Backend 1429 passed; contract identical; frontend api:check, tsc, lint, vitest 809, build and budget 164.5 kB passed. Next: WS-4 acknowledges v0.4.1 and handles the two codes; owner merges PR #17. Focused review fixes: address audit entries visible in the audit log without the address permission (M1); catalogue query-count tests no longer depend on test order (M2); KI-046 recorded (cascade deletes not audited, Phase 7). KI-047: Pillow advisory with no fix yet (ImageMath, unused here); owner decision D-100: CI ignores only this ID (PR #19), upgrade and remove the ignore when fixed, review by 2027-01-15. Next free numbers: D-101, KI-048.
 
 > **2026-12-18 (evening), WS-3 Milestone 8 done — workstream ready for the owner.** Real-stack CI now runs the race for the last item over real HTTP (production settings): one winner, all 10 orders in flight together. Four independent final reviews (security, DB/concurrency, architecture/contract, QA): fixes within the contract (per-customer limit of 10 placements an hour, address-delete race, slot snapshot from the locked row, idempotency backstop, Google pre-check, `no-store`, `DJANGO_GOOGLE_MAPS_SERVER_KEY`, boundary tests that kill the surviving mutations). **Decisions waiting:** KI-043 (expired holds without a scheduler, owner), KI-044 (open-order cap, contract change), KI-045 (staff view of addresses), contract v0.4.1 (remove 501s, add the quote's 400 to the generated file; Architect). Report: `backend/documentation/quality/PHASE_6_WS3_BACKEND_REPORT.md`. Backend **1394 passed**. Merge: owner, "Create a merge commit".

@@ -43,6 +43,9 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
       BACKEND_ORIGIN: http://127.0.0.1:8000
       NEXT_PUBLIC_SITE_URL: http://localhost:3999
+      # WS-4: not a real key. The browser test answers the Maps script with a stand-in
+      # (frontend/tests/e2e/support/fake-google-maps.js), so Google is never called.
+      NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: e2e-not-a-real-key
       # Production settings with CI-only values (config/settings/prod.py).
       DATABASE_URL: postgres://sokofresh:ci-only-password@localhost:5432/sokofresh_ci
       DJANGO_SETTINGS_MODULE: config.settings.prod

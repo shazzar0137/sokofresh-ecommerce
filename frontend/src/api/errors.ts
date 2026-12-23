@@ -46,12 +46,13 @@ export const USER_MESSAGES: Record<ApiErrorCode, string> = {
   insufficient_stock: "We don't have that many in stock right now.",
   quantity_limit: "You've reached the most you can add of this item.",
   basket_full: "Your basket is full (50 different items). Remove one to add another.",
-  // Checkout codes (contract v0.4.1): short placeholders reusing the
-  // wording above (first-view JS budget); the Frontend (WS-4) owns the final text.
+  // Checkout codes (contract v0.4.1): short fallbacks, kept brief for the first-view
+  // JS budget. Reviewed by the Frontend (WS-4): checkout shows its own fuller
+  // wording for each of these (components/checkout); these appear only elsewhere.
   not_implemented: "Something went wrong. Please try again.",
   address_limit: "You can save up to 20 addresses.",
   address_outside_zone: "This pin isn't in the area you chose.",
-  geo_unavailable: "Please try again in a moment.",
+  geo_unavailable: "We couldn't check the map. Please try again in a moment.",
   basket_empty: "Your basket is empty.",
   idempotency_key_invalid: "Something went wrong sending your request. Please try again.",
   idempotency_key_reused: "Something went wrong sending your request. Please try again.",
@@ -93,6 +94,8 @@ export class ApiError extends Error {
   readonly retryAfterSeconds: number | undefined;
   /** Basket `insufficient_stock` / `quantity_limit` only: the most the line can hold now (0 = sold out). */
   readonly maxQuantity: number | undefined;
+  /** The problem body as received (untrusted): checkout reads `totals`, `lines` and `pin_county` from it with its own checks. */
+  readonly problem: ProblemDetail | undefined;
 
   constructor(init: {
     status: number;
@@ -102,6 +105,7 @@ export class ApiError extends Error {
     fieldErrors?: readonly FieldError[];
     retryAfterSeconds?: number;
     maxQuantity?: number;
+    problem?: ProblemDetail;
     cause?: unknown;
   }) {
     super(init.detail, { cause: init.cause });
@@ -113,6 +117,7 @@ export class ApiError extends Error {
     this.fieldErrors = init.fieldErrors ?? [];
     this.retryAfterSeconds = init.retryAfterSeconds;
     this.maxQuantity = init.maxQuantity;
+    this.problem = init.problem;
   }
 
   /** Whether trying the same request again might succeed. */
@@ -193,6 +198,7 @@ export function apiErrorFromResponse(response: Response, body: unknown): ApiErro
       fieldErrors: body.errors,
       retryAfterSeconds,
       maxQuantity: readMaxQuantity(body.max_quantity),
+      problem: body,
     });
   }
 
