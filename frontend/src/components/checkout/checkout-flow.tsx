@@ -49,10 +49,18 @@ export function CheckoutFlow(props: CheckoutFlowProps) {
   // One checkout per customer: when someone else signs in (a shared phone), or
   // the customer signs out, every choice and address held here is dropped
   // (integration review SEC-001).
-  return <CustomerCheckout key={session.data?.id ?? "signed-out"} session={session} {...props} />;
+  // Only this one fact outlives a sign-out: an order may have been placed (no address, no choices).
+  const [mayHaveOrdered, setMayHaveOrdered] = useState(false);
+  return <CustomerCheckout key={session.data?.id ?? "signed-out"} session={session} mayHaveOrdered={mayHaveOrdered} onUnresolved={setMayHaveOrdered} {...props} />;
 }
 
-function CustomerCheckout({ session, zones, paymentOptions, holdMinutes }: CheckoutFlowProps & { session: ReturnType<typeof useSession> }) {
+interface CustomerCheckoutProps extends CheckoutFlowProps {
+  session: ReturnType<typeof useSession>;
+  mayHaveOrdered: boolean;
+  onUnresolved: (unresolved: boolean) => void;
+}
+
+function CustomerCheckout({ session, mayHaveOrdered, onUnresolved, zones, paymentOptions, holdMinutes }: CustomerCheckoutProps) {
   const signedIn = session.data != null;
   const basket = useBasket();
   const queryClient = useQueryClient();
@@ -77,6 +85,7 @@ function CustomerCheckout({ session, zones, paymentOptions, holdMinutes }: Check
     set: (attempt) => {
       attemptRef.current = attempt;
       setUnresolved(attempt !== null);
+      onUnresolved(attempt !== null);
     },
   };
   /** After a slot or area problem the quote is being read again: don't offer the old slots meanwhile. */
@@ -114,10 +123,14 @@ function CustomerCheckout({ session, zones, paymentOptions, holdMinutes }: Check
     return (
       <EmptyState
         title="Sign in to check out"
-        description="Your basket is kept. Sign in with your phone number to choose a delivery address and place your order."
+        description={
+          mayHaveOrdered
+            ? "Your last order may have gone through. Sign in and look in your orders before ordering again."
+            : "Your basket is kept. Sign in with your phone number to choose a delivery address and place your order."
+        }
         action={
           // A full page load: /sign-in has its own security policy (Turnstile).
-          <a href="/sign-in?next=%2Fcheckout" className="inline-flex min-h-12 items-center rounded-control bg-brand px-6 font-semibold text-brand-foreground">
+          <a href={mayHaveOrdered ? "/sign-in?next=%2Forders" : "/sign-in?next=%2Fcheckout"} className="inline-flex min-h-12 items-center rounded-control bg-brand px-6 font-semibold text-brand-foreground">
             Sign in
           </a>
         }
@@ -316,6 +329,10 @@ function QuoteError({ error, onRetry, onChangeAddress }: { error: unknown; onRet
         <a href="/shop" className="font-semibold text-brand underline underline-offset-2">
           Go to the shop
         </a>
+        . Just placed an order?{" "}
+        <Link href="/orders" prefetch={false} className="font-semibold text-brand underline underline-offset-2">
+          See your orders
+        </Link>
       </p>
     );
   }

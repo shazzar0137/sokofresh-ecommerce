@@ -5,7 +5,8 @@ import type { Order, PlaceOrderBody } from "./checkout-api";
 /**
  * The Idempotency-Key lifecycle for placing an order (CONTRACTS.md "Placing an
  * order (C-7)", client rule):
- * - every press of "Place order" is a new attempt with a new key;
+ * - a press of "Place order" is a new attempt with a new key, unless the outcome
+ *   of the same, unchanged request is still unknown: then it repeats that key;
  * - only automatic retries of that press (no answer: network error, timeout,
  *   502/503/504) send the same key and the same body again, so a request that
  *   reached the server and placed the order comes back as the original order

@@ -51,7 +51,7 @@ export interface ReviewStepProps {
 type Problem =
   | { kind: "price_changed"; totals: ProblemTotals }
   | { kind: "out_of_stock"; lines: OutOfStockLine[] }
-  | { kind: "no_answer"; then: "signed_out" | "wait" | null; waitSeconds?: number }
+  | { kind: "no_answer"; then: "signed_out" | "wait" | null; changed?: boolean; waitSeconds?: number }
   | { kind: "basket_empty"; recent: { reference: string } | null }
   | { kind: "signed_out" }
   | { kind: "too_many_open_orders"; limit: { limit: number; openOrders: number } | null }
@@ -116,10 +116,11 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
       if (outcomeUnknown(error)) {
         attemptStore.set(attempt); // same key on the next press: a repeat, never a second order
         show({ kind: "no_answer", then: null });
-      } else if (unanswered && answeredBeforeKeyCheck(error)) {
-        attemptStore.set(attempt); // the earlier send may have placed the order: keep its key and say so
+      } else if ((unanswered || kept) && answeredBeforeKeyCheck(error)) {
+        // An earlier send may have placed the order (this request, or one with other choices): keep its key and say so.
+        attemptStore.set(unanswered ? attempt : kept);
         const status = (error as ApiError).status;
-        show({ kind: "no_answer", then: status === 401 ? "signed_out" : "wait", waitSeconds: (error as ApiError).retryAfterSeconds });
+        show({ kind: "no_answer", then: status === 401 ? "signed_out" : "wait", waitSeconds: (error as ApiError).retryAfterSeconds, changed: !unanswered });
       } else {
         attemptStore.set(null); // a 4xx: the server answered and recorded nothing, so the next press is a new attempt
         await handle(error, afterUnknown);
@@ -324,7 +325,9 @@ function ProblemNotice({
             It may or may not have gone through.{" "}
             {problem.then === "signed_out"
               ? "You’ve been signed out: sign in again and look in your orders before ordering again."
-              : `${problem.then === "wait" ? `${waitText(problem.waitSeconds)} Then press` : "Press"} Place order again: it repeats the same request, so it can’t make a second order.`}
+              : problem.changed
+                ? `${waitText(problem.waitSeconds)} Look in your orders before you try again.`
+                : `${problem.then === "wait" ? `${waitText(problem.waitSeconds)} Then press` : "Press"} Place order again: it repeats the same request, so it can’t make a second order.`}
           </p>
           {problem.then === "signed_out" ? (
             <a href="/sign-in?next=%2Forders" className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-2">

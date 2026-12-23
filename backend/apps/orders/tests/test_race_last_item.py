@@ -145,13 +145,13 @@ def _together(calls):
 
 
 class MeetAtTheLock:
-    """Test-only wrapper for ``stock.lock_levels``: the first request to hold the
-    stock lock waits until all ``expected`` requests have entered the call and the
+    """Test-only wrapper for ``stock.lock_levels`` (or another step that takes a
+    row lock, given as ``real``): the first request to hold the lock waits until all ``expected`` requests have entered the call and the
     other ones are waiting for the lock in PostgreSQL. No sleeps decide anything."""
 
-    def __init__(self, expected):
+    def __init__(self, expected, real=None):
         self.expected = expected
-        self.real = stock.lock_levels
+        self.real = real or stock.lock_levels
         self.entered = 0
         self.holders = 0
         self.waiting_seen = 0
@@ -168,7 +168,7 @@ class MeetAtTheLock:
         if first:
             with self.cond:
                 assert self.cond.wait_for(lambda: self.entered == self.expected, timeout=TIMEOUT), (
-                    "not every request reached the stock lock"
+                    "not every request reached the lock"
                 )
             self.waiting_seen = _wait_for_lock_waiters(self.expected - 1)
         return levels
@@ -302,7 +302,10 @@ def test_race_for_the_last_slot_place(run):
     """Every shopper wants a different product, so no stock row is shared: only the
     slot row's lock can keep the slot from being overbooked (integration review)."""
     zone, slot, items, shoppers = _last_slot_shoppers(f"slot-{run}")
-    results = _together([s.place for s in shoppers])
+    gate = MeetAtTheLock(CUSTOMERS, real=placement._slot_problem)
+    with mock.patch.object(placement, "_slot_problem", side_effect=gate):
+        results = _together([s.place for s in shoppers])
+    assert gate.entered == CUSTOMERS and gate.holders == CUSTOMERS
     statuses = [(status, code) for status, code, _ref in results]
     assert statuses.count((201, None)) == 1, statuses
     assert statuses.count((409, "slot_full")) == CUSTOMERS - 1, statuses

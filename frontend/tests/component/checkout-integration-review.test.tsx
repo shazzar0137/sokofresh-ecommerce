@@ -137,6 +137,39 @@ describe("Place order when the answer is lost", () => {
     }
   });
 
+  it("changing a choice after an unanswered send: a 429 or a sign-out still never says nothing was ordered", async () => {
+    startCheckout();
+    let lost = true;
+    server.use(
+      http.post("*/api/v1/orders", async ({ request }) => {
+        if (!lost) return HttpResponse.json(problem(429, "rate_limited"), { status: 429, headers: { "Content-Type": "application/problem+json" } });
+        mockCheckout().checkout.placeOrder(SID, request.headers.get("Idempotency-Key"), await request.clone().json());
+        return HttpResponse.error();
+      }),
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { client } = renderWithQuery(<CheckoutFlow zones={zones} paymentOptions={["pay_now", "pay_on_delivery"]} holdMinutes={30} />);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await toReview(user);
+      await user.click(screen.getByRole("button", { name: "Place order" }));
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(await screen.findByText("We couldn’t confirm your order")).toBeVisible();
+      lost = false;
+      await user.click(screen.getByRole("button", { name: "Change payment" }));
+      await user.click(screen.getByRole("radio", { name: /Pay now/ }));
+      await user.click(screen.getByRole("button", { name: "Review your order" }));
+      await user.click(screen.getByRole("button", { name: "Place order" }));
+      expect(await screen.findByText(/Look in your orders before you try again/)).toBeVisible();
+      expect(screen.queryByText(/Nothing has been ordered/)).not.toBeInTheDocument();
+      act(() => client.setQueryData(SESSION_QUERY_KEY, null)); // the session has ended
+      expect(await screen.findByText(/Your last order may have gone through/)).toBeVisible();
+      expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in?next=%2Forders");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a 429 on a first, answered send still says nothing was ordered", async () => {
     startCheckout();
     server.use(http.post("*/api/v1/orders", () => HttpResponse.json(problem(429, "rate_limited"), { status: 429, headers: { "Content-Type": "application/problem+json" } })));
