@@ -35,8 +35,18 @@ export default function NoticeRegion() {
     if (!shown || !notice) return;
     const box = boxRef.current;
     requestAnimationFrame(() => keepFocusClear(box));
-    const onFocus = () => keepFocusClear(box);
+    // Only keyboard focus is moved clear of the message (WCAG 2.4.11). Focus from a mouse or
+    // touch press lands between the press and the release: scrolling then moves the button
+    // away from under the pointer and the click is lost (KI-048, found by the WS-4 real-API test).
+    let pointerFocus = false;
+    const onPointer = () => {
+      pointerFocus = true;
+    };
+    const onFocus = () => {
+      if (!pointerFocus) keepFocusClear(box);
+    };
     const onKey = (event: KeyboardEvent) => {
+      pointerFocus = false;
       if (event.key === "Escape") {
         // One Escape does one thing: with an overlay open (basket drawer, area
         // sheet, Account panel) it closes that, and a second Escape hides the
@@ -48,9 +58,11 @@ export default function NoticeRegion() {
         setHiddenId(notice.id);
       }
     };
+    document.addEventListener("pointerdown", onPointer, true);
     document.addEventListener("focusin", onFocus);
     window.addEventListener("keydown", onKey, { capture: true });
     return () => {
+      document.removeEventListener("pointerdown", onPointer, true);
       document.removeEventListener("focusin", onFocus);
       window.removeEventListener("keydown", onKey, { capture: true });
     };
