@@ -146,8 +146,9 @@ def _together(calls):
 
 class MeetAtTheLock:
     """Test-only wrapper for ``stock.lock_levels`` (or another step that takes a
-    row lock, given as ``real``): the first request to hold the lock waits until all ``expected`` requests have entered the call and the
-    other ones are waiting for the lock in PostgreSQL. No sleeps decide anything."""
+    row lock, given as ``real``): the first request to hold the lock waits until
+    all ``expected`` requests have entered the call and the other ones are waiting
+    for the lock in PostgreSQL. No sleeps decide anything."""
 
     def __init__(self, expected, real=None):
         self.expected = expected
