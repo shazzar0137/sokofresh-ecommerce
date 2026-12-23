@@ -657,9 +657,9 @@ def test_a_slot_removed_while_placing_is_slot_unavailable_not_500(client, custom
     address = make_address(customer, slots_zone)
     real = placement._slot_problem
 
-    def removed_first(found, now):
+    def removed_first(found):
         DeliverySlot.objects.filter(pk=found.pk).delete()  # staff deleted it meanwhile
-        return real(found, now)
+        return real(found)
 
     with mock.patch.object(placement, "_slot_problem", side_effect=removed_first):
         response = place(client, body_for(address, slot=slot, total=250))

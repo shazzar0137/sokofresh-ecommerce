@@ -32,6 +32,8 @@ def normalise_reference(raw: str) -> str:
 def customer_order(customer, raw_reference: str) -> Order:
     """The customer's order, or 404 for any other reference (A-7): another
     customer's real reference looks exactly like one that does not exist."""
+    if "\x00" in raw_reference:  # PostgreSQL text cannot hold it: no such order
+        raise Http404
     order = orders_for(customer).filter(reference=normalise_reference(raw_reference)).first()
     if order is None:
         raise Http404

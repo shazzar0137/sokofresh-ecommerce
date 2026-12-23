@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SokoFresh API
-  version: 0.4.1
+  version: 0.4.2
   description: REST API for the SokoFresh storefront and rider screens. Generated
     from the Django code by drf-spectacular; do not edit the generated file by hand.
     Sign-in endpoints are provided by django-allauth headless under /_allauth/; they
@@ -1470,6 +1470,21 @@ paths:
                     detail: One or more fields are invalid.
                     code: validation_error
                     errors: []
+        '404':
+          description: A page past the last one.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_found:
+                  value:
+                    type: about:blank
+                    title: Not found
+                    status: 404
+                    detail: Not found.
+                    code: not_found
+                    errors: []
         '429':
           description: Too many requests; see `Retry-After`.
           content:
@@ -1633,7 +1648,7 @@ paths:
                     title: Too many open orders
                     status: 409
                     detail: You already have 5 open orders. Wait for one to be delivered
-                      or cancel one, then try again.
+                      or cancelled, then try again.
                     code: too_many_open_orders
                     errors: []
                     limit: 5

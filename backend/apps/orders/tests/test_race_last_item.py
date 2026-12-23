@@ -35,6 +35,7 @@ from unittest import mock
 
 import pytest
 from django.db import connection, connections
+from django.db.models import QuerySet
 from django.test import Client
 
 from apps.accounts.tests.factories import UserFactory
@@ -298,19 +299,53 @@ def test_race_for_the_last_unit_shared_by_a_kit_and_a_loose_item(run):
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("run", range(1, 4))
 def test_race_for_the_last_slot_place(run):
-    item = ProductFactory(price_kes=100)
-    stock.ensure_stock_level(item)
-    stock.set_stock(item, 500)
-    zone = DeliveryZoneFactory(slug=f"slot-{run}", county="nairobi", mode="slots", fee_kes=150)
-    slot = make_slot(zone, starts_in=timedelta(days=1), capacity=1)
-    shoppers = [Shopper(zone, slot, [(item, 1)], total=250) for _ in range(CUSTOMERS)]
+    """Every shopper wants a different product, so no stock row is shared: only the
+    slot row's lock can keep the slot from being overbooked (integration review)."""
+    zone, slot, items, shoppers = _last_slot_shoppers(f"slot-{run}")
     results = _together([s.place for s in shoppers])
     statuses = [(status, code) for status, code, _ref in results]
     assert statuses.count((201, None)) == 1, statuses
     assert statuses.count((409, "slot_full")) == CUSTOMERS - 1, statuses
     assert Order.objects.filter(slot=slot).count() == 1
-    assert StockLevel.objects.get(product=item).quantity_available == 499  # losers took nothing
-    assert _history_adds_up(item)
+    left = [StockLevel.objects.get(product=item).quantity_available for item in items]
+    assert sorted(left) == [4] + [5] * (CUSTOMERS - 1)  # losers took nothing
+    assert all(_history_adds_up(item) for item in items)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_negative_control_without_the_slot_lock_overbooks():
+    """Unsafe version on purpose: the slot is read without its lock and every
+    request waits until all have counted. The race above must be able to fail."""
+    zone, slot, _items, shoppers = _last_slot_shoppers("slot-control")
+    all_have_counted = threading.Barrier(CUSTOMERS)
+    real_slot_problem = placement._slot_problem
+
+    def count_then_wait(*args, **kwargs):
+        result = real_slot_problem(*args, **kwargs)
+        all_have_counted.wait(timeout=TIMEOUT)
+        return result
+
+    # Nothing else is shared here (own basket, own product), so switching row
+    # locks off everywhere removes exactly the slot's protection.
+    with (
+        mock.patch.object(QuerySet, "select_for_update", lambda self, *a, **k: self),
+        mock.patch.object(placement, "_slot_problem", side_effect=count_then_wait),
+    ):
+        results = _together([s.place for s in shoppers])
+    assert [status for status, _c, _r in results].count(201) > 1, results
+
+
+def _last_slot_shoppers(slug):
+    zone = DeliveryZoneFactory(slug=slug, county="nairobi", mode="slots", fee_kes=150)
+    slot = make_slot(zone, starts_in=timedelta(days=1), capacity=1)
+    items = []
+    for _ in range(CUSTOMERS):
+        item = ProductFactory(price_kes=100)
+        stock.ensure_stock_level(item)
+        stock.set_stock(item, 5)
+        items.append(item)
+    shoppers = [Shopper(zone, slot, [(item, 1)], total=250) for item in items]
+    return zone, slot, items, shoppers
 
 
 @pytest.mark.django_db(transaction=True)

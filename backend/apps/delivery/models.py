@@ -168,7 +168,9 @@ class Address(models.Model):
         ]
 
     def __str__(self) -> str:
-        return self.label or self.address_text[:40]
+        # Never the address itself: admin pages (such as deleting a zone) list related
+        # objects by this text, and staff see addresses only through orders (D-098).
+        return f"Saved address {self.public_id}"
 
 
 class DeliverySlot(models.Model):

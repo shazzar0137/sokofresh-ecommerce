@@ -14,8 +14,10 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 4. Endpoints not built yet are mocked with MSW, shaped from the same file.
 5. Breaking changes need `/api/v2/` and Architect approval.
 
-## What the contract contains today (v0.4.1, 2026-12-22)
+## What the contract contains today (v0.4.2, 2026-12-23)
 
+> **v0.4.2** (2026-12-23) changes texts only; see the change log.
+>
 > **v0.4.1** (Architect decision D-099, 2026-12-18; v0.4.0 agreed 2026-12-17). Every checkout endpoint is built; the 501 entries are removed. See the change log. Everything listed here under v0.3.3 is unchanged.
 
 
@@ -192,6 +194,7 @@ Oldest first. Each later change to a published contract is announced here.
 | 2026-12-17 | Basket merge (RB-1): moved guest lines join **after** the customer's own lines (`created_at` = merge time), so they never take stock the customer's lines are counted on. Line order in `GET /basket` changes accordingly; no schema change | Phase 5 review RB-1 (Phase 6 WS-3 Milestone 1) |
 | 2026-12-17 | **v0.4.0 DRAFT** published (not agreed): checkout endpoints answering 501 until built; additive `store-settings.payment_hold_minutes` (required) and new problem codes. See "Phase 6: contract v0.4.0" | Plan §6; for Architect review and owner approval |
 | 2026-12-22 | **v0.4.1** (no path, field or success shape changed; one version for the frontend). (1) Every v0.4.0 endpoint is built (WS-3 Milestones 3, 5, 7), so **501 `not_implemented`** is removed from all nine checkout operations; `not_implemented` stays in the `ProblemDetail.code` enum, unused (exhaustive maps such as `errors.ts` keep compiling). (2) **C-5 quote**: the generated file gains the agreed **400 `basket_empty`** (CD-9), and **422 `address_outside_zone`** (+`pin_county`) when the saved pin no longer fits its zone: the quote re-checks it exactly as placement does (**CD-10 accepted**, KI-040). (3) **C-7**: new **409 `too_many_open_orders`** with `limit` and `open_orders` (and `totals`, like every 409), first among the 409s; a customer may have at most `max_open_orders` open orders (store setting, default 5, 1–20; not in `store-settings`). New problem code; `ProblemDetail` gains optional `limit` and `open_orders`. (4) Documented behaviour, no shape change: `slot_unavailable` is checked before `slot_full`; the fast ETA is the zone's estimate raised to the Google Routes drive time when longer; the quote, basket writes and catalogue reads first return overdue unpaid holds (D-098). Regenerate types; frontend shows `too_many_open_orders` with a link to the order list and handles `address_outside_zone` on the quote step as at placement | Architect decision D-099 (WS-5, 2026-12-18); owner decisions D-098; built in WS-3 PR #17; frontend (WS-4) to acknowledge |
+| 2026-12-23 | **v0.4.2** (text only: no path, field, status the server sends or success shape changed). (1) **C-8 order list**: the file now lists the **404 `not_found`** that a page past the last one already answered. (2) **C-7**: the example and text of 409 `too_many_open_orders` say "wait for one to be delivered or cancelled" (customers cannot cancel an order themselves in Phase 6). (3) A NUL character in an order reference is 404 and in the slot `zone` 422, as documented for any other wrong value (both answered 500). | Phase 6 integration review (WS-5) |
 | 2026-12-17 | **v0.4.0 AGREED** (Architect review of `8713e35`, owner agrees; CD-1…CD-9 accepted). Folded in: quote body component renamed `QuoteAddressRequest` (was `DeliveryQuoteRequestRequest`); per-customer limits on address saves/changes (20 per hour) and the quote (60 per hour), 429 `rate_limited`; `GET /orders/{reference}` reads the reference case-insensitively, ignoring surrounding spaces; a generated reference that collides is regenerated (database unique constraint). Endpoints still answer 501 until built | Architect review, owner approval |
 
 ### Basket points for the Frontend (F-21 … F-33)

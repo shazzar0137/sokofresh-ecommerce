@@ -123,7 +123,10 @@ def quote(customer, address_id) -> dict:
 
 
 def zone_for_slots(slug: str | None) -> DeliveryZone:
-    zone = DeliveryZone.objects.filter(slug=slug or "", is_active=True).first() if slug else None
+    if slug and "\x00" not in slug:  # PostgreSQL text cannot hold a NUL character
+        zone = DeliveryZone.objects.filter(slug=slug, is_active=True).first()
+    else:
+        zone = None
     if zone is None:
         raise field_error("zone", "Choose one of our active delivery areas.")
     return zone
