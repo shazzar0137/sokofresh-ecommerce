@@ -20,16 +20,22 @@ export function useAddresses(enabled = true) {
   return useQuery({ queryKey: ADDRESSES_QUERY_KEY, queryFn: listAddresses, enabled, staleTime: 0, retry: retryNoAnswer });
 }
 
+export const quoteQueryKey = (address: string | null) => ["checkout", "quote", address] as const;
+
 /** The delivery quote for an address: always fresh (prices, fees and slots change). */
 export function useQuote(address: string | null) {
   return useQuery({
-    queryKey: ["checkout", "quote", address],
+    queryKey: quoteQueryKey(address),
     queryFn: () => getQuote(address!),
     enabled: address !== null,
     staleTime: 0,
     gcTime: 0,
     retry: retryNoAnswer,
     refetchOnWindowFocus: false,
+    // After the server has answered (e.g. 422 address_outside_zone), a returning connection must not
+    // read the quote again behind the customer's back (it would close a half-filled address form).
+    // After "no answer" errors it does, as before.
+    refetchOnReconnect: (query) => query.state.status !== "error" || (query.state.error instanceof ApiError && query.state.error.isRetryable),
   });
 }
 

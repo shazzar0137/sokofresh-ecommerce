@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onlineManager } from "@tanstack/react-query";
 import { delay, http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -429,7 +430,7 @@ describe("ReviewStep (placing the order)", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Place order" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("You have too many open orders right now");
-    expect(alert).toHaveTextContent("You already have 1 orders on the way or waiting (the most at one time is 1).");
+    expect(alert).toHaveTextContent("You already have 1 order on the way or waiting (the most at one time is 1).");
     expect(within(alert).getByRole("link", { name: "See your orders" })).toHaveAttribute("href", "/orders");
     expect(screen.getByRole("button", { name: "Place order" })).toBeEnabled();
     expect(onPlaced).not.toHaveBeenCalled();
@@ -520,6 +521,49 @@ describe("CheckoutFlow", () => {
     await user.click(screen.getByRole("button", { name: "Save address" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: /Step 2 of 4: Delivery time/ })).toHaveFocus());
     expect(await screen.findByText("Fast delivery to Kilimani")).toBeVisible();
+  });
+
+  it("a quote that turns outside the zone after it first worked: choosing the same address again reads it afresh and focus returns to the address step (review L1)", async () => {
+    signIn();
+    addToBasket();
+    const moved = saveAddress("kilimani");
+    const user = userEvent.setup();
+    renderWithQuery(<CheckoutFlow zones={zones} paymentOptions={["pay_on_delivery"]} holdMinutes={30} />);
+    await user.click(await screen.findByRole("radio", { name: /Green Court/ }));
+    await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
+    expect(await screen.findByText("Fast delivery to Kilimani")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Continue to payment" }));
+    // The area's boundary changes; the connection drops and returns, so the quote is read again (and kept with its old data).
+    mockCheckout().checkout.checkoutHooks.movePin(moved.id, PINS.kiambu!.latitude, PINS.kiambu!.longitude);
+    act(() => onlineManager.setOnline(false));
+    act(() => onlineManager.setOnline(true));
+    await user.click(await screen.findByRole("button", { name: "Change delivery time" }));
+    const heading = screen.getByRole("heading", { name: /Step 1 of 4: Delivery address/ });
+    await waitFor(() => expect(heading).toHaveAccessibleDescription(/no longer inside its delivery area/));
+    await user.click(screen.getByRole("radio", { name: /Green Court/ }));
+    await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: /Step 1 of 4: Delivery address/ })).toHaveFocus());
+    expect(screen.getByRole("heading", { name: /Step 1 of 4: Delivery address/ })).toHaveAccessibleDescription(/no longer inside its delivery area/);
+  });
+
+  it("after the quote's outside-zone answer, a returning connection does not reload it and close a half-filled new address (review L2)", async () => {
+    signIn();
+    addToBasket();
+    const moved = saveAddress("kilimani");
+    mockCheckout().checkout.checkoutHooks.movePin(moved.id, PINS.kiambu!.latitude, PINS.kiambu!.longitude);
+    const user = userEvent.setup();
+    renderWithQuery(<CheckoutFlow zones={zones} paymentOptions={["pay_on_delivery"]} holdMinutes={30} />);
+    await user.click(await screen.findByRole("radio", { name: /Green Court/ }));
+    await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: /Step 1 of 4: Delivery address/ })).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Add a new address" }));
+    await user.type(screen.getByLabelText("Address for the rider"), "Plot 3");
+    // A mobile connection: the quote takes a moment (then the usual mock answers).
+    server.use(http.post("*/api/v1/delivery/quote", async () => void (await delay(150))));
+    act(() => onlineManager.setOnline(false));
+    act(() => onlineManager.setOnline(true));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(screen.getByLabelText("Address for the rider")).toHaveValue("Plot 3");
   });
 
   it("changing the address later clears the slot that depended on it", async () => {

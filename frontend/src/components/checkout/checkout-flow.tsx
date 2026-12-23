@@ -13,7 +13,7 @@ import { lineName } from "@/features/cart/basket-messages";
 import type { ZoneModel } from "@/features/catalogue/mappers";
 import type { Address, PaymentTiming } from "@/features/checkout/checkout-api";
 import { ADDRESS_OUTSIDE_ZONE_MESSAGE, formatDay, formatTimeRange, PAYMENT_WORDS } from "@/features/checkout/checkout-format";
-import { useAddresses, useQuote } from "@/features/checkout/checkout-queries";
+import { quoteQueryKey, useAddresses, useQuote } from "@/features/checkout/checkout-queries";
 import type { PlaceAttempt } from "@/features/checkout/place-attempt";
 import { navigateFully } from "@/features/authentication/full-navigation";
 import { ApiError } from "@/api/errors";
@@ -172,7 +172,9 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
             notice={null}
             onContinue={(chosen) => {
               if (chosen.id !== address?.id) setSlotId(null);
-              else if (quote.isError) void quote.refetch(); // the same address again: ask afresh
+              // The same address again after a failed quote: start the quote afresh (loading state, no
+              // old data or error kept), so a repeated answer is handled, and focused, like a new one.
+              else if (quote.isError) void queryClient.resetQueries({ queryKey: quoteQueryKey(chosen.id) });
               setAddress(chosen);
               goTo("delivery");
             }}

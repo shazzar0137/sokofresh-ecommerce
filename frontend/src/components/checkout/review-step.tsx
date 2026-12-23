@@ -330,7 +330,7 @@ function ProblemNotice({
         <Notice tone="warning" title="You have too many open orders right now">
           <p>
             {problem.limit
-              ? `You already have ${problem.limit.openOrders} orders on the way or waiting (the most at one time is ${problem.limit.limit}).`
+              ? `You already have ${problem.limit.openOrders} ${problem.limit.openOrders === 1 ? "order" : "orders"} on the way or waiting (the most at one time is ${problem.limit.limit}).`
               : "You already have the most orders we can take at one time."}{" "}
             You can place this one when one of them is delivered or cancelled. Nothing has been ordered and your basket is kept.
           </p>
