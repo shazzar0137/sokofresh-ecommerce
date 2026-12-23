@@ -138,4 +138,103 @@ Implementation sessions must not edit the same shared working copy at the same t
 
 ## 2. Integration review
 
-_To do after #17 and #18 are merged (plan §12)._
+**Reviewed:** `main` = `fba4d1e` (all Phase 6 PRs merged), 2026-12-23. **Fixes:** PR #20 (`fix/phase-6-integration-review`), not merged. Short version: `docs/PHASE_6_COMPLETION_REPORT.md`.
+
+### 2.1 How it was tested
+
+Everything ran in one cloud workspace with PostgreSQL 16. The storefront ran as a production build (`next start`) in front of Django with its **production settings**. SMS codes, Google and Turnstile were stand-ins. No real key, message or payment was used.
+
+| Suite on `fba4d1e` | Result |
+|---|---|
+| Backend (pytest, PostgreSQL) | 1430 passed |
+| Real-stack smoke | 63 of 63 |
+| Real-backend browser suite | 11 passed |
+| Contract file regenerated; frontend types check | identical; passes |
+| GitHub CI | all checks green |
+
+### 2.2 Stock, concurrency and idempotency over real HTTP (Architect's own scripts)
+
+| Check | Result |
+|---|---|
+| 10 customers, last unit, all 10 requests in flight together | 3 of 3 runs: one order, nine `out_of_stock`, stock 0, one reservation, history adds up |
+| Last units wanted by kits and loose items together | One winner, stock 0 |
+| Last place in a delivery slot, 8 different products | 2 of 2 runs: one winner, seven `slot_full`; a loser can choose another slot and order |
+| Overdue order: 3 expiry commands, a cancel and 4 quotes at once | Stock came back once; running it again changed nothing |
+| 6 staff cancels at once; cancel against deliver | One action wins; stock matches the result |
+| Same press sent 6 times at once | One order (one 201, five 200); a late retry returns the same order |
+| Same key, different request | 422 |
+| Price changed before placing | 409 with the new total, nothing ordered or held; accepted total then places |
+| Price changed after placing | The order keeps its price |
+| Hold time | 30 minutes exactly; an order inside its time is not expired |
+| Another customer's address or order | 404 or 422; signed out 401 |
+| Open orders | Five allowed, the sixth refused, also when sent in parallel |
+
+### 2.3 Through the actual storefront (Chrome, real backend)
+
+All on the fixed build (PR #20): price change, accept and double press gives one order at the new price; sold out at the last moment keeps the basket and names the item; a delivery-slot order with pay now; tracking shows Being packed, On the way and Delivered as staff move the order; an unpaid order past its time, then expired; a lost answer followed by a reconnect opens the one order placed; a second open tab on a shared phone shows nothing of the last customer. Only the ordinary checkout and the lost-answer case are permanent tests in Real-stack CI; the others were run once for this review.
+
+### 2.4 Independent reviewers (separate questions, read-only)
+
+| Question | Reviewer | Outcome |
+|---|---|---|
+| Can stock or slots be oversold or released twice? | Concurrency (code-reviewer) | No path found. 1 Medium (weak test), 2 Low |
+| Can one customer see or change another's data? | Security (security-auditor) | 3 Low |
+| Does checkout tell the truth in every contract answer? | Contract and behaviour (general-purpose) | 3 Medium, 6 Low |
+| Can it be completed by keyboard, screen reader, small screen? | Accessibility (general-purpose) | 3 Medium, 2 Low |
+| Why are pages over 170 kB, and is it fixable? | Performance (performance-optimizer) | §2.6 |
+| Do the fixes in PR #20 work and break nothing? | Re-review (code-reviewer, by reading; it could not run tests) | 1 Medium, 5 Low |
+
+No Critical or High finding from any of them.
+
+### 2.5 Findings
+
+| ID | Severity | Finding | State |
+|---|---|---|---|
+| I-1 | Medium | After a lost answer, a reconnect replaced "We couldn't confirm your order" with "Your basket is empty" | Fixed, PR #20 |
+| I-2 | Medium | After a lost answer, a 401, 403 or 429 said "Nothing has been ordered", which could be untrue (also after changing a choice: re-review) | Fixed, PR #20 |
+| I-3 | Medium | A returning connection reset the current checkout step | Fixed, PR #20 |
+| I-4 | Medium | Missing-pin error silent on the first press; focus lost on busy or replaced buttons | Fixed, PR #20 |
+| I-5 | Medium (test) | The last-slot race used one product, so the stock lock hid the slot lock. With the slot lock removed the old test still passed 6 of 6; the new one failed every run | Fixed, PR #20. The product itself was correct |
+| I-6 | Low | NUL character in an order reference or slot zone answered 500 | Fixed, PR #20 (404 and 422) |
+| I-7 | Low | Deleting a zone in admin listed saved address text, against D-098 | Fixed, PR #20 |
+| I-8 | Low | Second checkout tab on a shared phone kept the last customer's address | Fixed, PR #20 |
+| I-9 | Low | Overdue unpaid order still said the items are held; wording told customers to remove an address or cancel an order, which no screen allows; wait time of a 429 not shown | Fixed, PR #20 |
+| I-10 | Low | Baskets were combined at sign-in before overdue holds came back; slot cut-off read before the slot lock | Fixed, PR #20 |
+| I-11 | Low | Contract file did not list the 404 of the order list; key rule text narrower than the (safe) client behaviour | Fixed, contract v0.4.2, text only |
+| I-12 | Low | 401 while loading addresses or a quote shows an error without a sign-in link | Open, **KI-049** |
+| I-13 | Low | Moving the pin gives little visible feedback; axe does not cover every checkout step | Open, **KI-049** |
+| I-14 | Low | Next.js to Django connection reset 7 times while the test machine was overloaded; not seen again in about 2,300 requests. A repeated order press is safe | Open, Phase 8 host check, **KI-050** |
+
+### 2.6 JavaScript size (O-13: 170 kB stays the target)
+
+Measured as plan §7 says (Brotli-11, 360 px, until 3 s idle). The new-address and order-page figures were measured locally, signed in, just before the last small text change of PR #20 (which added about 0.1 kB to `/checkout`); the others are from CI on its final commit `36d7bec`.
+
+| Page | `main` | PR #20 | Against 170 |
+|---|---|---|---|
+| `/`, `/shop`, `/meal-kits`, product | 164.6 | 164.7 | Within, enforced by CI |
+| `/basket` | 171.0 | 169.8 | Within, **now enforced by CI** |
+| `/orders` | 177.3 | 166.3 | Within, **now enforced by CI** |
+| Order page | not measured | 168.2 | Within (signed in, local measurement) |
+| `/checkout`, saved address | 183.4 | 173.7 | **3.7 over** |
+| `/checkout`, new address | 198.9 | 189.3 | **19.3 over** |
+| `/sign-in` | 214.1 | 203.0 | **33.0 over** |
+
+**Why they were heavy:** every page preloaded the shop's code through its header and footer links (about 11 kB, removed in PR #20); `/sign-in` carries a form library and a validation library (about 33 kB); the new-address form opens the map code (about 16 kB) at once.
+
+**Is 170 practical? Yes, on all of them,** so no permanent higher limit is needed. The remaining steps change sign-in and checkout code, so they belong in their own PR and not in this review. The figures below are the reviewer's estimates, not measurements.
+
+| Page | Next step | Expected |
+|---|---|---|
+| `/sign-in` | Plain validation in place of the two libraries | about 168 |
+| `/checkout`, saved address | Load later steps when needed; share the query code | about 166 to 170 |
+| `/checkout`, new address | As above, and open the map on a tap ("Set the pin on the map") | about 166; without the tap about 182 |
+
+**Proposed temporary exceptions (owner decides; none is in force):**
+
+| Page | Temporary limit | Reason | Target and time |
+|---|---|---|---|
+| `/checkout`, saved address | 174 kB | Three more steps of code | 170, before Phase 7 adds payment |
+| `/checkout`, new address | 190 kB | Map code | 170, before Phase 7; needs the owner's choice on the map tap |
+| `/sign-in` | 204 kB | Form and validation libraries | 170, before Phase 7 |
+
+If agreed, CI can hold each page at its temporary limit so it cannot grow meanwhile. Until then CI only reports these two pages.
