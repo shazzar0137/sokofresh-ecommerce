@@ -251,7 +251,7 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
                 className="font-display text-h3 font-extrabold text-ink outline-none"
               >
                 <span className="sr-only">{`Step ${index + 1} of 4:`}</span> <span aria-hidden="true">{`${index + 1}.`}</span> {TITLES[current]}
-                {state === "done" ? <span className="sr-only">{", done"}</span> : null}
+                {state === "done" ? <span className="sr-only">{" (done)"}</span> : null}
               </h2>
               {state === "done" && current !== "review" ? (
                 <Button variant="ghost" size="sm" onClick={() => goTo(current)}>
