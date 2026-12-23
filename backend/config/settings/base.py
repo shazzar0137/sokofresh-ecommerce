@@ -274,7 +274,7 @@ SPECTACULAR_SETTINGS = {
         "they are not in this file. Their paths, payloads and errors are documented "
         "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.4.1",
+    "VERSION": "0.4.2",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,

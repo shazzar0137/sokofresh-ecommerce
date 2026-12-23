@@ -280,7 +280,7 @@ describe("ReviewStep (placing the order)", () => {
       button.click();
       button.click();
     });
-    expect(await screen.findByRole("button", { name: "Placing your order…" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Placing your order…" })).toHaveAttribute("aria-disabled", "true"); // stays focusable
     await waitFor(() => expect(keys).toHaveLength(1));
   });
 
@@ -528,15 +528,14 @@ describe("CheckoutFlow", () => {
     addToBasket();
     const moved = saveAddress("kilimani");
     const user = userEvent.setup();
-    renderWithQuery(<CheckoutFlow zones={zones} paymentOptions={["pay_on_delivery"]} holdMinutes={30} />);
+    const { client } = renderWithQuery(<CheckoutFlow zones={zones} paymentOptions={["pay_on_delivery"]} holdMinutes={30} />);
     await user.click(await screen.findByRole("radio", { name: /Green Court/ }));
     await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
     expect(await screen.findByText("Fast delivery to Kilimani")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Continue to payment" }));
-    // The area's boundary changes; the connection drops and returns, so the quote is read again (and kept with its old data).
+    // The area's boundary changes and the quote is read again (and kept with its old data).
     mockCheckout().checkout.checkoutHooks.movePin(moved.id, PINS.kiambu!.latitude, PINS.kiambu!.longitude);
-    act(() => onlineManager.setOnline(false));
-    act(() => onlineManager.setOnline(true));
+    await act(() => client.refetchQueries({ queryKey: ["checkout", "quote"] }));
     await user.click(await screen.findByRole("button", { name: "Change delivery time" }));
     const heading = screen.getByRole("heading", { name: /Step 1 of 4: Delivery address/ });
     await waitFor(() => expect(heading).toHaveAccessibleDescription(/no longer inside its delivery area/));

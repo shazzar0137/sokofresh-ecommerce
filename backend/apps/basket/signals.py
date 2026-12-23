@@ -21,6 +21,11 @@ def merge_on_login(sender, request, user, **kwargs) -> None:
         # to the normal signed-in lifetime (SESSION_COOKIE_AGE); the 30-day
         # guest lifetime (D-078) applies to guests only.
         request.session.set_expiry(None)
+    # D-098: overdue holds come back before stock limits the combined quantities.
+    # Outside the merge's transaction; never raises.
+    from apps.orders import lazy_expiry  # orders imports basket models
+
+    lazy_expiry.before_stock_change()
     try:
         notice = merge_guest_basket(request, user)
     except Exception:  # noqa: BLE001 - a basket problem must never block sign-in

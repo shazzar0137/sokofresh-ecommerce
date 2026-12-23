@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/states";
@@ -29,6 +29,13 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
   const [choice, setChoice] = useState<string | null>(selected);
   const [adding, setAdding] = useState(false);
   const [missingChoice, setMissingChoice] = useState(false);
+  /** Opening or cancelling the form removes the pressed button, so focus moves to what replaced it. */
+  const moveFocus = useRef<"form" | "add" | null>(null);
+  const focusOnArrival = (what: "form" | "add") => (el: HTMLElement | null) => {
+    if (!el || moveFocus.current !== what) return;
+    moveFocus.current = null;
+    (what === "form" ? el.querySelector<HTMLElement>("h3") : el)?.focus();
+  };
 
   if (addresses.isPending) return <LoadingState label="Loading your addresses" rows={2} />;
   if (addresses.isError) {
@@ -77,17 +84,26 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
       ) : null}
 
       {showForm ? (
-        <AddressForm
-          zones={zones}
-          initialZone={basketZone}
-          onCancel={list.length > 0 ? () => setAdding(false) : undefined}
-          onSaved={(saved) => {
-            queryClient.setQueryData<Address[]>(ADDRESSES_QUERY_KEY, (old) => [saved, ...(old ?? []).filter((a) => a.id !== saved.id)]);
-            setAdding(false);
-            setChoice(saved.id);
-            onContinue(saved);
-          }}
-        />
+        <div ref={focusOnArrival("form")}>
+          <AddressForm
+            zones={zones}
+            initialZone={basketZone}
+            onCancel={
+              list.length > 0
+                ? () => {
+                    moveFocus.current = "add";
+                    setAdding(false);
+                  }
+                : undefined
+            }
+            onSaved={(saved) => {
+              queryClient.setQueryData<Address[]>(ADDRESSES_QUERY_KEY, (old) => [saved, ...(old ?? []).filter((a) => a.id !== saved.id)]);
+              setAdding(false);
+              setChoice(saved.id);
+              onContinue(saved);
+            }}
+          />
+        </div>
       ) : (
         <div className="flex flex-col gap-3">
           {missingChoice ? (
@@ -108,7 +124,15 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
             >
               Deliver to this address
             </Button>
-            <Button size="lg" variant="outline" onClick={() => setAdding(true)}>
+            <Button
+              ref={focusOnArrival("add")}
+              size="lg"
+              variant="outline"
+              onClick={() => {
+                moveFocus.current = "form";
+                setAdding(true);
+              }}
+            >
               Add a new address
             </Button>
           </div>

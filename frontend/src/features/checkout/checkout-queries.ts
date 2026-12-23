@@ -32,10 +32,10 @@ export function useQuote(address: string | null) {
     gcTime: 0,
     retry: retryNoAnswer,
     refetchOnWindowFocus: false,
-    // After the server has answered (e.g. 422 address_outside_zone), a returning connection must not
-    // read the quote again behind the customer's back (it would close a half-filled address form).
-    // After "no answer" errors it does, as before.
-    refetchOnReconnect: (query) => query.state.status !== "error" || (query.state.error instanceof ApiError && query.state.error.isRetryable),
+    // Once the server has answered (a quote, or e.g. 422 address_outside_zone), a returning connection
+    // must not read the quote again behind the customer's back: it would reset the step they are on.
+    // Placing the order checks prices, stock and the slot again anyway. After "no answer" errors it does.
+    refetchOnReconnect: (query) => query.state.status === "error" && query.state.error instanceof ApiError && query.state.error.isRetryable,
   });
 }
 

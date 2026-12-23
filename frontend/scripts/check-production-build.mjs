@@ -11,13 +11,13 @@
 //     testimonial is development-only and must be deleted before launch, D-6),
 //   - MSW code is present in .next/static,
 //   - the storefront server key (or its header name) is in .next/static (D-061),
-//   - the first-view JavaScript of /, /shop, /meal-kits or a product page is over the budget:
+//   - the first-view JavaScript of /, /shop, /meal-kits, a product page, /basket or /orders is over the budget:
 //     170 kB Brotli-11, all same-origin scripts loaded without interaction until
 //     the network is idle for 3 s at 360 px (Phase 6 plan §7, O-13 Option B,
 //     D-091; measured by scripts/measure-first-view.mjs; 1 kB = 1000 bytes).
-//     /basket, /sign-in, /checkout and /orders (signed out) are measured and
-//     reported; their own budgets are proposed in the WS-4 completion report for
-//     the owner to set (plan §7). The old initial-HTML gzip figure is printed as "legacy"
+//     /sign-in and /checkout are measured and reported against the same 170 kB target;
+//     they are over it, and only the owner can grant an exception (Phase 6
+//     integration review, docs/reviews). The old initial-HTML gzip figure is printed as "legacy"
 //     for comparison only; it is not the budget.
 //
 // Data: if nothing answers at BACKEND_ORIGIN, the test stub backend
@@ -38,7 +38,10 @@ const FIRST_VIEW_BUDGET_BYTES = 170_000;
 const FIRST_VIEW_TARGET_BYTES = 165_000;
 // The product page (D-084) is measured on a product the stub backend serves.
 const BUDGET_ROUTES = ["/", "/shop", "/meal-kits", "/products/sukuma-wiki"];
-const REPORTED_ROUTES = ["/basket", "/sign-in", "/checkout", "/orders"];
+/** Same ceiling, but measured signed out and without the storefront's product list. */
+const BUDGET_ROUTES_NO_LIST = ["/basket", "/orders"];
+/** Over the target today; reported until the owner decides on an exception. */
+const REPORTED_ROUTES = ["/sign-in", "/checkout"];
 
 const failures = [];
 const fail = (msg) => failures.push(msg);
@@ -212,19 +215,21 @@ try {
   );
   for (const r of await measureFirstView(BASE, [
     ...BUDGET_ROUTES,
+    ...BUDGET_ROUTES_NO_LIST,
     ...REPORTED_ROUTES,
   ])) {
-    const budgeted = BUDGET_ROUTES.includes(r.path);
+    const hasList = BUDGET_ROUTES.includes(r.path);
+    const budgeted = hasList || BUDGET_ROUTES_NO_LIST.includes(r.path);
     const note = budgeted
       ? ` [budget ${kb(FIRST_VIEW_BUDGET_BYTES)} kB, target ${kb(FIRST_VIEW_TARGET_BYTES)} kB${r.brotli11 > FIRST_VIEW_TARGET_BYTES ? ": ABOVE TARGET" : ""}]`
-      : " [reported; own budget to be set by the owner]";
+      : ` [reported: ${r.brotli11 > FIRST_VIEW_BUDGET_BYTES ? `${kb((r.brotli11 - FIRST_VIEW_BUDGET_BYTES))} kB OVER` : "within"} the ${kb(FIRST_VIEW_BUDGET_BYTES)} kB target; exception is the owner's decision]`;
     console.log(`  ${formatRow(r)}${note}`);
     if (r.files === 0 || r.status !== 200)
       fail(
         `${r.path}: HTTP ${r.status}, ${r.files} first-view scripts (did the page load?)`,
       );
     // The budget is measured on the real product lists, not an error state.
-    if (budgeted && r.addButtons === 0)
+    if (hasList && r.addButtons === 0)
       fail(
         `${r.path}: no product Add buttons in the page; it was not measured with its real list`,
       );

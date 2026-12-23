@@ -307,7 +307,7 @@ def _place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> 
                     409,
                     "too_many_open_orders",
                     f"You already have {open_now} open orders. Wait for one to be delivered "
-                    "or cancel one, then try again.",
+                    "or cancelled, then try again.",
                     {"limit": store.max_open_orders, "open_orders": open_now},
                 ),
                 _totals(lines, zone if zone.is_active else None),
@@ -342,9 +342,8 @@ def _place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> 
                 ),
                 totals,
             )
-        now = timezone.now()
         if slot is not None:
-            slot, problem = _slot_problem(slot, now)
+            slot, problem = _slot_problem(slot)
             if problem is not None:
                 _refuse(problem, totals)
         if data["expected_total_kes"] != totals.total_kes:
@@ -359,6 +358,7 @@ def _place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> 
             )
 
         # 4. Write everything.
+        now = timezone.now()  # after every lock: the hold never starts before a wait
         order = _create_order(
             customer=customer,
             idempotency_key=idempotency_key,
@@ -431,10 +431,12 @@ def _payment_allowed(store: StoreSettings, timing: str) -> bool:
     return store.allow_pay_on_delivery
 
 
-def _slot_problem(slot: DeliverySlot, now) -> tuple[DeliverySlot | None, _Problem | None]:
+def _slot_problem(slot: DeliverySlot) -> tuple[DeliverySlot | None, _Problem | None]:
     """Lock the slot row (last in the lock order) and check it again. Returns the
-    locked row, so the order's slot times are copied from it (review DB L-3)."""
+    locked row, so the order's slot times are copied from it (review DB L-3). The time is read
+    after the lock, so a request that waited past the cut-off is refused."""
     locked = DeliverySlot.objects.select_for_update().filter(pk=slot.pk).first()
+    now = timezone.now()
     if locked is None or not locked.is_active or locked.cutoff_at <= now:  # removed meanwhile
         return locked, _Problem(
             409, "slot_unavailable", "This delivery slot is no longer offered. Choose another."

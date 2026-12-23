@@ -353,7 +353,7 @@ _PLACE_409 = (
     [
         (
             "too_many_open_orders",
-            "You already have 5 open orders. Wait for one to be delivered or cancel one, then "
+            "You already have 5 open orders. Wait for one to be delivered or cancelled, then "
             "try again.",
             {"limit": 5, "open_orders": 5, "totals": _TOTALS},
         ),
@@ -435,7 +435,12 @@ class OrderListView(CheckoutDraftView):
             ),
         ],
         responses={200: PaginatedOrderSummaryListSerializer},
-        extensions=x_errors(_AUTH, _VALIDATION, _RATE),
+        extensions=x_errors(
+            _AUTH,
+            _VALIDATION,
+            (404, "A page past the last one.", [("not_found", "Not found.", {})]),
+            _RATE,
+        ),
         tags=["orders"],
     )
     def get(self, request: Request) -> Response:
@@ -462,7 +467,8 @@ class OrderListView(CheckoutDraftView):
             "- a refused request (any 4xx) records nothing, so the same key may be sent again; "
             "only a key that already placed an order gives 422 for a different request.\n"
             "Client rule: make a new key each time the customer presses Place order, and reuse "
-            "it only for automatic retries of that press (timeout, network error). Accepting new "
+            "it only while the outcome is unknown (timeout, network error): for automatic "
+            "retries, and for the next press of the unchanged request. Accepting new "
             "totals or changing anything else is a new press, so a new key.\n\n"
             "**Checks, in this order** (the first that fails answers): sign-in 401 → CSRF 403 → "
             "rate 429 → header 400 `idempotency_key_invalid` → body 422 `validation_error` → "

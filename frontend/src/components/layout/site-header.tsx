@@ -81,12 +81,12 @@ export function SiteHeader({ announcements, notice, demoNotice, deliveryArea, ba
         <nav aria-label="Main" className="-ml-3 w-full md:order-3 md:ml-0 md:w-auto lg:order-4">
           <ul className="flex flex-wrap items-center gap-1">
             <li>
-              <Link href="/shop" className="inline-flex min-h-11 items-center rounded-pill px-3 font-semibold text-ink hover:bg-tint">
+              <Link href="/shop" prefetch={false} className="inline-flex min-h-11 items-center rounded-pill px-3 font-semibold text-ink hover:bg-tint">
                 Shop
               </Link>
             </li>
             <li>
-              <Link href="/meal-kits" className="inline-flex min-h-11 items-center rounded-pill px-3 font-semibold text-ink hover:bg-tint">
+              <Link href="/meal-kits" prefetch={false} className="inline-flex min-h-11 items-center rounded-pill px-3 font-semibold text-ink hover:bg-tint">
                 Meal kits
               </Link>
             </li>

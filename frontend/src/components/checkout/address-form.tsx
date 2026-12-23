@@ -1,6 +1,6 @@
 "use client";
 
-import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { ApiError, userMessageFor } from "@/api/errors";
 import { LoadingState } from "@/components/common/states";
@@ -51,6 +51,11 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
   const [problem, setProblem] = useState<{ title: string; text?: string; suggestZones?: ZoneModel[] } | null>(null);
   const [saving, setSaving] = useState(false);
   const zoneSelect = useRef<HTMLSelectElement>(null);
+  /** The first field to fix, focused once its message is on the page (the pin's message is what takes focus). */
+  const [focusField, setFocusField] = useState<{ name: string } | null>(null);
+  useEffect(() => {
+    if (focusField) document.getElementById(`${formId}-${focusField.name}`)?.focus();
+  }, [focusField, formId]);
 
   if (!googleMapsApiKey) {
     return (
@@ -82,7 +87,7 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
     setProblem(null);
     const first = (["zone", "address_text", "pin", "pin_confirmed"] as const).find((name) => found[name]);
     if (first) {
-      document.getElementById(`${formId}-${first}`)?.focus();
+      setFocusField({ name: first });
       return;
     }
     setSaving(true);
@@ -126,7 +131,7 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
     } else if (code === "geo_unavailable") {
       showProblem({ title: "We couldn’t check the pin just now.", text: "Nothing was saved. Please try again in a moment." });
     } else if (code === "address_limit") {
-      showProblem({ title: "You already have 20 saved addresses.", text: "Remove one you no longer use, then add this one." });
+      showProblem({ title: "You already have 20 saved addresses.", text: "That is the most we can keep, so please choose one of your saved addresses." });
     } else if (code === "validation_error" && error instanceof ApiError) {
       const messages = error.fieldMessages();
       const next: FieldErrors = {};
@@ -142,7 +147,7 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
 
   return (
     <form noValidate onSubmit={submit} aria-labelledby={`${formId}-title`} className="flex flex-col gap-5 rounded-card border-2 border-line bg-card p-3 sm:p-4 md:p-6">
-      <h3 id={`${formId}-title`} className="font-display text-h3 font-extrabold text-ink">
+      <h3 id={`${formId}-title`} tabIndex={-1} className="font-display text-h3 font-extrabold text-ink outline-none">
         New delivery address
       </h3>
 
@@ -276,7 +281,7 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
       ) : null}
 
       <div className="flex flex-wrap gap-3">
-        <Button type="submit" size="lg" disabled={saving}>
+        <Button type="submit" size="lg" aria-disabled={saving || undefined}>
           {saving ? "Saving…" : "Save address"}
         </Button>
         {onCancel ? (

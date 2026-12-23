@@ -40,6 +40,7 @@ export function OrderList() {
         action={
           <Link
             href="/shop"
+            prefetch={false}
             className="inline-flex min-h-12 items-center rounded-control bg-brand px-6 font-semibold text-brand-foreground"
           >
             Go to the shop
@@ -59,6 +60,7 @@ export function OrderList() {
           <li key={order.reference}>
             <Link
               href={`/orders/${encodeURIComponent(order.reference)}`}
+              prefetch={false}
               className="flex flex-col gap-2 rounded-card border-2 border-line bg-card p-4 hover:border-brand focus-visible:border-brand"
             >
               <span className="flex flex-wrap items-center justify-between gap-2">

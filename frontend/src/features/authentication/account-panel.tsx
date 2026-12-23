@@ -84,6 +84,9 @@ export default function AccountPanel({ onDone }: { onDone: () => void }) {
           try {
             await signOut();
             queryClient.setQueryData(SESSION_QUERY_KEY, null);
+            // Nor its addresses, quotes and orders (integration review SEC-001).
+            queryClient.removeQueries({ queryKey: ["checkout"] });
+            queryClient.removeQueries({ queryKey: ["orders"] });
             dismissMerge(); // nothing about the account's basket stays in this tab (re-review RR-2)
             tellOtherTabs("signed-out"); // nor in the shop's other open tabs (ADV-F-1)
             // Remove the account's basket from the screen at once, then read the new
