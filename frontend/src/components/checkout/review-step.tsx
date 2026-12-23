@@ -6,8 +6,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { ApiError, userMessageFor } from "@/api/errors";
 import { Button } from "@/components/ui/button";
 import { listOrders, placeOrder, type Address, type DeliveryQuote, type DeliverySlot, type Order, type PaymentTiming, type PlaceOrderBody } from "@/features/checkout/checkout-api";
-import { formatDay, formatEta, formatTimeRange, PAYMENT_WORDS } from "@/features/checkout/checkout-format";
-import { outOfStockLines, problemTotals, type OutOfStockLine, type ProblemTotals } from "@/features/checkout/checkout-problem";
+import { ADDRESS_OUTSIDE_ZONE_MESSAGE, formatDay, formatEta, formatTimeRange, PAYMENT_WORDS } from "@/features/checkout/checkout-format";
+import { openOrdersLimit, outOfStockLines, problemTotals, type OutOfStockLine, type ProblemTotals } from "@/features/checkout/checkout-problem";
 import { bodySignature, outcomeUnknown, sendAttempt, startAttempt, type PlaceAttempt } from "@/features/checkout/place-attempt";
 import { formatKESOrDash } from "@/utils/money";
 
@@ -46,6 +46,7 @@ type Problem =
   | { kind: "no_answer" }
   | { kind: "basket_empty"; recent: { reference: string } | null }
   | { kind: "signed_out" }
+  | { kind: "too_many_open_orders"; limit: { limit: number; openOrders: number } | null }
   | { kind: "other"; text: string };
 
 /**
@@ -132,7 +133,7 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
         onBack({ step: "address", message: `We don’t deliver to ${address.zone.name} right now. Please choose an address in another area.` });
         return;
       case "address_outside_zone":
-        onBack({ step: "address", message: "This address’s pin is no longer inside its delivery area. Please add the address again or choose another." });
+        onBack({ step: "address", message: ADDRESS_OUTSIDE_ZONE_MESSAGE });
         return;
       case "payment_timing_unavailable":
         onBack({ step: "payment", message: `${PAYMENT_WORDS[timing]} isn’t available right now. Please choose another way to pay.`, unavailableTiming: timing });
@@ -144,6 +145,9 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
         else show({ kind: "other", text: userMessageFor(error) });
         return;
       }
+      case "too_many_open_orders":
+        show({ kind: "too_many_open_orders", limit: openOrdersLimit(error) });
+        return;
       case "basket_empty":
         // After an unanswered attempt, an empty basket most likely means that attempt placed the order.
         show({ kind: "basket_empty", recent: afterUnknown ? await newestRecentOrder() : null });
@@ -319,6 +323,20 @@ function ProblemNotice({
               Go to the shop
             </Link>
           </div>
+        </Notice>
+      );
+    case "too_many_open_orders":
+      return (
+        <Notice tone="warning" title="You have too many open orders right now">
+          <p>
+            {problem.limit
+              ? `You already have ${problem.limit.openOrders} orders on the way or waiting (the most at one time is ${problem.limit.limit}).`
+              : "You already have the most orders we can take at one time."}{" "}
+            You can place this one when one of them is delivered or cancelled. Nothing has been ordered and your basket is kept.
+          </p>
+          <Link href="/orders" className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-2">
+            See your orders
+          </Link>
         </Notice>
       );
     case "signed_out":

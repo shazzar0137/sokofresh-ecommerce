@@ -71,3 +71,16 @@ class UserAdmin(DjangoUserAdmin):
         from apps.core.phone import mask_phone
 
         return mask_phone(obj.phone) if obj.phone else "(cleared)"
+
+
+# Staff second-step devices are managed only with `manage.py staff_mfa` (logged,
+# names the responsible superuser, ends sessions). django-otp's own admin page
+# would let a hijacked superuser session redirect someone's codes (SEC-003).
+def _unregister_otp_admin() -> None:
+    from django_otp.plugins.otp_email.models import EmailDevice
+
+    if admin.site.is_registered(EmailDevice):
+        admin.site.unregister(EmailDevice)
+
+
+_unregister_otp_admin()

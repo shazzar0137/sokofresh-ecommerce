@@ -13,12 +13,12 @@ _TIMESTAMPS = ["created_at", "updated_at"]
 
 def register_audited_models() -> None:
     from apps.catalogue.models import Category, MealKit, MealKitItem, Product, ProductImage, Source
-    from apps.delivery.models import DeliveryZone
+    from apps.delivery.models import DeliverySlot, DeliveryZone
     from apps.inventory.models import StockLevel
 
     from .models import StoreSettings
 
-    for model in (Category, Source, Product, ProductImage, MealKit, DeliveryZone):
+    for model in (Category, Source, Product, ProductImage, MealKit, DeliveryZone, DeliverySlot):
         if not auditlog.contains(model):
             auditlog.register(model, exclude_fields=_TIMESTAMPS)
     if not auditlog.contains(MealKitItem):

@@ -124,6 +124,8 @@ export function createCheckoutMock(deps: CheckoutDeps) {
   /** Test hooks. */
   const fullSlots = new Set<string>();
   const closedZones = new Set<string>();
+  /** Store setting `max_open_orders` (D-098/D-099; default 5, 1–20; not in store-settings). */
+  let maxOpenOrders = 5;
   let now = (): Date => new Date();
 
   function customerState(key: string): CustomerState {
@@ -243,6 +245,24 @@ export function createCheckoutMock(deps: CheckoutDeps) {
     return zone;
   }
 
+  /** The saved pin re-checked against its zone's county, as at placement (CD-10). */
+  function pinOutsideZone(address: AddressState): MockResponse | null {
+    const configured = deps.zones().find((z) => z.slug === address.zone.slug);
+    const county = mockPinCounty(Number(address.latitude), Number(address.longitude));
+    if (!configured || county === configured.county) return null;
+    return problem(422, "address_outside_zone", "Pin outside the zone", { pin_county: county });
+  }
+
+  /** Open = awaiting payment and not yet overdue, confirmed, preparing, out for delivery (D-099). */
+  function openOrderCount(owner: string): number {
+    const current = now();
+    return [...orders.values()].filter(({ owner: who, order }) => {
+      if (who !== owner) return false;
+      if (order.status === "awaiting_payment") return order.reserved_until !== null && new Date(order.reserved_until) > current;
+      return order.status === "confirmed" || order.status === "preparing" || order.status === "out_for_delivery";
+    }).length;
+  }
+
   function signedIn(sid: string): string | MockResponse {
     return deps.customer(sid) ?? problem(401, "not_authenticated", "Authentication credentials were not provided.");
   }
@@ -262,6 +282,16 @@ export function createCheckoutMock(deps: CheckoutDeps) {
       setZoneClosed(slug: string, closed = true) {
         if (closed) closedZones.add(slug);
         else closedZones.delete(slug);
+      },
+      /** Moves a saved pin without the save-time check (as if the area's boundary changed later). */
+      movePin(id: string, latitude: string, longitude: string) {
+        for (const state of customers.values()) {
+          const address = state.addresses.find((a) => a.id === id);
+          if (address) Object.assign(address, { latitude, longitude });
+        }
+      },
+      setMaxOpenOrders(limit: number) {
+        maxOpenOrders = limit;
       },
       setClock(clock: () => Date) {
         now = clock;
@@ -356,8 +386,11 @@ export function createCheckoutMock(deps: CheckoutDeps) {
       if (typeof key !== "string") return key;
       const id = record(body)?.address;
       const address = typeof id === "string" ? customerState(key).addresses.find((a) => a.id === id) : undefined;
-      if (deps.lines(sid).length === 0) return problem(400, "basket_empty", "Basket empty");
+      // C-5 order (v0.4.1): address → basket_empty → address_outside_zone (CD-10) → zone_unavailable.
       if (!address) return fieldError("address", "Choose one of your saved addresses.");
+      if (deps.lines(sid).length === 0) return problem(400, "basket_empty", "Basket empty");
+      const outside = pinOutsideZone(address);
+      if (outside) return outside;
       const zone = activeZone(address.zone.slug);
       if (!zone) return problem(409, "zone_unavailable", "Zone unavailable");
       const t = totals(sid, zone);
@@ -423,10 +456,18 @@ export function createCheckoutMock(deps: CheckoutDeps) {
         if (!request.slot) return fieldError("slot", "Choose a delivery slot.", "required");
         if (!slotsFor(configured).some((s) => s.id === request.slot!.toLowerCase())) return fieldError("slot", "Choose a slot of this delivery area.");
       } else if (request.slot) return fieldError("slot", "This delivery area has no slots.");
-      if (configured && mockPinCounty(Number(address.latitude), Number(address.longitude)) !== configured.county) {
-        return problem(422, "address_outside_zone", "Pin outside the zone", { pin_county: mockPinCounty(Number(address.latitude), Number(address.longitude)) });
-      }
+      const outside = pinOutsideZone(address);
+      if (outside) return outside;
       const zone = activeZone(address.zone.slug);
+      const open = openOrderCount(key);
+      if (open >= maxOpenOrders) {
+        const t = totals(sid, zone);
+        return problem(409, "too_many_open_orders", "Too many open orders", {
+          totals: zone ? t : { ...t, delivery_fee_kes: null, total_kes: null },
+          limit: maxOpenOrders,
+          open_orders: open,
+        });
+      }
       if (!zone) {
         const t = totals(sid, undefined);
         return problem(409, "zone_unavailable", "Zone unavailable", { totals: { ...t, delivery_fee_kes: null, total_kes: null } });
@@ -440,8 +481,9 @@ export function createCheckoutMock(deps: CheckoutDeps) {
       let slot: S["DeliverySlot"] | undefined;
       if (zone.mode === "slots") {
         slot = slotsFor(zone).find((s) => s.id === request.slot!.toLowerCase())!;
+        const pastCutoff = new Date(slot.cutoff_at) <= now();
+        if (pastCutoff) return problem(409, "slot_unavailable", "Slot unavailable", { totals: t });
         if (fullSlots.has(slot.id)) return problem(409, "slot_full", "Slot full", { totals: t });
-        if (!slot.is_available) return problem(409, "slot_unavailable", "Slot unavailable", { totals: t });
       }
       if (request.expected_total_kes !== t.total_kes) return problem(409, "price_changed", "Prices changed", { totals: t });
 

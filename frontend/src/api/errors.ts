@@ -46,7 +46,7 @@ export const USER_MESSAGES: Record<ApiErrorCode, string> = {
   insufficient_stock: "We don't have that many in stock right now.",
   quantity_limit: "You've reached the most you can add of this item.",
   basket_full: "Your basket is full (50 different items). Remove one to add another.",
-  // Checkout codes (contract v0.4.0): short fallbacks, kept brief for the first-view
+  // Checkout codes (contract v0.4.1): short fallbacks, kept brief for the first-view
   // JS budget. Reviewed by the Frontend (WS-4): checkout shows its own fuller
   // wording for each of these (components/checkout); these appear only elsewhere.
   not_implemented: "Something went wrong. Please try again.",
@@ -62,6 +62,7 @@ export const USER_MESSAGES: Record<ApiErrorCode, string> = {
   slot_full: "Please choose another delivery slot.",
   slot_unavailable: "Please choose another delivery slot.",
   price_changed: "Prices changed. Please check the new total.",
+  too_many_open_orders: "You have too many open orders right now.",
   network_error: "We couldn't reach SokoFresh. Check your connection and try again.",
   timeout: "This is taking too long. Check your connection and try again.",
   invalid_response: "Something went wrong on our side. Please try again.",

@@ -231,14 +231,13 @@ def test_staff_can_still_sign_in_to_admin_with_password(client):
     from django.conf import settings
 
     from apps.accounts.models import User
+    from conftest import staff_sign_in
 
-    User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
+    user = User.objects.create_superuser("0712345678", password="a-long-staff-password-1")
     admin = "/" + settings.ADMIN_URL
-    response = client.post(
-        f"{admin}login/",
-        {"username": "0712 345 678", "password": "a-long-staff-password-1", "next": admin},
-    )
-    assert response.status_code == 302  # DB-6: local number format accepted
+    # Password and the emailed code (D-031); DB-6: local number format accepted.
+    response = staff_sign_in(client, user, username="0712 345 678")
+    assert response.status_code == 302
     assert client.get(admin).status_code == 200
 
 

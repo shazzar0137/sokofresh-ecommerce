@@ -278,6 +278,39 @@ test.describe("checkout", () => {
     await expect(page).toHaveURL(/\/checkout$/); // never a confirmation before the server confirms
   });
 
+  test("v0.4.1: a quote saying the pin no longer fits sends the customer back to the address step", async ({ page }) => {
+    await fakeOutsideServices(page);
+    await signIn(page);
+    await addToBasket(page);
+    await openCheckout(page);
+    await page.route("**/api/v1/delivery/quote", (route) => route.fulfill(problem(422, "address_outside_zone", { pin_county: "kiambu" })));
+    await addAddress(page, { area: "kilimani", search: "green court", option: /Green Court/ });
+    const heading = await step(page, "Delivery address");
+    await expect(heading).toHaveAccessibleDescription(/no longer inside its delivery area/);
+    await expect(page.getByRole("button", { name: "Add a new address" })).toBeVisible();
+  });
+
+  test("v0.4.1: too many open orders explains, links to the orders, keeps the basket", async ({ page }) => {
+    await fakeOutsideServices(page);
+    await signIn(page);
+    await addToBasket(page);
+    await openCheckout(page);
+    await addAddress(page, { area: "kilimani", search: "green court", option: /Green Court/ });
+    await page.getByRole("button", { name: "Continue to payment" }).click();
+    await page.getByRole("radio", { name: /Pay on delivery/ }).check();
+    await page.getByRole("button", { name: "Review your order" }).click();
+    await step(page, "Review and place order");
+    await page.route("**/api/v1/orders", (route) =>
+      route.fulfill(problem(409, "too_many_open_orders", { limit: 5, open_orders: 5, totals: { subtotal_kes: 30, kit_savings_kes: 0, delivery_fee_kes: 150, total_kes: 180 } })),
+    );
+    await page.getByRole("button", { name: "Place order" }).click();
+    const alert = page.getByRole("alert").filter({ hasText: "too many open orders" });
+    await expect(alert).toContainText("You already have 5 orders on the way or waiting (the most at one time is 5).");
+    await expect(alert.getByRole("link", { name: "See your orders" })).toHaveAttribute("href", "/orders");
+    await expect(page).toHaveURL(/\/checkout$/);
+    await expect(page.getByRole("banner").locator('[aria-label="Basket, 1 item"]')).toBeVisible();
+  });
+
   test("slot full sends the customer back to choose another slot", async ({ page }) => {
     await fakeOutsideServices(page);
     await signIn(page);

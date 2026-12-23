@@ -51,6 +51,15 @@ export function pinCounty(error: unknown): County | null | undefined {
   return typeof value === "string" && COUNTIES.includes(value) ? (value as County) : undefined;
 }
 
+/** `too_many_open_orders` (v0.4.1, D-099): the cap and the customer's open orders now, if well formed. */
+export function openOrdersLimit(error: unknown): { limit: number; openOrders: number } | null {
+  const problem = error instanceof ApiError ? error.problem : undefined;
+  if (!problem) return null;
+  const { limit, open_orders } = problem;
+  if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(open_orders) || (limit as number) < 1 || (open_orders as number) < 0) return null;
+  return { limit: limit as number, openOrders: open_orders as number };
+}
+
 export function problemCode(error: unknown): string | null {
   return error instanceof ApiError ? error.code : null;
 }

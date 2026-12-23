@@ -50,7 +50,12 @@ jobs:
       DJANGO_ADMIN_URL: staff-ci-only/
       DJANGO_TRUSTED_PROXY_COUNT: "0"
       DJANGO_CSRF_TRUSTED_ORIGINS: https://www.sokofresh.example
-      DJANGO_ACCEPT_ADMIN_WITHOUT_MFA: "true"
+      # Staff admin sign-in codes are emailed (D-031), so production needs SMTP
+      # settings to start. Placeholder values: this job never signs in to admin,
+      # so no email is ever sent and no mail server is contacted.
+      DJANGO_EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
+      DJANGO_EMAIL_HOST: smtp.ci-only.invalid
+      DJANGO_DEFAULT_FROM_EMAIL: SokoFresh CI <no-reply@sokofresh.example>
       # No Cloudflare account in CI: Cloudflare's public always-pass test keys,
       # which production refuses without this CI-only flag (Phase 5, B-8).
       DJANGO_ALLOW_TURNSTILE_TEST_KEYS: "true"
@@ -65,6 +70,10 @@ jobs:
       # no Africa's Talking credentials (config/settings/prod.py).
       SMS_BACKEND: apps.notifications.sms.CiFileSmsBackend
       DJANGO_ALLOW_CI_SIMULATED_SMS: "true"
+      # Phase 6: no real Google calls in CI. Production refuses the fake GEO
+      # backend unless this flag is set on a CI runner with no Google key.
+      GEO_BACKEND: apps.delivery.geo.FakeGeoService
+      DJANGO_ALLOW_CI_FAKE_GEO: "true"
       # S-1 (D-077): on in CI so a new number can sign in; production default stays off.
       DJANGO_ACCOUNT_SIGNUP_OPEN: "true"
       # Image links must be absolute https in production (KI-023); nothing is fetched from it here.
@@ -136,6 +145,14 @@ jobs:
           STOREFRONT_URL: http://127.0.0.1:3999
           SITE_ORIGIN: https://www.sokofresh.example
         run: tests/end-to-end/real-stack-smoke.sh
+      # Phase 6 exit criterion, second check (plan §5.3): ten customers sign in for
+      # real, then race for the last unit through `next start` -> Django with
+      # production settings. Exactly one order; nine 409 out_of_stock.
+      - name: Race for the last item over HTTP
+        env:
+          STOREFRONT_URL: http://127.0.0.1:3999
+          SITE_ORIGIN: https://www.sokofresh.example
+        run: python3 tests/end-to-end/real-stack-order-race.py
       # The frontend's real-backend browser tests against the same production-settings
       # Django (integration review QA-2): prices, stock, search, categories, kits and
       # delivery areas from the real API, in Chrome. Playwright builds and starts its

@@ -63,3 +63,7 @@ export const STATUS_WORDS: Record<OrderStatus, { label: string; explain: string 
 export function statusWords(status: string): { label: string; explain: string } {
   return Object.prototype.hasOwnProperty.call(STATUS_WORDS, status) ? STATUS_WORDS[status as OrderStatus] : { label: "Updated", explain: "" };
 }
+
+/** One wording for a saved pin that no longer fits its area, from the quote (v0.4.1, CD-10) or from placement. */
+export const ADDRESS_OUTSIDE_ZONE_MESSAGE =
+  "This address’s pin is no longer inside its delivery area. Please add the address again or choose another.";

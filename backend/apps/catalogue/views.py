@@ -6,6 +6,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.core.public_api import PublicReadMixin
+from apps.orders import lazy_expiry
 from apps.store.models import StoreSettings
 
 from . import selectors
@@ -61,6 +62,7 @@ class ProductListView(PublicReadMixin, StoreThresholdContextMixin, generics.List
         tags=["catalogue"],
     )
     def get(self, request: Request, *args, **kwargs) -> Response:
+        lazy_expiry.before_catalogue_read()  # D-098: overdue holds come back (throttled)
         return super().get(request, *args, **kwargs)
 
     def list(self, request: Request, *args, **kwargs) -> Response:
@@ -93,6 +95,7 @@ class ProductDetailView(PublicReadMixin, StoreThresholdContextMixin, generics.Re
         tags=["catalogue"],
     )
     def get(self, request: Request, *args, **kwargs) -> Response:
+        lazy_expiry.before_catalogue_read()  # D-098: overdue holds come back (throttled)
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
@@ -109,6 +112,7 @@ class MealKitListView(PublicReadMixin, generics.ListAPIView):
         tags=["catalogue"],
     )
     def get(self, request: Request, *args, **kwargs) -> Response:
+        lazy_expiry.before_catalogue_read()  # D-098: overdue holds come back (throttled)
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
@@ -127,6 +131,7 @@ class MealKitDetailView(PublicReadMixin, generics.RetrieveAPIView):
         tags=["catalogue"],
     )
     def get(self, request: Request, *args, **kwargs) -> Response:
+        lazy_expiry.before_catalogue_read()  # D-098: overdue holds come back (throttled)
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):

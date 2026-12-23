@@ -52,6 +52,42 @@ _Updated 2026-11-30 (Phase 4 catalogue slice, after its independent review). The
 
 **Search indexes:** GIN trigram indexes on `name_en`/`name_sw` (word-similarity operator) and on `UPPER(name_en)`/`UPPER(name_sw)` (case-insensitive substring); the search combines them with `UNION` because PostgreSQL misjudges an `OR` of them (measured 7 ms vs 224 ms at 30,000 products, re-review: 0.5–58 ms with realistic names). After a bulk import run `VACUUM ANALYZE catalogue_product`: until the GIN indexes' pending list is flushed, PostgreSQL may scan the table instead (re-review RR-6).
 
+## Tables added in Phase 6 (WS-3)
+
+- `delivery_address` (customer's saved pins, at most 20), `delivery_deliveryslot`
+  (zone, start, end, cut-off, capacity).
+- `orders_order` (snapshot of address, slot and totals; `reference` unique,
+  `(customer, idempotency_key)` unique), `orders_orderline` (snapshots),
+  `orders_orderreservation` (units held per product; released or consumed once,
+  set-once trigger), `orders_orderstatusevent` (append-only history, trigger).
+- `inventory_stockmovement` gains `reservation` and the reasons `order_reserved`,
+  `order_cancelled`, `order_expired`, with sign CHECKs and at most one reserve and
+  one release movement per reservation.
+- Reversing `inventory 0004/0005` fails once order stock movements exist (the old
+  reason CHECK comes back); that is expected.
+
+## Locks and lock order (authoritative, Phase 6)
+
+Every path takes row locks in this one order, so two transactions can wait for
+each other but never deadlock:
+
+**basket row → address row → order row → stock rows (ascending product id) → slot row**
+
+| Path | Locks, in order | Notes |
+|---|---|---|
+| Place an order (`orders/placement.py`) | lazy expiry first, **outside** the transaction (one short transaction per overdue order, `skip_locked`); then basket row (FOR UPDATE) → address row (FOR NO KEY UPDATE, own row only) → stock rows in one ordered statement → slot row. The open-order count (`max_open_orders`, D-098) is a plain read under the basket lock, so two placements by one customer are serialised | The new order row is inserted **after** the slot lock: its foreign key takes KEY SHARE on the slot, and inserting first would let two placements for one slot deadlock |
+| Status change, release, consume (`orders/services.py transition`) | order row → stock rows by product id (release: one by one, ascending; deliver: all up front) | Expiry takes the order with `skip_locked`, then the same path |
+| Shelf count / stock adjust (`inventory/services.py`) | one stock row | `held_quantity` is a plain read under that lock |
+| Basket writes (`basket/services.py`) | guest: session row → basket row; signed in: basket row; merge at sign-in: guest basket → customer basket | Reads stock, never locks it. Add/change first run lazy expiry (D-098) outside any transaction, like placement |
+| Lazy expiry on reads (`orders/lazy_expiry.py`): quote, product and meal-kit reads | none until something is overdue; then the expiry path above (`skip_locked`, one short transaction per order) | Catalogue reads check at most once per 30 s per process; never inside another transaction |
+| Address create / update / delete (`delivery/services.py`) | create: user row (FOR NO KEY UPDATE) → insert; update: address row; delete: address row (then Django sets orders' link to NULL) | Google is called **before** any lock |
+| Slot admin edits | slot row | — |
+
+No path waits for an order lock while holding a stock, slot or address lock.
+Inserts take KEY SHARE on the rows they reference (user, zone, product, kit,
+slot, address); the only conflicting lockers hold no stock locks, so they wait
+but never form a cycle. Changing any path means updating this table.
+
 ## The custom user model (`accounts_user`)
 
 Created before the first migration (Django cannot easily switch user models later).

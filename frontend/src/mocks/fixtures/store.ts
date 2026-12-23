@@ -351,7 +351,8 @@ export function createMockStore({ products, mealKits, deliveryZones }: MockCatal
       priceOf,
       kitSaving: (slug) => kitRecord(slug)?.saving_kes ?? 0,
       canSupply: (sid, line) => line.quantity <= supplyMax(sid, line),
-      availableFor: (sid, line) => (mayShowExact(line.kind, line.slug) ? supplyMax(sid, line) : null),
+      // A line no longer on sale gets an exact 0 (v0.4.1); otherwise exact only where D-079 allows.
+      availableFor: (sid, line) => (!itemAvailable(line.kind, line.slug) ? 0 : mayShowExact(line.kind, line.slug) ? supplyMax(sid, line) : null),
       names(kind, slug) {
         const named = kind === "product" ? productBody(slug) : kitRecord(slug);
         return { name_en: named?.name_en ?? slug, name_sw: named?.name_sw || null };

@@ -38,7 +38,7 @@ DEBUG = False
 ALLOWED_HOSTS: list[str] = env.list("DJANGO_ALLOWED_HOSTS", default=[])
 
 INSTALLED_APPS = [
-    # Django admin with the "password sign-in on the admin page" rule (apps/core/admin_site.py).
+    # Django admin: password and second step on the admin page (apps/core/admin_site.py).
     "apps.core.admin_site.SokoFreshAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
@@ -56,6 +56,9 @@ INSTALLED_APPS = [
     "auditlog",
     "allauth.headless",
     "django_tasks_db",
+    # Staff two-step sign-in for Django admin: emailed codes (D-031, D-081, ADR-0015).
+    "django_otp",
+    "django_otp.plugins.otp_email",
     # SokoFresh apps (ADR-0011 item 4: ten apps, one modular monolith)
     "apps.core",
     "apps.accounts",
@@ -78,6 +81,8 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Marks request.user as verified by a second step (staff admin sign-in, D-031).
+    "django_otp.middleware.OTPMiddleware",
     # Records which staff user made each audited change (admin pages only).
     "apps.core.middleware.AdminAuditActorMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
@@ -241,6 +246,14 @@ REST_FRAMEWORK = {
         "user": env("DJANGO_THROTTLE_USER", default="240/min"),
         # Basket changes per signed-in user, or per IP for guests (Phase 5).
         "basket": env("DJANGO_THROTTLE_BASKET", default="60/min"),
+        # Per customer, for endpoints that call Google (Phase 6, v0.4.0 review):
+        # saving or moving an address (Geocoding) and the delivery quote (Routes).
+        "address_write": env("DJANGO_THROTTLE_ADDRESS_WRITE", default="20/hour"),
+        "delivery_quote": env("DJANGO_THROTTLE_DELIVERY_QUOTE", default="60/hour"),
+        # Placing orders per customer (WS-3 review SEC-101): each order holds stock
+        # and a slot place, so one account cannot hold everything. Refused attempts
+        # count too.
+        "order_place": env("DJANGO_THROTTLE_ORDER_PLACE", default="10/hour"),
         # Public catalogue reads (Phase 4). Server-rendered storefront pages share
         # the Next.js server's IP address, so this per-IP limit is higher (KI-022).
         "catalogue": env("DJANGO_THROTTLE_CATALOGUE", default="600/min"),
@@ -261,7 +274,7 @@ SPECTACULAR_SETTINGS = {
         "they are not in this file. Their paths, payloads and errors are documented "
         "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.3.3",
+    "VERSION": "0.4.1",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
@@ -269,6 +282,8 @@ SPECTACULAR_SETTINGS = {
         "HealthStatusEnum": ["ok"],
         # Basket line kind, also used by basket_merged.items_not_merged (v0.3.3).
         "BasketLineKindEnum": ["product", "meal_kit"],
+        # Orders (v0.4.0).
+        "OrderStatusEnum": "apps.orders.serializers.ORDER_STATUSES",
         "SourceKindEnum": "apps.catalogue.models.Source.Kind",
         "DeliveryModeEnum": "apps.delivery.models.DeliveryZone.Mode",
         "DeliveryCountyEnum": "apps.delivery.models.DeliveryZone.County",
@@ -339,9 +354,24 @@ OUTBOUND_HTTP_ALLOWED_HOSTS: list[str] = [
     "challenges.cloudflare.com",  # Turnstile siteverify
     "api.africastalking.com",  # SMS, live
     "api.sandbox.africastalking.com",  # SMS, sandbox
+    "maps.googleapis.com",  # Geocoding (address pin check, Phase 6)
+    "routes.googleapis.com",  # Routes (fast-delivery estimate, Phase 6)
     *env.list("OUTBOUND_HTTP_ALLOWED_HOSTS", default=[]),
 ]
 OUTBOUND_HTTP_TIMEOUT_SECONDS = env.float("OUTBOUND_HTTP_TIMEOUT_SECONDS", default=10.0)
+
+# --- Maps (Phase 6, ADR-0013): only apps.delivery.geo calls Google ------------------
+# Development and tests use the fake (no network). Production needs
+# GoogleGeoService and a server key (prod.py); CI may use the fake under a flag.
+GEO_BACKEND = env("GEO_BACKEND", default="apps.delivery.geo.FakeGeoService").strip()
+# D-098 (KI-043): catalogue reads return overdue pay-now holds at most this often
+# per process (basket writes and the quote always check). apps/orders/lazy_expiry.py
+LAZY_EXPIRY_CATALOGUE_INTERVAL_SECONDS = env.int(
+    "DJANGO_LAZY_EXPIRY_CATALOGUE_INTERVAL_SECONDS", default=30
+)
+
+# Environment variable DJANGO_GOOGLE_MAPS_SERVER_KEY (plan Appendix A step 7).
+GOOGLE_MAPS_SERVER_KEY = env("DJANGO_GOOGLE_MAPS_SERVER_KEY", default="")
 
 # --- Security headers --------------------------------------------------------------
 
@@ -363,6 +393,52 @@ SECURE_CSP = {
 
 # Django admin lives at a non-default path (ADR-0008, proposal §7).
 ADMIN_URL = env("DJANGO_ADMIN_URL", default="admin/")
+# A staff admin sign-in lasts 12 hours (owner, Phase 6 WS-1); customers keep SESSION_COOKIE_AGE.
+STAFF_SESSION_SECONDS = 12 * 60 * 60
+
+# --- Email (staff sign-in codes; receipts later) ---------------------------------
+# Production needs a real SMTP server (Resend is the planned provider); prod.py
+# refuses to start without one, because staff cannot sign in to admin without
+# their emailed code. Development prints emails to the console; tests use
+# Django's in-memory outbox.
+_SMTP_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+_EMAIL_BACKEND = env(
+    "DJANGO_EMAIL_BACKEND", default="django.core.mail.backends.console.EmailBackend"
+)
+# Django 6.1 mailers (the older EMAIL_HOST-style settings are deprecated).
+MAILERS = {
+    "default": {
+        "BACKEND": _EMAIL_BACKEND,
+        "OPTIONS": (
+            {
+                "host": env("DJANGO_EMAIL_HOST", default=""),
+                "port": env.int("DJANGO_EMAIL_PORT", default=587),
+                "username": env("DJANGO_EMAIL_HOST_USER", default=""),
+                "password": env("DJANGO_EMAIL_HOST_PASSWORD", default=""),
+                "use_tls": env.bool("DJANGO_EMAIL_USE_TLS", default=True),
+                "use_ssl": env.bool("DJANGO_EMAIL_USE_SSL", default=False),
+                "timeout": 10,
+            }
+            if _EMAIL_BACKEND == _SMTP_BACKEND
+            else {}
+        ),
+    }
+}
+DEFAULT_FROM_EMAIL = env("DJANGO_DEFAULT_FROM_EMAIL", default="SokoFresh <no-reply@localhost>")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+
+# django-otp: emailed staff codes are 6 digits, valid 5 minutes, one use; a new
+# code at most once a minute; wrong codes slow down each further try.
+OTP_EMAIL_SENDER = DEFAULT_FROM_EMAIL
+OTP_EMAIL_SUBJECT = "Your SokoFresh staff sign-in code"
+OTP_EMAIL_BODY_TEMPLATE = (
+    "Your SokoFresh staff sign-in code is {{ token }}.\n\n"
+    "It works once, for 5 minutes. If you did not just try to sign in to the "
+    "SokoFresh staff pages, tell the owner straight away.\n"
+)
+OTP_EMAIL_TOKEN_VALIDITY = 5 * 60
+OTP_EMAIL_COOLDOWN_DURATION = 60
+OTP_EMAIL_THROTTLE_FACTOR = 1
 
 # Interactive API docs (Swagger UI) are served only where a settings file enables them.
 API_DOCS_ENABLED = False

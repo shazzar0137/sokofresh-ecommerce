@@ -12,7 +12,7 @@ import { BASKET_QUERY_KEY, useBasket } from "@/features/cart/basket-query";
 import { lineName } from "@/features/cart/basket-messages";
 import type { ZoneModel } from "@/features/catalogue/mappers";
 import type { Address, PaymentTiming } from "@/features/checkout/checkout-api";
-import { formatDay, formatTimeRange, PAYMENT_WORDS } from "@/features/checkout/checkout-format";
+import { ADDRESS_OUTSIDE_ZONE_MESSAGE, formatDay, formatTimeRange, PAYMENT_WORDS } from "@/features/checkout/checkout-format";
 import { useAddresses, useQuote } from "@/features/checkout/checkout-queries";
 import type { PlaceAttempt } from "@/features/checkout/place-attempt";
 import { navigateFully } from "@/features/authentication/full-navigation";
@@ -25,6 +25,8 @@ import { Notice } from "./notice";
 import { ReviewStep, type AttemptStore, type BackTo } from "./review-step";
 
 type Step = "address" | "delivery" | "payment" | "review";
+
+
 const ORDER: Step[] = ["address", "delivery", "payment", "review"];
 const TITLES: Record<Step, string> = { address: "Delivery address", delivery: "Delivery time", payment: "Payment", review: "Review and place order" };
 
@@ -67,12 +69,23 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
   /** After a slot or area problem the quote is being read again: don't offer the old slots meanwhile. */
   const [refreshing, setRefreshing] = useState(false);
   const headings = useRef<Partial<Record<Step, HTMLHeadingElement | null>>>({});
-  const [focusStep, setFocusStep] = useState<Step | null>(null);
+  /** A new object each time, so moving to the step already set (after a derived detour) still moves focus. */
+  const [focusStep, setFocusStep] = useState<{ step: Step } | null>(null);
   const [placed, setPlaced] = useState<string | null>(null);
 
   useEffect(() => {
-    if (focusStep) headings.current[focusStep]?.focus();
-  }, [focusStep, step]);
+    if (focusStep) headings.current[focusStep.step]?.focus();
+  }, [focusStep]);
+
+  // v0.4.1 (CD-10): the quote re-checks the saved pin like placement does. A pin that no longer
+  // fits its area is handled the same way: back to the address step, with the same message.
+  // Shown as the address step (derived, no state copy): choosing another address asks for a new quote.
+  const quoteOutsideZone = step === "delivery" && quote.error instanceof ApiError && quote.error.code === "address_outside_zone";
+  const shownStep: Step = quoteOutsideZone ? "address" : step;
+  const shownNotices: Partial<Record<Step, string>> = quoteOutsideZone ? { address: ADDRESS_OUTSIDE_ZONE_MESSAGE } : notices;
+  useEffect(() => {
+    if (quoteOutsideZone) headings.current.address?.focus();
+  }, [quoteOutsideZone]);
 
   if (placed) {
     // The order exists (server confirmed); the basket is now empty, so don't show the empty-basket page meanwhile.
@@ -121,7 +134,7 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
   const goTo = (next: Step, notice?: string) => {
     setNotices(notice ? { [next]: notice } : {});
     setStep(next);
-    setFocusStep(next);
+    setFocusStep({ step: next });
   };
 
   const back = ({ step: target, message, unavailableTiming }: BackTo) => {
@@ -155,10 +168,11 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
           <AddressStep
             zones={zones}
             basketZone={basket.data?.zone?.slug ?? null}
-            selected={address?.id ?? null}
+            selected={quoteOutsideZone ? null : (address?.id ?? null)}
             notice={null}
             onContinue={(chosen) => {
               if (chosen.id !== address?.id) setSlotId(null);
+              else if (quote.isError) void quote.refetch(); // the same address again: ask afresh
               setAddress(chosen);
               goTo("delivery");
             }}
@@ -222,7 +236,7 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
   return (
     <ol className="flex flex-col gap-4">
       {ORDER.map((current, index) => {
-        const position = ORDER.indexOf(step);
+        const position = ORDER.indexOf(shownStep);
         const state = index < position ? "done" : index === position ? "current" : "later";
         return (
           <li key={current} className="rounded-card border-2 border-line bg-surface p-3 sm:p-4 md:p-6" aria-current={state === "current" ? "step" : undefined}>
@@ -233,7 +247,7 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
                 }}
                 tabIndex={-1}
                 // A problem that sent the customer back here is read with the heading that takes focus.
-                aria-describedby={state === "current" && notices[current] ? "checkout-step-notice" : undefined}
+                aria-describedby={state === "current" && shownNotices[current] ? "checkout-step-notice" : undefined}
                 className="font-display text-h3 font-extrabold text-ink outline-none"
               >
                 <span className="sr-only">{`Step ${index + 1} of 4:`}</span> <span aria-hidden="true">{`${index + 1}.`}</span> {TITLES[current]}
@@ -248,7 +262,7 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
             {state === "done" && summary[current] ? <p className="mt-1 text-ink wrap-anywhere">{summary[current]}</p> : null}
             {state === "current" ? (
               <div className="mt-4 flex flex-col gap-4">
-                {notices[current] ? <Notice id="checkout-step-notice" tone="warning" title={notices[current]} /> : null}
+                {shownNotices[current] ? <Notice id="checkout-step-notice" tone="warning" title={shownNotices[current]} /> : null}
                 {body(current)}
               </div>
             ) : null}

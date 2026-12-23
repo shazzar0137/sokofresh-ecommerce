@@ -245,6 +245,60 @@ describe("Checkout mocks match the OpenAPI contract (v0.4.0)", () => {
     expect((await call("GET", "/api/v1/orders")).body.count).toBe(0);
   });
 
+  it("v0.4.1 quote order: unknown address → basket_empty → address_outside_zone (+pin_county) → zone_unavailable", async () => {
+    const address = String((await saveAddress("kilimani", NAIROBI_PIN)).body.id);
+    const unknown = await quote("00000000-0000-4000-8000-000000000000");
+    expect([unknown.status, unknown.body.code]).toEqual(["422", "validation_error"]); // before basket_empty
+    mockCheckout().checkout.checkoutHooks.movePin(address, KIAMBU_PIN.latitude, KIAMBU_PIN.longitude);
+    const empty = await quote(address);
+    expect([empty.status, empty.body.code]).toEqual(["400", "basket_empty"]);
+    await call("POST", "/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 1 });
+    mockCheckout().checkout.checkoutHooks.setZoneClosed("kilimani");
+    const outside = await quote(address);
+    expect([outside.status, outside.body.code, outside.body.pin_county]).toEqual(["422", "address_outside_zone", "kiambu"]);
+    check("/api/v1/delivery/quote", "post", outside);
+    mockCheckout().checkout.checkoutHooks.movePin(address, NAIROBI_PIN.latitude, NAIROBI_PIN.longitude);
+    const closed = await quote(address);
+    expect([closed.status, closed.body.code]).toEqual(["409", "zone_unavailable"]);
+    check("/api/v1/delivery/quote", "post", closed);
+  });
+
+  it("v0.4.1 open-order cap: 409 too_many_open_orders (limit, open_orders, totals) first among the 409s; finished orders don't count", async () => {
+    const address = String((await saveAddress("kilimani", NAIROBI_PIN)).body.id);
+    const placeOne = async (key: string, timing = "pay_on_delivery") => {
+      await call("POST", "/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 1 });
+      const total = (await quote(address)).body.total_kes;
+      return place(key, { address, payment_timing: timing, slot: null, expected_total_kes: total });
+    };
+    mockCheckout().checkout.checkoutHooks.setMaxOpenOrders(2);
+    const first = await placeOne(crypto.randomUUID());
+    await placeOne(crypto.randomUUID(), "pay_now");
+    await call("POST", "/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 1 });
+    const lastTotal = (await quote(address)).body.total_kes;
+    mockCheckout().checkout.checkoutHooks.setZoneClosed("kilimani"); // the cap is reported before zone_unavailable
+    const third = await place(crypto.randomUUID(), { address, payment_timing: "pay_on_delivery", slot: null, expected_total_kes: lastTotal });
+    expect([third.status, third.body.code, third.body.limit, third.body.open_orders]).toEqual(["409", "too_many_open_orders", 2, 2]);
+    expect(third.body.totals).toMatchObject({ delivery_fee_kes: null, total_kes: null });
+    check("/api/v1/orders", "post", third);
+    expect((await call("GET", "/api/v1/basket")).body.lines).toHaveLength(1); // basket unchanged
+    mockCheckout().checkout.checkoutHooks.setZoneClosed("kilimani", false);
+    mockCheckout().checkout.checkoutHooks.setOrderStatus(String(first.body.reference), "delivered");
+    const total = (await quote(address)).body.total_kes;
+    expect((await place(crypto.randomUUID(), { address, payment_timing: "pay_on_delivery", slot: null, expected_total_kes: total })).status).toBe("201");
+  });
+
+  it("an overdue pay-now hold is not an open order", async () => {
+    const address = String((await saveAddress("kilimani", NAIROBI_PIN)).body.id);
+    mockCheckout().checkout.checkoutHooks.setMaxOpenOrders(1);
+    await call("POST", "/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 1 });
+    let total = (await quote(address)).body.total_kes;
+    expect((await place(crypto.randomUUID(), { address, payment_timing: "pay_now", slot: null, expected_total_kes: total })).status).toBe("201");
+    mockCheckout().checkout.checkoutHooks.setClock(() => new Date(Date.now() + 31 * 60_000));
+    await call("POST", "/api/v1/basket/lines", { product: "sukuma-wiki", quantity: 1 });
+    total = (await quote(address)).body.total_kes;
+    expect((await place(crypto.randomUUID(), { address, payment_timing: "pay_now", slot: null, expected_total_kes: total })).status).toBe("201");
+  });
+
   describe("placement errors, in the contract's order", () => {
     let address: string;
     let total: number;

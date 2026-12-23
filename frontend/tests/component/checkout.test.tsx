@@ -415,6 +415,34 @@ describe("ReviewStep (placing the order)", () => {
     }
   });
 
+  it("too_many_open_orders (v0.4.1) explains the limit, links to the orders and keeps everything", async () => {
+    signIn();
+    addToBasket("sukuma-wiki", 2);
+    mockCheckout().checkout.checkoutHooks.setMaxOpenOrders(1);
+    const address = saveAddress();
+    const first = mockCheckout().checkout.placeOrder(SID, crypto.randomUUID(), { address: address.id, payment_timing: "pay_on_delivery", slot: null, expected_total_kes: quoteFor(address).total_kes });
+    expect(first.status).toBe(201);
+    addToBasket("sukuma-wiki", 1);
+    const onPlaced = vi.fn();
+    const onBack = vi.fn();
+    renderWithQuery(<ReviewStep address={address} quote={quoteFor(address)} slot={null} timing="pay_on_delivery" holdMinutes={30} items={[{ id: "l1", name: "Sukuma wiki bunch", quantity: 1 }]} onPlaced={onPlaced} onBack={onBack} attemptStore={memoryStore()} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Place order" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("You have too many open orders right now");
+    expect(alert).toHaveTextContent("You already have 1 orders on the way or waiting (the most at one time is 1).");
+    expect(within(alert).getByRole("link", { name: "See your orders" })).toHaveAttribute("href", "/orders");
+    expect(screen.getByRole("button", { name: "Place order" })).toBeEnabled();
+    expect(onPlaced).not.toHaveBeenCalled();
+    expect(onBack).not.toHaveBeenCalled();
+  });
+
+  it("too_many_open_orders without readable numbers still explains", async () => {
+    server.use(http.post("*/api/v1/orders", () => HttpResponse.json({ type: "about:blank", title: "x", status: 409, detail: "x", code: "too_many_open_orders", errors: [], limit: "five" }, { status: 409 })));
+    setup();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Place order" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You already have the most orders we can take at one time.");
+  });
+
   it("an empty basket (placed in another tab) points to the orders; signed out asks to sign in", async () => {
     setup();
     mockStore().removeLine(SID, (mockStore().getBasket(SID).body as { lines: { id: string }[] }).lines[0]!.id);
@@ -467,6 +495,31 @@ describe("CheckoutFlow", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/Order SF-.* placed/);
     violations = await axeViolations(container);
     expect(violations, describeViolations(violations)).toEqual([]);
+  });
+
+  it("quote answers address_outside_zone (v0.4.1): back to the address step with the placement message; another address continues", async () => {
+    signIn();
+    addToBasket();
+    const moved = saveAddress("kilimani");
+    mockCheckout().checkout.checkoutHooks.movePin(moved.id, PINS.kiambu!.latitude, PINS.kiambu!.longitude); // the area's boundary changed
+    const user = userEvent.setup();
+    renderWithQuery(<CheckoutFlow zones={zones} paymentOptions={["pay_on_delivery"]} holdMinutes={30} />);
+    await user.click(await screen.findByRole("radio", { name: /Green Court/ }));
+    await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
+    const heading = screen.getByRole("heading", { name: /Step 1 of 4: Delivery address/ });
+    await waitFor(() => expect(heading).toHaveAccessibleDescription(/no longer/));
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveAccessibleDescription(/no longer inside its delivery area/);
+    expect(screen.getByRole("radio", { name: /Green Court/ })).not.toBeChecked();
+    saveAddress("ruaka", PINS.kiambu);
+    await user.click(screen.getByRole("button", { name: "Add a new address" }));
+    await user.selectOptions(screen.getByLabelText("Delivery area"), "kilimani");
+    await user.type(screen.getByLabelText("Address for the rider"), "Plot 3");
+    await user.click(await screen.findByRole("button", { name: "Pin in nairobi" }));
+    await user.click(screen.getByRole("checkbox", { name: "The pin is where the rider should come." }));
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+    await waitFor(() => expect(screen.getByRole("heading", { name: /Step 2 of 4: Delivery time/ })).toHaveFocus());
+    expect(await screen.findByText("Fast delivery to Kilimani")).toBeVisible();
   });
 
   it("changing the address later clears the slot that depended on it", async () => {
@@ -598,6 +651,7 @@ describe("Order list and sign-in gate", () => {
   it("lists orders newest first with status, items and total; pages through them", async () => {
     signIn();
     mockStore().setStock("sukuma-wiki", 1000);
+    mockCheckout().checkout.checkoutHooks.setMaxOpenOrders(100);
     for (let i = 0; i < 25; i += 1) {
       addToBasket();
       const address = i === 0 ? saveAddress() : (mockCheckout().checkout.listAddresses(SID).body as Address[])[0]!;

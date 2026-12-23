@@ -69,6 +69,7 @@ class StockMovement(models.Model):
         # Used from Phase 6 (orders):
         ORDER_RESERVED = "order_reserved", "Reserved by an order"
         ORDER_CANCELLED = "order_cancelled", "Order cancelled"
+        ORDER_EXPIRED = "order_expired", "Order expired (not paid in time)"
         RETURNED = "returned", "Returned"
 
     # No separate index: stockmovement_product_idx starts with product_id (DB-6).
@@ -89,6 +90,15 @@ class StockMovement(models.Model):
         blank=True,
         related_name="+",
         help_text="Staff user who made the change; empty for system changes.",
+    )
+    # Phase 6: the order reservation an order_reserved / order_cancelled /
+    # order_expired movement belongs to (A-2).
+    reservation = models.ForeignKey(
+        "orders.OrderReservation",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="movements",
     )
     created_at = models.DateTimeField(auto_now_add=True, db_index=False)
 
@@ -111,10 +121,45 @@ class StockMovement(models.Model):
                         "adjustment",
                         "order_reserved",
                         "order_cancelled",
+                        "order_expired",
                         "returned",
                     ]
                 ),
                 name="inventory_movement_reason_valid",
+            ),
+            # Order movements always name their reservation; others never do.
+            models.CheckConstraint(
+                condition=(
+                    Q(reason__in=["order_reserved", "order_cancelled", "order_expired"])
+                    & Q(reservation__isnull=False)
+                )
+                | (
+                    ~Q(reason__in=["order_reserved", "order_cancelled", "order_expired"])
+                    & Q(reservation__isnull=True)
+                ),
+                name="inventory_movement_reservation_matches_reason",
+            ),
+            # Reserving takes stock away; releasing gives it back (a reversed sign
+            # would silently take it twice).
+            models.CheckConstraint(
+                condition=~Q(reason="order_reserved") | Q(change__lt=0),
+                name="inventory_movement_reserve_is_negative",
+            ),
+            models.CheckConstraint(
+                condition=~Q(reason__in=["order_cancelled", "order_expired"]) | Q(change__gt=0),
+                name="inventory_movement_release_is_positive",
+            ),
+            # A-2: stock comes back at most once per reservation, even after a bug.
+            models.UniqueConstraint(
+                fields=["reservation"],
+                condition=Q(reason__in=["order_cancelled", "order_expired"]),
+                name="inventory_movement_one_release_per_reservation",
+            ),
+            # And is taken at most once.
+            models.UniqueConstraint(
+                fields=["reservation"],
+                condition=Q(reason="order_reserved"),
+                name="inventory_movement_one_reserve_per_reservation",
             ),
         ]
 
