@@ -564,12 +564,8 @@ test.describe.serial("sign-in against the real API (one at a time)", () => {
  */
 const FAKE_GOOGLE_MAPS = readFileSync(join(__dirname, "support", "fake-google-maps.js"), "utf8");
 
-test("checkout against the real API: new address with a pin, fast delivery, pay on delivery, order in the list (WS-4)", async ({ page, request, baseURL }) => {
-  const smsLog = smsLogOrSkip();
-  const probe = await request.get(`${baseURL}/api/v1/orders`);
-  // A backend without the route answers 404; with it, a signed-out read is 401.
-  test.skip(probe.status() === 404, "the backend has no checkout endpoints yet (contract v0.4.0, WS-3)");
-  test.slow();
+/** From an empty browser to the review step, as a new customer with a new pinned address. */
+async function reviewAsNewCustomer(page: import("@playwright/test").Page, smsLog: string) {
   const digits = String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
   const phone = `0712 ${digits.slice(0, 3)} ${digits.slice(3)}`;
   await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js*", (route) => route.fulfill({ contentType: "text/javascript", body: TURNSTILE_STAND_IN }));
@@ -595,6 +591,15 @@ test("checkout against the real API: new address with a pin, fast delivery, pay 
   await page.getByRole("button", { name: "Continue to payment" }).click();
   await page.getByRole("radio", { name: /Pay on delivery/ }).check();
   await page.getByRole("button", { name: "Review your order" }).click();
+}
+
+test("checkout against the real API: new address with a pin, fast delivery, pay on delivery, order in the list (WS-4)", async ({ page, request, baseURL }) => {
+  const smsLog = smsLogOrSkip();
+  const probe = await request.get(`${baseURL}/api/v1/orders`);
+  // A backend without the route answers 404; with it, a signed-out read is 401.
+  test.skip(probe.status() === 404, "the backend has no checkout endpoints yet (contract v0.4.0, WS-3)");
+  test.slow();
+  await reviewAsNewCustomer(page, smsLog);
   await page.getByRole("button", { name: "Place order" }).click();
 
   await page.waitForURL(/\/orders\/SF-[0-9ABCDEFGHJKMNPQRSTVWXYZ]{8}\?placed=1$/);
@@ -604,4 +609,37 @@ test("checkout against the real API: new address with a pin, fast delivery, pay 
   await page.goto("/orders");
   await expect(page.getByRole("link", { name: new RegExp(`Order ${reference}`) })).toBeVisible();
   await expect.poll(() => basketCount(page)).toBe(0);
+});
+
+test("an answer lost after the order was placed: the page says so, survives a reconnect, and pressing again opens that one order (Phase 6 integration review)", async ({ page, context }) => {
+  const smsLog = smsLogOrSkip();
+  test.slow();
+  await reviewAsNewCustomer(page, smsLog);
+  let sent = 0;
+  // Every request reaches Django; the browser never gets the answer.
+  await page.route("**/api/v1/orders", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent += 1;
+    await route.fetch({ headers: { ...route.request().headers(), origin: siteOrigin ?? new URL(page.url()).origin } });
+    await route.abort("connectionreset");
+  });
+  await page.getByRole("button", { name: "Place order" }).click();
+  await expect(page.getByText("We couldn’t confirm your order")).toBeVisible({ timeout: 20_000 });
+  expect(sent).toBe(3); // the first send and two automatic retries, all with one key
+  // The connection drops and returns. The basket on the page is older than 30 s
+  // (basket-query.ts), so it is read again, and the order has emptied it.
+  await page.waitForTimeout(31_000);
+  await context.setOffline(true);
+  const basketRead = page.waitForResponse((r) => r.url().endsWith("/api/v1/basket") && r.ok());
+  await context.setOffline(false);
+  expect(((await (await basketRead).json()) as { lines: unknown[] }).lines).toHaveLength(0);
+  await expect(page.getByText("We couldn’t confirm your order")).toBeVisible();
+  await expect(page.getByText("Your basket is empty")).toHaveCount(0);
+
+  await page.unroute("**/api/v1/orders");
+  await page.getByRole("button", { name: "Place order" }).click();
+  await page.waitForURL(/\/orders\/SF-.*placed=1$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Thank you! Your order is placed" })).toBeVisible();
+  await page.goto("/orders");
+  await expect(page.getByRole("link", { name: /^Order SF-/ })).toHaveCount(1);
 });

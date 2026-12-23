@@ -2,6 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ShoppingBasket } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ErrorState } from "@/components/common/error-state";
@@ -22,7 +23,7 @@ import { AddressStep } from "./address-step";
 import { DeliveryStep } from "./delivery-step";
 import { PaymentStep } from "./payment-step";
 import { Notice } from "./notice";
-import { ReviewStep, type AttemptStore, type BackTo } from "./review-step";
+import { ReviewStep, type AttemptStore, type BackTo, type ReviewItem } from "./review-step";
 
 type Step = "address" | "delivery" | "payment" | "review";
 
@@ -43,8 +44,15 @@ export interface CheckoutFlowProps {
  * heading so keyboard and screen-reader users follow along. Changing an
  * earlier step clears the later choices that depend on it.
  */
-export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlowProps) {
+export function CheckoutFlow(props: CheckoutFlowProps) {
   const session = useSession({ recheck: true });
+  // One checkout per customer: when someone else signs in (a shared phone), or
+  // the customer signs out, every choice and address held here is dropped
+  // (integration review SEC-001).
+  return <CustomerCheckout key={session.data?.id ?? "signed-out"} session={session} {...props} />;
+}
+
+function CustomerCheckout({ session, zones, paymentOptions, holdMinutes }: CheckoutFlowProps & { session: ReturnType<typeof useSession> }) {
   const signedIn = session.data != null;
   const basket = useBasket();
   const queryClient = useQueryClient();
@@ -60,10 +68,15 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
   useAddresses(signedIn);
   /** An attempt with an unknown outcome survives leaving and re-entering the review step. */
   const attemptRef = useRef<PlaceAttempt | null>(null);
+  /** The same fact for rendering: while it is unknown, the review step must stay (its answer may be an empty basket). */
+  const [unresolved, setUnresolved] = useState(false);
+  /** The items as they were when Place order was pressed, for that time. */
+  const [heldItems, setHeldItems] = useState<ReviewItem[] | null>(null);
   const attemptStore: AttemptStore = {
     get: () => attemptRef.current,
     set: (attempt) => {
       attemptRef.current = attempt;
+      setUnresolved(attempt !== null);
     },
   };
   /** After a slot or area problem the quote is being read again: don't offer the old slots meanwhile. */
@@ -113,16 +126,24 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
   }
   if (basket.isPending) return <LoadingState label="Loading your basket" rows={2} />;
   if (basket.isError) return <ErrorState title="We couldn’t load your basket" error={basket.error} onRetry={() => void basket.refetch()} headingLevel={2} />;
-  if (basket.data.lines.length === 0) {
+  const items: ReviewItem[] = basket.data.lines.map((line) => ({ id: line.id, name: lineName(line), quantity: line.quantity }));
+  // An empty basket after an unanswered "Place order" most likely means the order was placed:
+  // keep the review step and its message instead of calling the basket empty.
+  if (items.length === 0 && !unresolved && !(step === "review" && heldItems)) {
     return (
       <EmptyState
         icon={<ShoppingBasket aria-hidden="true" className="size-10 text-ink/50" />}
         title="Your basket is empty"
-        description="Add some fresh produce, then come back to check out."
+        description="Just placed an order? You’ll find it in your orders. Otherwise, add some fresh produce, then come back to check out."
         action={
-          <a href="/shop" className="inline-flex min-h-12 items-center rounded-control bg-brand px-6 font-semibold text-brand-foreground">
-            Go to the shop
-          </a>
+          <div className="flex flex-wrap items-center justify-center gap-4">
+            <a href="/shop" className="inline-flex min-h-12 items-center rounded-control bg-brand px-6 font-semibold text-brand-foreground">
+              Go to the shop
+            </a>
+            <Link href="/orders" prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-2">
+              See your orders
+            </Link>
+          </div>
         }
       />
     );
@@ -219,7 +240,8 @@ export function CheckoutFlow({ zones, paymentOptions, holdMinutes }: CheckoutFlo
             slot={slot}
             timing={timing}
             holdMinutes={holdMinutes}
-            items={basket.data!.lines.map((line) => ({ id: line.id, name: lineName(line), quantity: line.quantity }))}
+            items={items.length > 0 ? items : (heldItems ?? [])}
+            onSending={() => setHeldItems((held) => (items.length > 0 ? items : held))}
             onBack={back}
             attemptStore={attemptStore}
             onPlaced={(order) => {

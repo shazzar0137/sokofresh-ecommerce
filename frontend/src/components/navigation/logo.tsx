@@ -11,6 +11,7 @@ export function Logo({ className }: { className?: string }) {
   return (
     <Link
       href="/"
+      prefetch={false}
       aria-label="SokoFresh home"
       className={cn("inline-flex min-h-11 min-w-0 flex-wrap items-center font-display text-[1.625rem] leading-none font-extrabold tracking-tight md:text-[1.75rem]", className)}
     >

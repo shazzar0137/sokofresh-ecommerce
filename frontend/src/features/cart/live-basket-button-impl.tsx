@@ -51,6 +51,8 @@ export default function LiveBasketButtonImpl({ zones, mediaOrigins }: { zones: r
         if (event === "signed-out") {
           // Stop showing the account's basket and number at once (shared phones).
           queryClient.setQueryData(SESSION_QUERY_KEY, null);
+          queryClient.removeQueries({ queryKey: ["checkout"] });
+          queryClient.removeQueries({ queryKey: ["orders"] });
           dismissMerge();
           void queryClient.resetQueries({ queryKey: BASKET_QUERY_KEY });
           return;

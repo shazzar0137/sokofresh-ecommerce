@@ -48,8 +48,9 @@ export function isNoAnswer(error: unknown): boolean {
 /**
  * Whether the outcome is unknown: no answer, any 5xx, or an answer that
  * couldn't be read. The order might have been placed, so the next press must
- * repeat the same attempt (same key), never start a new one. Any 4xx is an
- * answer that recorded nothing (contract), so the next press is a new attempt.
+ * repeat the same attempt (same key), never start a new one. A 4xx is an
+ * answer that recorded nothing (contract), so the next press is a new attempt,
+ * except after an unanswered send (`answeredBeforeKeyCheck`).
  */
 export function outcomeUnknown(error: unknown): boolean {
   if (isNoAnswer(error)) return true;
@@ -57,7 +58,19 @@ export function outcomeUnknown(error: unknown): boolean {
   return error.status >= 500 || error.code === "invalid_response";
 }
 
+/**
+ * 401, 403 and 429 are answered before the server looks up the key, so after an
+ * unanswered send they say nothing about whether that send placed the order: the
+ * outcome is still unknown and the key must be kept. Any other 4xx comes after
+ * the lookup (a placed order would have been replayed), so nothing was placed.
+ */
+export function answeredBeforeKeyCheck(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403 || error.status === 429);
+}
+
 export interface SendOptions {
+  /** Called for every send that got no answer, before an automatic retry. */
+  onNoAnswer?: () => void;
   /** Automatic retries after the first try (default 2). */
   retries?: number;
   /** Wait before retry n (1-based), in ms. */
@@ -73,7 +86,7 @@ export async function sendAttempt(
   attempt: PlaceAttempt,
   body: PlaceOrderBody,
   send: (key: string, body: PlaceOrderBody) => Promise<Order>,
-  { retries = 2, delayMs = (n) => 1000 * n, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }: SendOptions = {},
+  { onNoAnswer, retries = 2, delayMs = (n) => 1000 * n, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }: SendOptions = {},
 ): Promise<Order> {
   if (bodySignature(body) !== attempt.signature) {
     // A changed request must never reuse a key (it would be 422 idempotency_key_reused after a success).
@@ -83,7 +96,9 @@ export async function sendAttempt(
     try {
       return await send(attempt.key, body);
     } catch (error) {
-      if (tryNumber >= retries || !isNoAnswer(error)) throw error;
+      if (!isNoAnswer(error)) throw error;
+      onNoAnswer?.();
+      if (tryNumber >= retries) throw error;
       await sleep(delayMs(tryNumber + 1));
     }
   }

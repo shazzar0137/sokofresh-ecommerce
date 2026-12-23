@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { listOrders, placeOrder, type Address, type DeliveryQuote, type DeliverySlot, type Order, type PaymentTiming, type PlaceOrderBody } from "@/features/checkout/checkout-api";
 import { ADDRESS_OUTSIDE_ZONE_MESSAGE, formatDay, formatEta, formatTimeRange, PAYMENT_WORDS } from "@/features/checkout/checkout-format";
 import { openOrdersLimit, outOfStockLines, problemTotals, type OutOfStockLine, type ProblemTotals } from "@/features/checkout/checkout-problem";
-import { bodySignature, outcomeUnknown, sendAttempt, startAttempt, type PlaceAttempt } from "@/features/checkout/place-attempt";
+import { answeredBeforeKeyCheck, bodySignature, outcomeUnknown, sendAttempt, startAttempt, type PlaceAttempt } from "@/features/checkout/place-attempt";
 import { formatKESOrDash } from "@/utils/money";
 
 import { Notice } from "./notice";
@@ -26,13 +26,21 @@ export interface AttemptStore {
 
 export type BackTo = { step: "address" | "delivery" | "payment"; message: string; unavailableTiming?: PaymentTiming };
 
+export interface ReviewItem {
+  id: string;
+  name: string;
+  quantity: number;
+}
+
 export interface ReviewStepProps {
   address: Address;
   quote: DeliveryQuote;
   slot: DeliverySlot | null;
   timing: PaymentTiming;
   holdMinutes: number;
-  items: { id: string; name: string; quantity: number }[];
+  items: ReviewItem[];
+  /** Called when a request to place the order is about to be sent. */
+  onSending?: () => void;
   onPlaced: (order: Order) => void;
   onBack: (back: BackTo) => void;
   attemptStore: AttemptStore;
@@ -43,7 +51,7 @@ export interface ReviewStepProps {
 type Problem =
   | { kind: "price_changed"; totals: ProblemTotals }
   | { kind: "out_of_stock"; lines: OutOfStockLine[] }
-  | { kind: "no_answer" }
+  | { kind: "no_answer"; then: "signed_out" | "wait" | null; waitSeconds?: number }
   | { kind: "basket_empty"; recent: { reference: string } | null }
   | { kind: "signed_out" }
   | { kind: "too_many_open_orders"; limit: { limit: number; openOrders: number } | null }
@@ -56,7 +64,7 @@ type Problem =
  * the key is kept only after "no answer", so pressing again repeats that same
  * attempt safely instead of risking a second order.
  */
-export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, onPlaced, onBack, attemptStore, basketHref = "/basket" }: ReviewStepProps) {
+export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, onSending, onPlaced, onBack, attemptStore, basketHref = "/basket" }: ReviewStepProps) {
   const [expectedTotal, setExpectedTotal] = useState(quote.total_kes);
   const [acceptedTotals, setAcceptedTotals] = useState<ProblemTotals | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -89,18 +97,29 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
     const kept = attemptStore.get();
     const attempt = kept && kept.signature === bodySignature(body) ? kept : startAttempt(body);
     const afterUnknown = kept !== null;
+    /** This very request (same key) was sent before without an answer. */
+    let unanswered = kept === attempt;
     inFlight.current = true;
+    onSending?.();
     setPlacing(true);
     setProblem(null);
     setFocusPlace(false);
     try {
-      const order = await sendAttempt(attempt, body, placeOrder);
+      const order = await sendAttempt(attempt, body, placeOrder, {
+        onNoAnswer: () => {
+          unanswered = true;
+        },
+      });
       attemptStore.set(null);
       onPlaced(order);
     } catch (error) {
       if (outcomeUnknown(error)) {
         attemptStore.set(attempt); // same key on the next press: a repeat, never a second order
-        show({ kind: "no_answer" });
+        show({ kind: "no_answer", then: null });
+      } else if (unanswered && answeredBeforeKeyCheck(error)) {
+        attemptStore.set(attempt); // the earlier send may have placed the order: keep its key and say so
+        const status = (error as ApiError).status;
+        show({ kind: "no_answer", then: status === 401 ? "signed_out" : "wait", waitSeconds: (error as ApiError).retryAfterSeconds });
       } else {
         attemptStore.set(null); // a 4xx: the server answered and recorded nothing, so the next press is a new attempt
         await handle(error, afterUnknown);
@@ -154,6 +173,9 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
         return;
       case "not_authenticated":
         show({ kind: "signed_out" });
+        return;
+      case "rate_limited":
+        show({ kind: "other", text: waitText((error as ApiError).retryAfterSeconds) });
         return;
       default:
         show({ kind: "other", text: userMessageFor(error) });
@@ -227,7 +249,7 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
 
       {!priceProblem ? (
         <div className="flex flex-col gap-2">
-          <Button ref={placeButton} size="lg" block className="sm:w-auto sm:self-start" disabled={placing} onClick={() => void place()}>
+          <Button ref={placeButton} size="lg" block className="sm:w-auto sm:self-start" aria-disabled={placing || undefined} onClick={() => void place()}>
             {placing ? "Placing your order…" : "Place order"}
           </Button>
           <p className="text-small text-ink-muted">Prices and stock are checked again when you place the order.</p>
@@ -298,7 +320,21 @@ function ProblemNotice({
     case "no_answer":
       return (
         <Notice tone="warning" title="We couldn’t confirm your order">
-          <p>It may or may not have gone through. Press Place order again: it repeats the same request, so it can’t make a second order.</p>
+          <p>
+            It may or may not have gone through.{" "}
+            {problem.then === "signed_out"
+              ? "You’ve been signed out: sign in again and look in your orders before ordering again."
+              : `${problem.then === "wait" ? `${waitText(problem.waitSeconds)} Then press` : "Press"} Place order again: it repeats the same request, so it can’t make a second order.`}
+          </p>
+          {problem.then === "signed_out" ? (
+            <a href="/sign-in?next=%2Forders" className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-2">
+              Sign in to see your orders
+            </a>
+          ) : (
+            <Link href="/orders" prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-brand underline underline-offset-2">
+              See your orders
+            </Link>
+          )}
         </Notice>
       );
     case "basket_empty":
@@ -351,6 +387,13 @@ function ProblemNotice({
     default:
       return <Notice tone="warning" title="We couldn’t place your order">{problem.text ? <p>{problem.text}</p> : null}<p>Nothing has been ordered.</p></Notice>;
   }
+}
+
+function waitText(seconds: number | undefined): string {
+  if (!seconds || seconds <= 0) return "Too many attempts. Please wait a moment.";
+  if (seconds < 90) return `Too many attempts. Please wait about ${Math.ceil(seconds)} seconds.`;
+  if (seconds < 5400) return `Too many attempts. Please wait about ${Math.ceil(seconds / 60)} minutes.`;
+  return "Too many attempts. Please try again in a few hours.";
 }
 
 /** The customer's newest order if placed in the last 15 minutes (after an unanswered attempt). */

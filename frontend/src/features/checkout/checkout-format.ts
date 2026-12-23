@@ -60,6 +60,9 @@ export const STATUS_WORDS: Record<OrderStatus, { label: string; explain: string 
   expired: { label: "Not paid in time", explain: "The payment time ran out, so the items went back on sale." },
 };
 
+/** Waiting for payment, but its time has ended: the items are no longer promised (they go back on sale on the shop's next check). */
+export const PAYMENT_TIME_ENDED = "The time to pay has run out, so this order won’t be delivered and its items go back on sale. You haven’t been charged.";
+
 export function statusWords(status: string): { label: string; explain: string } {
   return Object.prototype.hasOwnProperty.call(STATUS_WORDS, status) ? STATUS_WORDS[status as OrderStatus] : { label: "Updated", explain: "" };
 }

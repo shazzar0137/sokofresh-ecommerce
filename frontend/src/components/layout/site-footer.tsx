@@ -54,12 +54,12 @@ export function SiteFooter({ info }: { info?: StoreInfo | null }) {
           <nav aria-label="Footer">
             <ul className="mt-1 flex gap-4">
               <li>
-                <Link href="/shop" className="inline-flex min-h-11 items-center underline underline-offset-2 hover:no-underline md:min-h-6">
+                <Link href="/shop" prefetch={false} className="inline-flex min-h-11 items-center underline underline-offset-2 hover:no-underline md:min-h-6">
                   Shop
                 </Link>
               </li>
               <li>
-                <Link href="/meal-kits" className="inline-flex min-h-11 items-center underline underline-offset-2 hover:no-underline md:min-h-6">
+                <Link href="/meal-kits" prefetch={false} className="inline-flex min-h-11 items-center underline underline-offset-2 hover:no-underline md:min-h-6">
                   Meal kits
                 </Link>
               </li>

@@ -76,6 +76,8 @@ export default function AddressPicker({
   const [focusKey, setFocusKey] = useState(0);
   const [announcement, setAnnouncement] = useState("");
   const point = toLatLng(pin);
+  /** "Put the pin in the middle" is replaced by the move buttons: focus goes to them. */
+  const [centred, setCentred] = useState(false);
 
   if (loadFailed) {
     return (
@@ -133,6 +135,7 @@ export default function AddressPicker({
         </div>
         {point ? (
           <NudgeButtons
+            takeFocus={centred}
             onNudge={(dLat, dLng, where) =>
               move(
                 { lat: point.lat + dLat, lng: point.lng + dLng },
@@ -144,13 +147,14 @@ export default function AddressPicker({
         ) : (
           // A way to place the first pin without search or a map tap (keyboard, switch and screen-reader users; WCAG 2.5.7).
           <CentrePinButton
-            onPlace={(centre) =>
+            onPlace={(centre) => {
+              setCentred(true);
               move(
                 centre,
                 "nudge",
                 "Pin placed in the middle of the map. Move it with the buttons below.",
-              )
-            }
+              );
+            }}
           />
         )}
         <p aria-live="polite" className="sr-only">
@@ -183,9 +187,15 @@ function CentrePinButton({ onPlace }: { onPlace: (centre: LatLng) => void }) {
 
 function NudgeButtons({
   onNudge,
+  takeFocus,
 }: {
+  takeFocus: boolean;
   onNudge: (dLat: number, dLng: number, where: string) => void;
 }) {
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (takeFocus) first.current?.focus();
+  }, [takeFocus]);
   const [size, setSize] = useState<keyof typeof STEPS>("small");
   const step = STEPS[size];
   const buttons: [string, number, number][] = [
@@ -218,6 +228,7 @@ function NudgeButtons({
         {buttons.map(([where, dLat, dLng]) => (
           <Button
             key={where}
+            ref={where === "north" ? first : undefined}
             type="button"
             variant="outline"
             size="sm"

@@ -136,6 +136,7 @@ describe("AddressPicker (Google replaced by stand-ins)", () => {
       expect(screen.queryByRole("button", { name: "North" })).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Put the pin in the middle of the map" }));
       expect(screen.getByTestId("pin")).toHaveTextContent("-1.300000,36.800000");
+      expect(screen.getByRole("button", { name: "North" })).toHaveFocus(); // the pressed button is gone
       await user.click(screen.getByRole("button", { name: "North" }));
       expect(screen.getByTestId("pin")).toHaveTextContent("-1.299900,36.800000");
       await act(() => vi.advanceTimersByTimeAsync(100));

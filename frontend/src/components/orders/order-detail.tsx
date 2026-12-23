@@ -19,6 +19,7 @@ import {
   formatEta,
   formatTime,
   formatTimeRange,
+  PAYMENT_TIME_ENDED,
   PAYMENT_WORDS,
   statusWords,
 } from "@/features/checkout/checkout-format";
@@ -43,6 +44,13 @@ export function OrderDetail({
   const heading = useRef<HTMLHeadingElement>(null);
   const focused = useRef(false);
   const loaded = order.data !== undefined;
+  const [now, setNow] = useState(() => Date.now());
+  const waiting = order.data?.status === "awaiting_payment";
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [waiting]);
 
   // Focus the heading once when the order first appears, not on every background refresh.
   useEffect(() => {
@@ -83,10 +91,13 @@ export function OrderDetail({
   }
 
   const data = order.data;
-  const words = statusWords(data.status);
+  const paymentEnds = data.status === "awaiting_payment" && data.reserved_until ? Date.parse(data.reserved_until) : NaN;
+  const paymentEnded = paymentEnds <= now; // false when there is no end
+  const words = paymentEnded ? { explain: PAYMENT_TIME_ENDED } : statusWords(data.status);
   // The thank-you wording only fits a live order; a reload of an old link shows the plain title.
   const thank =
     justPlaced &&
+    !paymentEnded &&
     (data.status === "awaiting_payment" || data.status === "confirmed");
   return (
     <article aria-labelledby="order-heading" className="flex flex-col gap-6">
@@ -120,8 +131,8 @@ export function OrderDetail({
         ) : null}
       </div>
 
-      {data.status === "awaiting_payment" && data.reserved_until ? (
-        <PaymentHold until={data.reserved_until} placedAt={data.placed_at} />
+      {data.status === "awaiting_payment" && data.reserved_until && !paymentEnded ? (
+        <PaymentHold until={data.reserved_until} placedAt={data.placed_at} now={now} />
       ) : null}
 
       <section aria-labelledby="order-delivery" className="flex flex-col gap-2">
@@ -233,12 +244,7 @@ function deliveryWords(order: Order): string {
 }
 
 /** Pay-now hold (A-1): shown only while waiting for payment. Payment itself is Phase 7. */
-function PaymentHold({ until, placedAt }: { until: string; placedAt: string }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+function PaymentHold({ until, placedAt, now }: { until: string; placedAt: string; now: number }) {
   const end = Date.parse(until);
   const minutes = Number.isNaN(end)
     ? null
@@ -249,9 +255,7 @@ function PaymentHold({ until, placedAt }: { until: string; placedAt: string }) {
       <p>
         {minutes === null
           ? null
-          : minutes > 0
-            ? `We’re holding your items until ${formatTime(until)} (about ${minutes} minute${minutes === 1 ? "" : "s"} left).`
-            : "The time to pay has run out."}
+          : `We’re holding your items until ${formatTime(until)} (about ${minutes} minute${minutes === 1 ? "" : "s"} left).`}
       </p>
       {Number.isFinite(held) && held > 0 ? (
         <p className="text-small">{payNowExplanation(held)}</p>

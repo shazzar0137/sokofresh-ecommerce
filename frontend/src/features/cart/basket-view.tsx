@@ -92,7 +92,7 @@ export function BasketView({
           description="Add fresh produce and meal kits from the shop. Sign in to keep your basket on all your devices."
           action={
             <Button asChild>
-              <Link href="/shop" onClick={onNavigate}>
+              <Link href="/shop" prefetch={false} onClick={onNavigate}>
                 Browse the shop
               </Link>
             </Button>
