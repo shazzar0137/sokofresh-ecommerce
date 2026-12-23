@@ -1,6 +1,16 @@
 # 00 Handover
 
-_Last updated: 2026-12-17 (WS-2 merged, PR #16, `main` = `39c74bf`; WS-4 frontend on `feature/phase-6-frontend`, PR to `main` not merged)_
+_Last updated: 2026-12-23 (`main` = `cba3bac` with PR #17 WS-3 and PR #19; WS-4 frontend PR #18 on `feature/phase-6-frontend` has main merged in, contract v0.4.1, not merged)_
+
+> **2026-12-23, WS-4 frontend on contract v0.4.1 (PR #18, `feature/phase-6-frontend`, not merged):**
+> - **Merged** `main` (`cba3bac`) into the branch (no rebase). Contract and types come from main; regenerating them gives no diff.
+> - **New answers (D-101):** 409 `too_many_open_orders` shows the counts and a link to the order list; 422 `address_outside_zone` from the quote goes back to the address step, as at placement.
+> - **Real backend:** the real-backend spec passed 11/11 against production-settings Django. It first found **KI-048**: a press on a button partly covered by the message box was lost. Fixed and tested.
+> - **Tests:** Vitest 915; checkout browser tests 30 passed, 4 skipped.
+> - **Sizes:** storefront 164.6 kB (ceiling 170); `/checkout` with no address 198.9 kB.
+> - **Review:** independent review found 3 Low, all fixed with tests.
+> - **Report:** `frontend/documentation/quality/PHASE_6_WS4_COMPLETION_REPORT.md` §8.
+> - **Next:** the owner merges PR #18 ("Create a merge commit") when CI is green; then budgets, the real-key map check and Pay now (KI-038). Next free numbers: D-102, KI-049.
 
 > **2026-12-17, Phase 6 WS-4 frontend (branch `feature/phase-6-frontend`, PR to `main`):**
 > - **Built:** product page `/products/[slug]`; contract v0.4.0 copied exactly from the backend's agreed `25149d3`, with mocks checked against the schemas; `/checkout` (address with Maps → delivery → payment timing → review → place order); `/orders` and order detail; the Checkout link replaces "Checkout opens soon"; header Shop and Meal kits links, "Your orders", KI-035b. Decision D-095.

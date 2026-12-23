@@ -100,8 +100,8 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [x] **Architect (D-099):** contract v0.4.1 built in PR #17 (501s removed; quote 400 `basket_empty` and 422 `address_outside_zone`; C-7 409 `too_many_open_orders`). Re-measure the JS budget after PR #16 and PR #17 are in main (still open).
 - [x] CD-10 accepted and built (KI-040); address audit built (KI-041).
 - [ ] Restrict the production Maps key to Geocoding + Routes and the server IPs (deploy, Phase 8).
-- [ ] **Frontend (WS-4), D-099:** regenerate types after PR #17; show `too_many_open_orders` with a link to the order list; handle `address_outside_zone` on the quote step; acknowledge contract v0.4.1.
-- [ ] Re-measure the first-view JS budget after PR #16 and the WS-3 PR are both in main (Architect note).
+- [x] **Frontend (WS-4), D-099:** done on `feature/phase-6-frontend` (2026-12-23, D-101): types regenerated from v0.4.1 (no diff from main's file), `too_many_open_orders` shown with a link to the order list, `address_outside_zone` on the quote step handled like placement; v0.4.1 acknowledged. Closes when PR #18 merges.
+- [x] Re-measure the first-view JS budget after PR #16 and PR #17 are both in main: storefront **164.6 kB** Brotli-11 (ceiling 170, target 165), measured on the WS-4 branch with main merged (2026-12-23).
 - [ ] Frontend (WS-4): review placeholder wording for the v0.4.0 error codes in `frontend/src/api/errors.ts` (server codes now derived from `USER_MESSAGES` minus client codes, to stay under the JS budget).
 - [ ] WS-2: first-view JS is 169.9 KB of 170 KB on `feature/phase-6-backend` (was just under on `main`); little room left.
 - [ ] **Phase 6 Stage 0:** staff MFA PR (D-081 / KI-007). **WS-2 done on its branch (2026-12-16, D-094), PR to `main` waiting for the owner:** O-13 Option B measured as agreed, storefront 164.4 kB (ceiling 170); KI-036 fixed. Owner to confirm the measured basket state and the touch first-tap trade-off (WS-2 report §6).
@@ -117,7 +117,8 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [x] **Owner:** A-1…A-7 approved with conditions (D-093, 2026-12-16); implementation may proceed.
 - [x] WS-2 frontend Stage 0: merged (PR #16, 2026-12-17).
 - [ ] **WS-4 frontend** (`feature/phase-6-frontend`, PR to `main`): built and reviewed (D-095). Still to do:
-  - After WS-3 merges: merge `main` into the branch (no rebase), regenerate types if needed, and run the real-backend order test.
+  - [x] After WS-3 merges: `main` merged (no rebase, 2026-12-23), types regenerated, real-backend order test passed against production-settings Django (11 of 11 in the real-backend spec).
+  - [ ] Owner: merge PR #18 ("Create a merge commit") after CI is green on its head.
   - Owner: set budgets for `/checkout`, `/orders`, `/basket`, `/sign-in`; check the map with a real key; decide Pay now (KI-038).
 - [ ] WS-1 staff MFA · WS-2 frontend Stage 0 (budget + KI-036) · WS-3 backend checkout and orders (RB-1/RB-2 first; race test = exit criterion) · WS-4 frontend product page and checkout (after contract v0.4.0) · WS-5 Architect contract review + Stage 4 integration review.
 - [ ] Owner (Q-4, start now): Google Cloud project, billing, budget alert, browser and server development keys (plan Appendix A).

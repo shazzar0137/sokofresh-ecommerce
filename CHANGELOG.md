@@ -2,6 +2,16 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 6 WS-4 frontend, contract v0.4.1] - 2026-12-23 (`feature/phase-6-frontend`, PR #18, not merged)
+
+### Changed
+- Checkout follows contract **v0.4.1** (D-101): 409 `too_many_open_orders` explained with the counts and a "See your orders" link; 422 `address_outside_zone` from the quote returns to the address step with the placement message. Mocks follow the v0.4.1 check order and open-order cap.
+- Checkout step headings read "… (done)".
+
+### Fixed
+- KI-048: a mouse or touch press on a button partly covered by the message box was lost (the box scrolled the button away mid-click); only keyboard focus is now moved clear of it.
+- After a quote error answer, a returning connection no longer re-reads the quote and closes a half-filled address; choosing the same address again starts the quote afresh; "1 order" wording.
+
 ## [Phase 6 WS-3 backend, decisions D-098/D-099] - 2026-12-22 (`feature/phase-6-backend`, not merged)
 
 ### Changed

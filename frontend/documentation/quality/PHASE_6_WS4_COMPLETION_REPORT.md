@@ -2,7 +2,7 @@
 
 _Branch `feature/phase-6-frontend` (from `main` `39c74bf`, after WS-2 / PR #16), PR to `main`. Written 2026-12-17. Plan: `docs/PHASE_6_PLAN.md` §§6, 7, 8, 10. Contract v0.4.0 (agreed 2026-12-17). Decision D-095; residuals KI-038._
 
-**Status: quality gate run; PR open, not merged. The real-backend order test waits for WS-3 (PR #17), as the plan says (§10 integration step).**
+**Status (updated 2026-12-23): `main` (PR #17 WS-3, PR #19; contract v0.4.1) merged into this branch; the new answers are handled and the real-backend order test passed against production-settings Django (see §8). PR #18 open, not merged.**
 
 ## 1. What was built
 
@@ -39,6 +39,8 @@ _Branch `feature/phase-6-frontend` (from `main` `39c74bf`, after WS-2 / PR #16),
 Skipped tests are those that run in one project only, the real-backend spec (it needs Django), and CI-only screenshots. Locally, `check:production` reports `/design-system must return 404` when the build was made by Playwright (that build switches on the design system for its tests); CI builds without it.
 
 ## 4. First-view JavaScript (Brotli-11, 360 px, 3 s idle, 1 kB = 1000 bytes; stub data)
+
+Re-measured **2026-12-23** after merging `main` (v0.4.1), on the build with the KI-048 fix: storefront 164.6 kB (unchanged); `/basket` 171.0; `/sign-in` 214.1; `/checkout` signed out 183.3; `/checkout` signed in with no address **198.9** (+1.2 kB for the v0.4.1 messages and quote handling; under the proposed 205 kB ceiling, 0.9 kB over the proposed 198 kB target); `/orders` 177.3. The table below is the 2026-12-17 measurement.
 
 | Page | Size | Note |
 |---|---|---|
@@ -126,7 +128,34 @@ Speculative points (F-5…F-8 and the reviewers' optional extras) were not acted
 
 ## 7. For the owner
 
-1. Merge the PR after CI is green on the exact head ("Create a merge commit"). WS-3 (PR #17) can merge in either order. After it merges, this branch takes `main` in and runs the real-backend order test.
+1. Merge PR #18 after CI is green on the exact head ("Create a merge commit"). WS-3 is already in (see §8).
 2. With your own browser key in `frontend/.env.local`, open the checkout once and tell me whether the map loads.
-3. Decide the budgets in §4.
+3. Decide the budgets in §4 (`/checkout` with no saved address is now 198.9 kB, just over the proposed 198 kB target, under the 205 kB ceiling).
 4. Decide whether to switch off "Pay now" in admin until payment exists (A-7).
+
+## 8. Contract v0.4.1 and the real backend (2026-12-23, WS-5 request)
+
+**Merge.** `origin/main` (`cba3bac`: PR #17 WS-3, PR #19) merged into this branch with a merge commit (no rebase), `e441903`. Contract files and the generated types were taken from main; `npm run api:types` from `shared/contracts/openapi.yaml` v0.4.1 gives the same file and `api:check` passes. `errors.ts` keeps WS-4's wording and adds main's `too_many_open_orders`. PROJECT_STATE and CHANGELOG keep both sides' entries. The frontend v0.4.1 changes are in the same merge commit (its message lists them).
+
+**New answers (D-099, D-101).**
+- 409 `too_many_open_orders` at placement: "You have too many open orders right now", with "You already have N order(s) on the way or waiting (the most at one time is L)" when both numbers are valid whole numbers, otherwise a plain sentence; a "See your orders" link; nothing ordered, basket and choices kept; the next press uses a new idempotency key.
+- 422 `address_outside_zone` from the quote (CD-10): the address step again, with the same message as at placement; choosing the same address again starts the quote afresh.
+- The 501 answers are gone; no code relied on them. Mocks follow v0.4.1 (quote check order; the open-order cap, first among the 409s; overdue holds and finished orders don't count).
+
+**Real-backend run (production settings, local stack: Django 6.1 + PostgreSQL + `next start`, fake Geo service, CI file SMS, stand-in Maps script).** First run: 10 passed, 1 failed: the WS-4 checkout test stopped at the payment step. Cause (found with event logging, not guessed): after sign-in the "we added items to your basket" message covered part of "Review your order"; the mouse press focused the button, the message box scrolled the focused button to the middle of the screen before the release, and the click was lost. A real customer bug in the Phase 5 message box: **KI-048**, fixed (only keyboard focus is moved clear of the message, WCAG 2.4.11) with a component test that fails on the old code. Final run on the final code: **11 passed, 0 failed**; no server errors in the Django log. Real-stack CI needed a stand-in Maps key value so the address form opens (`e2e-not-a-real-key`; Google is never called).
+
+**Other fixes.** Checkout step headings read "Delivery address (done)" (was ", done" with a stray space).
+
+**Tests (actual, final code):** Vitest with coverage **915 passed** (56 files); tsc, lint, `api:check` clean; Playwright checkout specs (stub) chromium desktop + mobile **30 passed, 4 skipped**; real-backend spec **11 passed**.
+
+**First-view JS:** see §4 (storefront 164.6 kB, ceiling 170).
+
+**Independent review (`feature-dev:code-reviewer`, did not write the code).** Scope: the v0.4.1 frontend changes and the three follow-up commits. Limit: it had no shell, so it read the current files rather than the diffs and ran no tests; I ran all tests myself. Result: no Critical, High or Medium. Three Low, all confirmed and fixed with a test each that fails without the fix:
+- L1: when the quote had worked before and then answered 422, choosing the same address again refetched over the kept error, so focus stayed on step 2. Now the quote is reset.
+- L2: a returning connection re-read a quote that had already answered with an error, which closed a half-filled new address. Reconnect now re-reads only after "no answer" errors.
+- L3: "1 orders" is now "1 order".
+It confirmed the mock's check order and open-order rules against the contract and `placement.py`, the KI-048 keyboard path, and found no IDOR or sensitive logging.
+
+**Security review of this change (manual).** No new endpoint or data. The CI Maps value is not a key, and gitleaks passes. The message box change only narrows when it scrolls. No logging was added. Rate limits, CSP and production settings are unchanged; the local stack ran production settings, which refuse fakes outside CI as designed.
+
+**CI on the exact head:** see the PR (recorded in 00_HANDOVER at hand-over).
