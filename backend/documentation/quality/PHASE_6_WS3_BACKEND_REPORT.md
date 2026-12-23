@@ -43,7 +43,7 @@ Checkout and orders work end to end on the backend, and the Phase 6 exit criteri
 | Migrations | `makemigrations --check` clean; new migrations (incl. store 0005, 2026-12-22) applied up, down and up again on a clean database |
 | Contract | `spectacular --fail-on-warn` output identical to `shared/contracts/openapi.yaml` |
 | Frontend (changed only in M2: error messages, types, fixtures) | CI lint, types, contract, unit, build and the first-view budget check green; budget measured locally after merging `main`: 164.5 KB (ceiling 170) |
-| CI | All 12 checks green on `fdfc079` (M8). On `210cac3` (D-098/D-099 + review fixes): 11 of 12 green, including the Real-stack HTTP race and Playwright end-to-end (the frontend job was re-run once after the runner timed out installing Chromium); **pip-audit red** only because of the new Pillow advisory (§6, KI-047) |
+| CI | All 12 checks green on `fdfc079` (M8). On `210cac3` (D-098/D-099 + review fixes): 11 of 12 green, including the Real-stack HTTP race and Playwright end-to-end (the frontend job was re-run once after the runner timed out installing Chromium); **pip-audit red** only because of the new Pillow advisory (§6, KI-047); green again after merging `main` with PR #19 (D-100) |
 
 ## 4. Independent reviews
 
@@ -81,7 +81,7 @@ Frontend action (D-099, WS-4): regenerate types (done in this PR for `schema.d.t
 
 ## 6. Known limitations and notes
 
-- **pip-audit is red since 2026-12-22 (not caused by this PR, lock file unchanged):** a new Pillow advisory, CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9), an integer overflow in `ImageMath`, affects every Pillow version up to 13.1.0, and no fixed release is listed yet. SokoFresh uses Pillow only in `apps/catalogue/images.py` (`Image`, `ImageCms`, `ImageOps`) and never calls `ImageMath`. `main` will fail the same check on its next run. **Owner decision:** wait for the Pillow fix and upgrade, or temporarily ignore this one ID in CI with a dated note. I have not changed the CI check.
+- **Pillow advisory, KI-047 (open security maintenance):** CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9), an integer overflow in `ImageMath`, affects every Pillow version up to 13.1.0, and no fixed release exists yet. SokoFresh uses Pillow only in `apps/catalogue/images.py` (`Image`, `ImageCms`, `ImageOps`) and never calls `ImageMath`. Owner decision **D-100**: CI pip-audit ignores only this ID, with a dated comment (Architect PR #19, merged into this branch from `main`). Upgrade Pillow and remove the ignore when a fix is released; review by **2027-01-15** at the latest. Every other advisory still fails CI.
 
 - **Dev server in CI:** the Real-stack job runs Django's development server with production settings (an existing pattern). Real hosting is Phase 8.
 - **Restrict the Maps key:** the Google Maps server key must be limited to the Geocoding and Routes APIs and the server's IP addresses (Phase 8 checklist).
@@ -92,6 +92,6 @@ Frontend action (D-099, WS-4): regenerate types (done in this PR for `schema.d.t
 ## 7. Merge steps (owner)
 
 1. §5 lists the decisions built before hand-over (D-098, D-099).
-2. Decide KI-047 (§6): pip-audit is red on every branch because of a Pillow advisory with no fixed release. Either wait for the fix (then upgrade Pillow and re-run), or approve ignoring that one ID in CI with a dated note. Every other check should be green on the latest commit.
+2. Check that PR #17 shows all 12 checks green on its latest commit (pip-audit is green since `main`, with PR #19 / D-100, was merged in).
 3. Mark the PR ready for review if it is still a draft, then **Merge pull request → Create a merge commit**. Do not squash or rebase.
 4. After merging, the Architect re-measures the JS budget with PR #16; WS-4 acknowledges contract v0.4.1 and adds the two screens' handling (D-099). Phase 8 must schedule `expire_unpaid_orders`.
