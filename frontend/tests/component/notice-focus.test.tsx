@@ -37,12 +37,18 @@ describe("Message box and focus (KI-048)", () => {
     return pressed;
   }
 
+  /** The box checks once when it appears (one animation frame later); that check is not under test. */
+  async function boxShown() {
+    expect(await screen.findByText("You are signed in.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Dismiss message" })).toBeInTheDocument());
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+    scroll.mockReset();
+  }
+
   it("a mouse press on a covered button is not scrolled away: the click goes through", async () => {
     const user = userEvent.setup();
     const pressed = setup();
-    expect(await screen.findByText("You are signed in.")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Dismiss message" })).toBeInTheDocument());
-    scroll.mockReset(); // the check when the box first appears (nothing focused) is not under test
+    await boxShown();
     await user.click(screen.getByRole("button", { name: "Review your order" }));
     expect(pressed).toHaveBeenCalledTimes(1);
     expect(scroll).not.toHaveBeenCalled();
@@ -51,7 +57,7 @@ describe("Message box and focus (KI-048)", () => {
   it("keyboard focus under the box is still moved clear of it, also after a mouse press", async () => {
     const user = userEvent.setup();
     setup();
-    expect(await screen.findByText("You are signed in.")).toBeInTheDocument();
+    await boxShown();
     await user.click(screen.getByRole("button", { name: "First" }));
     expect(scroll).not.toHaveBeenCalled();
     await user.tab();
