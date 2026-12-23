@@ -48,6 +48,8 @@ Paths are relative to the project root. Update this index whenever a document is
 | `docs/PHASE_5_COMPLETION_REPORT.md` | Phase 5 closure (Architect, 2026-12-16): merge record, delivered scope, quality-gate evidence, scope moved by the owner, carry-forward register with timings, lessons |
 | `frontend/documentation/quality/PHASE_6_WS4_COMPLETION_REPORT.md` | Phase 6 WS-4 (frontend product page, checkout, orders): what was built, idempotency-key rules, tests, first-view sizes and proposed budgets, four reviews, owner items |
 | `frontend/documentation/quality/PHASE_6_WS2_COMPLETION_REPORT.md` | Phase 6 WS-2 (frontend Stage 0): JS budget metric and reduction, KI-036 cause and fix, tests, reviews, owner items |
+| `docs/PHASE_6_COMPLETION_REPORT.md` | Phase 6 completion report (Architect, 2026-12-23): passed requirements, outstanding items, blockers |
+| `docs/reviews/PHASE_6_INTEGRATION_REVIEW.md` | Phase 6 integration review: pre-checks (§1), final review evidence, findings and JavaScript sizes (§2) |
 | `docs/PHASE_6_PLAN.md` | Phase 6 plan (for owner review): exit criterion, decisions, A-1…A-7, Stage 0, reservation/release/expiry design, race test, status history, contract v0.4.0, budget baseline, frontend design, workstreams, risks, Google Cloud setup (Appendix A) |
 | `docs/PHASE_6_SESSION_PROMPTS.md` | Shared Phase 6 execution rules and prompts for WS-1…WS-5 (use only after approval) |
 | `docs/PHASE_6_ITINERARY_PROPOSAL.md` | Phase 6 (Checkout & orders) itinerary: Stage 0 (open Phase 5 items Phase 6 depends on), work in dependency order, what is excluded, owner questions Q-1…Q-6 |

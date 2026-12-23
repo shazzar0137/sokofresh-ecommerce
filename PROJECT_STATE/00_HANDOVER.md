@@ -1,5 +1,10 @@
 # 00 Handover
 
+> **2026-12-23 (late), final Phase 6 integration review done (Architect).** Reviewed `main` = `fba4d1e` (PR #17, #18, #19 merged). **All exit requirements pass; no Critical or High finding.** Medium and Low findings are fixed in **PR #20** (not merged; backend 1445, frontend 929, real-backend browser 12 passed). Report: `docs/PHASE_6_COMPLETION_REPORT.md`; evidence: `docs/reviews/PHASE_6_INTEGRATION_REVIEW.md` §2.
+> - **Next, owner:** merge PR #20 and the docs PR; confirm the map with a real key; decide on the three temporary size exceptions (D-102).
+> - **Then:** a small size-reduction PR (sign-in, checkout) with KI-049, before Phase 7 adds payment.
+> - Next free numbers: **D-103, KI-051**.
+
 _Last updated: 2026-12-23 (`main` = `cba3bac` with PR #17 WS-3 and PR #19; WS-4 frontend PR #18 on `feature/phase-6-frontend` has main merged in, contract v0.4.1, not merged)_
 
 > **2026-12-23, WS-4 frontend on contract v0.4.1 (PR #18, `feature/phase-6-frontend`, not merged):**
