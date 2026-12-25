@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import fixtures from "@shared/test-fixtures/phone-numbers.json";
-import { kenyanMobileSchema, normaliseKenyanMobile, PHONE_ERROR_MESSAGE } from "@/utils/phone";
+import { checkKenyanMobile, normaliseKenyanMobile, PHONE_ERROR_MESSAGE } from "@/utils/phone";
 
 // The same list the backend tests use (ADR-0011 item 11), so both apps agree.
 describe("normaliseKenyanMobile against shared/test-fixtures/phone-numbers.json", () => {
@@ -39,20 +39,17 @@ describe("normaliseKenyanMobile edge cases", () => {
   });
 });
 
-describe("kenyanMobileSchema", () => {
-  it("outputs the E.164 form for valid input", () => {
-    expect(kenyanMobileSchema.parse("0757-000-001")).toBe("+254757000001");
+describe("checkKenyanMobile (sign-in field check, no form library)", () => {
+  it("gives the E.164 form for valid input, ignoring spaces around it", () => {
+    expect(checkKenyanMobile("  0757-000-001 ")).toEqual({ e164: "+254757000001" });
   });
 
-  it("asks for a number when empty", () => {
-    const result = kenyanMobileSchema.safeParse("   ");
-    expect(result.success).toBe(false);
-    expect(result.error?.issues[0]?.message).toBe("Enter your mobile number.");
+  it("asks for a number when empty or only spaces", () => {
+    expect(checkKenyanMobile("")).toEqual({ error: "Enter your mobile number." });
+    expect(checkKenyanMobile("   ")).toEqual({ error: "Enter your mobile number." });
   });
 
   it("explains the expected format for an invalid number", () => {
-    const result = kenyanMobileSchema.safeParse("0201234567");
-    expect(result.success).toBe(false);
-    expect(result.error?.issues[0]?.message).toBe(PHONE_ERROR_MESSAGE);
+    expect(checkKenyanMobile("0201234567")).toEqual({ error: PHONE_ERROR_MESSAGE });
   });
 });

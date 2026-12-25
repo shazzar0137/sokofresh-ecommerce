@@ -1,14 +1,12 @@
-import { zodResolver } from "@hookform/resolvers/zod";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useForm } from "react-hook-form";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
 import { PhoneField } from "@/components/forms/phone-field";
 import { TextField } from "@/components/forms/text-field";
 import { Button } from "@/components/ui/button";
-import { kenyanMobileSchema, PHONE_ERROR_MESSAGE } from "@/utils/phone";
+import { checkKenyanMobile, PHONE_ERROR_MESSAGE } from "@/utils/phone";
 
 describe("TextField", () => {
   it("links the visible label, hint and error to the input", () => {
@@ -46,21 +44,27 @@ describe("PhoneField", () => {
   });
 });
 
-const formSchema = z.object({ phone: kenyanMobileSchema });
-
-function PhoneForm({ onValid }: { onValid: (v: z.output<typeof formSchema>) => void }) {
-  const { register, handleSubmit, formState } = useForm<z.input<typeof formSchema>, unknown, z.output<typeof formSchema>>({
-    resolver: zodResolver(formSchema),
-  });
+/** The form primitives with the plain phone check (the form libraries were removed in F0, D-102). */
+function PhoneForm({ onValid }: { onValid: (v: { phone: string }) => void }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string>();
   return (
-    <form onSubmit={handleSubmit(onValid)} noValidate>
-      <PhoneField {...register("phone")} error={formState.errors.phone?.message} />
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        const checked = checkKenyanMobile(value);
+        if ("error" in checked) setError(checked.error);
+        else onValid({ phone: checked.e164 });
+      }}
+    >
+      <PhoneField value={value} onChange={(e) => setValue(e.target.value)} error={error} />
       <Button type="submit">Continue</Button>
     </form>
   );
 }
 
-describe("React Hook Form + Zod with the form primitives", () => {
+describe("The plain phone check with the form primitives", () => {
   it("shows the phone error next to the field and does not submit", async () => {
     const onValid = vi.fn();
     render(<PhoneForm onValid={onValid} />);

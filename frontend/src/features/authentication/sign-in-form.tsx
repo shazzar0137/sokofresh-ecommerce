@@ -1,11 +1,8 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from "react";
 
 import { PhoneField } from "@/components/forms/phone-field";
 import { TextField } from "@/components/forms/text-field";
@@ -16,7 +13,7 @@ import { tellOtherTabs } from "@/features/cart/basket-broadcast";
 import { basketReadsSettled } from "@/features/cart/basket-query";
 import { endSignInHold, startSignInHold } from "@/features/cart/sign-in-hold";
 import { dismissMerge, markJustSignedIn, rememberMerge } from "@/features/cart/merge-notice";
-import { formatKenyanMobileLocal, kenyanMobileSchema } from "@/utils/phone";
+import { checkKenyanMobile, formatKenyanMobileLocal } from "@/utils/phone";
 
 import { AuthError, authMessageFor, confirmCode, requestCode } from "./allauth";
 import { navigateFully } from "./full-navigation";
@@ -27,13 +24,58 @@ import { Turnstile, type TurnstileStatus } from "./turnstile";
 /** The resend button waits this long after a code was sent (the backend's limits still decide). */
 export const RESEND_WAIT_SECONDS = 60;
 
-const phoneSchema = z.object({ phone: kenyanMobileSchema });
-const codeSchema = z.object({
-  code: z
-    .string()
-    .trim()
-    .regex(/^\d{6}$/, { message: "Enter the 6-digit code from the SMS." }),
-});
+/** The code field's check: six digits, spaces around them ignored. */
+export function checkCode(input: string): { code: string } | { error: string } {
+  const code = input.trim();
+  return /^\d{6}$/.test(code) ? { code } : { error: "Enter the 6-digit code from the SMS." };
+}
+
+/**
+ * One text field with its own check, without a form library (D-102: the page
+ * must stay under 170 kB). No message while typing before the first try; after
+ * a try (or a message from the server) the message follows the typing. A failed
+ * try moves focus to the field (WCAG 3.3.1).
+ */
+function useCheckedField(check: (value: string) => { error: string } | object, ref: RefObject<HTMLInputElement | null>) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState<string | undefined>(undefined);
+  const [tried, setTried] = useState(false);
+  // Stable, so effects that focus the field run only when their step changes.
+  const focus = useCallback(() => ref.current?.focus(), [ref]);
+  const errorOf = (v: string) => {
+    const result = check(v);
+    return "error" in result ? (result.error as string) : undefined;
+  };
+  return {
+    value,
+    error,
+    dirty: value !== "",
+    onChange: (event: { target: { value: string } }) => {
+      setValue(event.target.value);
+      if (tried) setError(errorOf(event.target.value));
+    },
+    /** A submit: true when the value passes; otherwise shows the message and focuses the field. */
+    submit(): boolean {
+      setTried(true);
+      const message = errorOf(value);
+      setError(message);
+      if (message) ref.current?.focus();
+      return !message;
+    },
+    /** A message from the server about this field. */
+    fail(message: string) {
+      setTried(true);
+      setError(message);
+      ref.current?.focus();
+    },
+    focus,
+    reset() {
+      setTried(false);
+      setValue("");
+      setError(undefined);
+    },
+  };
+}
 
 /** "45 seconds", "9 minutes" */
 export function formatWait(seconds: number): string {
@@ -106,24 +148,23 @@ export function SignInForm() {
   const robotCheckRef = useRef<HTMLParagraphElement>(null);
   const cameFromCodeStep = useRef(false);
 
-  const phoneForm = useForm<z.input<typeof phoneSchema>, unknown, z.output<typeof phoneSchema>>({
-    resolver: zodResolver(phoneSchema),
-    defaultValues: { phone: "" },
-  });
-  const codeForm = useForm<z.input<typeof codeSchema>, unknown, z.output<typeof codeSchema>>({
-    resolver: zodResolver(codeSchema),
-    defaultValues: { code: "" },
-  });
+  const phoneRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
+  const phoneField = useCheckedField(checkKenyanMobile, phoneRef);
+  const codeField = useCheckedField(checkCode, codeRef);
+  const [checkingCode, setCheckingCode] = useState(false);
+  const focusPhone = phoneField.focus;
+  const focusCode = codeField.focus;
 
   // Keep keyboard focus on the form as its parts change (WCAG 2.4.3, review A11Y-3).
   useEffect(() => {
     if (step === "code") {
       cameFromCodeStep.current = true;
-      codeForm.setFocus("code");
+      focusCode();
     } else if (cameFromCodeStep.current) {
-      phoneForm.setFocus("phone");
+      focusPhone();
     }
-  }, [step, codeForm, phoneForm]);
+  }, [step, focusCode, focusPhone]);
 
   useEffect(() => {
     if (resending) robotCheckRef.current?.focus();
@@ -152,8 +193,8 @@ export function SignInForm() {
       return true;
     } catch (error) {
       if (error instanceof AuthError && error.code === "invalid_phone") {
-        phoneForm.setError("phone", { message: authMessageFor(error) }, { shouldFocus: true });
         setStep("phone");
+        phoneField.fail(authMessageFor(error));
       } else {
         setFormError(waitMessage(error));
         if (error instanceof AuthError && error.retryAfterSeconds) startCountdown(error.retryAfterSeconds);
@@ -165,21 +206,28 @@ export function SignInForm() {
     }
   }
 
-  const onPhone = phoneForm.handleSubmit(async ({ phone: e164 }) => {
-    if (sending) return;
-    if (await sendCode(e164)) {
-      setPhone(e164);
+  const onPhone = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!phoneField.submit()) return;
+    const checked = checkKenyanMobile(phoneField.value);
+    if (sending || !("e164" in checked)) return;
+    if (await sendCode(checked.e164)) {
+      setPhone(checked.e164);
       setStep("code");
     }
-  });
+  };
 
   // One confirmation at a time: a double tap must not spend two of the code's tries (FR-3).
   const onCode = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (confirming.current) return;
+    const checked = checkCode(codeField.value);
+    if (!codeField.submit() || !("code" in checked)) return;
     confirming.current = true;
-    void codeForm.handleSubmit(confirmStep)(event).finally(() => {
+    setCheckingCode(true);
+    void confirmStep(checked).finally(() => {
       confirming.current = false;
+      setCheckingCode(false);
     });
   };
 
@@ -219,7 +267,7 @@ export function SignInForm() {
       navigateFully(next);
     } catch (error) {
       if (error instanceof AuthError && error.code === "incorrect_code") {
-        codeForm.setError("code", { message: authMessageFor(error) }, { shouldFocus: true });
+        codeField.fail(authMessageFor(error));
       } else if (error instanceof AuthError && (error.code === "too_many_requests" || error.code === "too_many_login_attempts")) {
         // At this step the customer is entering codes, not asking for them (FR-6).
         const wait = error.retryAfterSeconds ? ` Please wait ${formatWait(error.retryAfterSeconds)}, then ask for a new code.` : " Please wait a while, then ask for a new code.";
@@ -243,8 +291,7 @@ export function SignInForm() {
 
   // Already signed in (e.g. in another tab): replace the form only if nothing
   // has been typed yet; otherwise keep the customer's input and say so (FR-10).
-  // Read on every render: react-hook-form only tracks `isDirty` once it has been read.
-  const typing = phoneForm.formState.isDirty;
+  const typing = phoneField.dirty;
   const alreadySignedIn = Boolean(session.data) && (step === "code" || typing);
   const signedInNote = alreadySignedIn ? (
     <p role="status" className="text-small text-ink">
@@ -305,8 +352,11 @@ export function SignInForm() {
           label="Mobile number"
           hint="We’ll send you a 6-digit code by SMS. Any Kenyan mobile number, for example 0712 345 678."
           autoComplete="tel"
-          error={phoneForm.formState.errors.phone?.message}
-          {...phoneForm.register("phone")}
+          name="phone"
+          ref={phoneRef}
+          value={phoneField.value}
+          onChange={phoneField.onChange}
+          error={phoneField.error}
         />
         {robotCheck}
         <PrivacyNotice />
@@ -336,11 +386,14 @@ export function SignInForm() {
           inputMode="numeric"
           autoComplete="one-time-code"
           maxLength={6}
-          error={codeForm.formState.errors.code?.message}
-          {...codeForm.register("code")}
+          name="code"
+          ref={codeRef}
+          value={codeField.value}
+          onChange={codeField.onChange}
+          error={codeField.error}
         />
-        <Button type="submit" size="lg" aria-disabled={codeForm.formState.isSubmitting || undefined} className="self-start">
-          {codeForm.formState.isSubmitting ? "Signing in…" : "Sign in"}
+        <Button type="submit" size="lg" aria-disabled={checkingCode || undefined} className="self-start">
+          {checkingCode ? "Signing in…" : "Sign in"}
         </Button>
       </form>
       <div className="flex flex-col gap-3 border-t border-line pt-4">
@@ -358,10 +411,10 @@ export function SignInForm() {
                 if (sending || !phone) return;
                 if (await sendCode(phone)) {
                   setResending(false);
-                  codeForm.reset();
+                  codeField.reset();
                   announceBasket(`We sent a new code to ${formatKenyanMobileLocal(phone)}.`);
                   // After the reset has re-rendered the field (review A11Y-3).
-                  requestAnimationFrame(() => codeForm.setFocus("code"));
+                  requestAnimationFrame(() => codeField.focus());
                 }
               }}
             >
@@ -381,7 +434,7 @@ export function SignInForm() {
             startCountdown(0); // the resend wait was for the old number
             setResending(false);
             setFormError(null);
-            codeForm.reset();
+            codeField.reset();
           }}
         >
           Use a different number
