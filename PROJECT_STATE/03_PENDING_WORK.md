@@ -111,12 +111,29 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 - [ ] **Before live SMS (own "live-SMS hardening" PR):** D-085, D-086, KI-034 / SEC-4, SEC-2, ADV-3.
 - [ ] **Before deployment:** KI-039 (email provider for staff codes), KI-014 + PERF-2 / ADV-2, KI-013, KI-023, KI-027.
 
-## Phase 6: Checkout & orders (started 2026-12-16)
+## Phase 7: Payments, riders, messages, account deletion (approved 2026-12-25, D-103)
+Contents of each PR: `docs/PHASE_7_PLAN.md` §9.
+- [x] P0 plan, prompts and corrected records.
+- [ ] K1 payment contract v0.5.0 (with O-14).
+- [ ] F0 page sizes (D-102) with KI-049.
+- [ ] B1 payments and staff checking.
+- [ ] F1 payment screen.
+- [ ] B2 messages, jobs and daily reconciliation.
+- [ ] K2 rider and deletion contract v0.6.0.
+- [ ] B3 riders.
+- [ ] B4 account deletion.
+- [ ] F2 rider and account pages.
+- [ ] B5 Daraja sandbox.
+- [ ] QA report, integration review, completion report.
+- [ ] **Owner:** how staff check a Pochi payment (before B1 milestone 3).
+- [ ] **Owner:** add the 24 December acceptance report.
+
+## Phase 6: Checkout & orders (started 2026-12-16, closed 2026-12-25)
 - [x] Final integration review (2026-12-23): exit requirements pass; `docs/PHASE_6_COMPLETION_REPORT.md`.
-- [ ] **Owner:** merge PR #20 (review fixes).
-- [ ] **Owner:** confirm the map works with the real, restricted Google key. **Not verified until confirmed.**
-- [ ] **Owner:** decide the temporary size exceptions for `/checkout` and `/sign-in` (review §2.6), and whether the map opens on a tap.
-- [ ] Size-reduction PR to 170 kB on `/checkout` and `/sign-in`, with KI-049, before Phase 7 adds payment.
+- [x] **Owner:** PR #20 merged (2026-12-23).
+- [ ] **Owner, before go-live:** a standard, restricted Google key with billing. The map was confirmed locally with a demo key (2026-12-25).
+- [x] (D-102, Option C, 2026-12-25) **Owner:** decide the temporary size exceptions for `/checkout` and `/sign-in` (review §2.6), and whether the map opens on a tap.
+- [ ] Size-reduction PR: now Phase 7 F0.
 - [ ] Pillow CVE (KI-047): review by 2027-01-15.
 - [ ] Phase 8: schedule `expire_unpaid_orders`; check KI-050 on the real host.
 - [x] **Owner:** itinerary reviewed, Q-1…Q-6 answered (D-091, 2026-12-16).
