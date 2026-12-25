@@ -89,6 +89,47 @@ The fixes first took the new-address checkout to 170.6 kB, and the CI check fail
 - **KI-052 (Low): 0.2 kB of headroom** on the new-address checkout, and 0.2 kB on `/basket` (unchanged from `main`). The next small growth in shared code fails CI on those pages, often in an unrelated PR. Suggested next reductions: the address form itself, and the basket page's stepper. The 165 kB target is the working limit.
 - **Not done here:** an INP spot check of the sign-in form on a throttled phone (perf L5). The real-backend journey was not run locally (CI runs it).
 
-## 7. Report to the Coordinator
+## 7. Contract gate: frontend check of the v0.5.0 DRAFT (plan §9, step 2)
+
+Read-only check of `shared/contracts/openapi.yaml` and `CONTRACTS.md` "Phase 7: contract v0.5.0" on `feature/phase-7-contract-payments` at `166041e` (PR #24, draft, **not agreed**). F1 has not started.
+
+**Verdict: the pay screen can be built from this draft.** Every item in the F1 brief maps to a field or an answer:
+
+| F1 needs | From the draft |
+|---|---|
+| Pochi number and name | `Order.payment_instructions.pochi_number` / `.pochi_name` (pay now, `awaiting_payment` only) |
+| Exact amount, order reference | `Order.totals.total_kes`, `Order.reference` |
+| Time left | `Order.reserved_until` while `awaiting_payment` (restarts after a rejection) |
+| M-Pesa code field | P-1 `POST /orders/{reference}/payments` with `Idempotency-Key`; the code rule (whitespace removed, capitals, 10 letters and digits) can be checked in the browser too |
+| A lost answer never says "not paid" | Same key and same code gives **200** with the order as it is now |
+| States: waiting, being checked, paid, not found (try again), time ended, late payment, refund due | `Order.status` (`awaiting_payment`, `awaiting_verification`, `confirmed`, `expired`, `cancelled`) with `Order.payment_status` / `payments[].status` (`awaiting_verification`, `paid`, `rejected` + `payment_attempts_left`, `late`, `refund_due`, `refunded`) |
+| Staff decisions | Not pushed: re-read `GET /orders/{reference}` (the draft suggests every 30 s while being checked) |
+
+**Points for the Coordinator before agreeing (frontend view):**
+- **FG-1, "You haven't been charged".** The draft never states "no payment was received"; it forbids the words on any pay-now order. My proposal: show them only on a **pay-on-delivery** order that ended before delivery with no codes (`payments` empty). Never on pay now; there, offer "Already paid? Send your code". This needs your yes, because it is a meaning the contract does not state outright.
+- **FG-2, PD-8.** K1 edits frontend files: generated types, a placeholder message, a status label and mocks. The plan says Backend does not touch frontend files, but the note explains why CI needs them. I accept them; F1 replaces the wording.
+- **FG-3, size.** F0 and K1 merged together in a scratch copy pass the size check: `/basket` 169.9, new-address checkout 169.8, others unchanged. Vitest gives 942 passed and types are clean. The order page (166.3 kB) is where F1 adds the pay screen. It will load the pay panel on demand to stay within 170 kB.
+- **FG-4, refunded.** There is a `refunded` payment status, which the F1 brief doesn't list. F1 will add the wording "Your refund has been sent".
+
+## 8. F1 wording draft (prepared while the contract waits; not built)
+
+Plain words for each state the brief lists. They reuse the checkout's terms and give no M-Pesa charge figure.
+
+| State | Heading | Text |
+|---|---|---|
+| Waiting to pay | Pay with M-Pesa | Send exactly KES {total} to {Pochi name}, {Pochi number}, using Pochi la Biashara. Then type the M-Pesa code from your confirmation message below. M-Pesa charges may apply. Time left: {mm:ss} |
+| Sending the code | Checking… | Please wait. Don't close this page |
+| Answer lost | We're checking your code | Your code reached us or will be sent again: we try again with the same request, never as a new payment |
+| Being checked | We're checking your payment | Our team is matching your code with our M-Pesa statement. This page updates by itself |
+| Paid | Payment received | Thank you. Your order is confirmed |
+| Not found, tries left | We couldn't find that payment | Check the code in your M-Pesa message and send it again. You have {n} more tries. Time left: {mm:ss} |
+| Time ended | The time to pay has ended | Your order was not kept. Already paid? Send your code and we'll check it |
+| Late payment received | We received your code after the time ended | We'll check it. If the money reached us, we'll send it back to the number it came from |
+| Refund due | We'll send your money back | We'll send it to the number it came from |
+| Refunded | Your refund has been sent | It went back to the number the payment came from |
+| Code already used | That code has already been used | Check the code in your M-Pesa message. If you think this is wrong, contact us |
+| Pay on delivery | Pay when your order arrives | The rider will show you how to pay |
+
+## 9. Report to the Coordinator
 
 The paste-ready block is in the top note of `PROJECT_STATE/00_HANDOVER.md` and in the final message of this session.

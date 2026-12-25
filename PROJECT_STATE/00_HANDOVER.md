@@ -4,7 +4,8 @@
 > - **Result:** every page ≤ 170 kB (D-102), held by CI incl. signed-in checkout; no exception left. `/sign-in` 203.0 → 165.2 kB; `/checkout` 173.7 → 166.2 (saved address) and 189.3 → 169.8 kB (new address, map on a tap).
 > - **Also:** KI-049 fixed; acceptance I-4 and L-2 fixed. D-106 records the choices; KI-052 the thin headroom (0.2 kB).
 > - **Tests:** Vitest 942; Playwright 254 passed, 48 skipped; production size check passed. Three independent reviews (accessibility, wording, performance): no Critical or High; Medium and Low fixed or recorded.
-> - **Next:** owner merges the F0 PR ("Create a merge commit") after CI is green. Frontend F1 waits for contract v0.5.0 to be agreed. Next free numbers: **D-107, KI-053**.
+> - **Contract gate (frontend check of v0.5.0 DRAFT, PR #24 at `166041e`):** the pay screen can be built from it. One point needs the Coordinator: FG-1 (when "You haven't been charged" may show). F0 and K1 together still pass the size check (report §7). The F1 wording draft is in report §8.
+> - **Next:** the owner merges the F0 PR ("Create a merge commit") after CI is green. Frontend F1 waits for contract v0.5.0 to be agreed. Next free numbers: **D-107, KI-053**.
 
 > **2026-12-25, Phase 7 approved; Phase 6 closed.** `main` = `3dba83f` before the Phase 7 documents PR: PR #20 (fixes), #21 (reports) and #22 (local acceptance) are merged and CI is green. Plan: `docs/PHASE_7_PLAN.md`. Prompts, one per chat: `docs/phase-7-prompts/`. Decisions D-103 and D-104. **No Phase 7 code exists yet.**
 > - **Next:** Backend K1 (payment contract v0.5.0), then the Coordinator's contract gate. Frontend F0 (page sizes) beside it only in its own copy of the project.
