@@ -18,6 +18,7 @@ import { MOCK_SMS_CODE } from "@/mocks/fixtures/store";
 import { mockCheckout, mockStore } from "@/mocks/handlers";
 import { server } from "@/mocks/node";
 
+import { mapButton } from "../support/map";
 import { renderWithQuery, setCsrfCookie } from "../support/render";
 
 /**
@@ -59,8 +60,9 @@ async function toReview(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("radio", { name: /Green Court/ }));
   await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
   await user.click(await screen.findByRole("button", { name: "Continue to payment" }));
-  await user.click(screen.getByRole("radio", { name: /Pay on delivery/ }));
+  await user.click(await screen.findByRole("radio", { name: /Pay on delivery/ }));
   await user.click(screen.getByRole("button", { name: "Review your order" }));
+  await screen.findByRole("button", { name: "Place order" }); // the step loads on demand (D-102)
 }
 
 beforeEach(() => {
@@ -225,11 +227,23 @@ describe("Connection and people changing", () => {
 });
 
 describe("Keyboard focus", () => {
-  it("only the pin is missing: the first press moves focus to the pin message", async () => {
+  it("only the pin is missing, map closed: focus goes to the map button, which reads the message (F0 review L1)", async () => {
     signIn();
     const user = userEvent.setup();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
     await user.type(screen.getByLabelText("Address for the rider"), "Plot 3");
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+    const open = screen.getByRole("button", { name: "Set the pin on the map" });
+    await waitFor(() => expect(open).toHaveFocus());
+    expect(open).toHaveAccessibleDescription(/Place the pin on the map where we should deliver\./);
+  });
+
+  it("only the pin is missing, map open: the first press moves focus to the pin message", async () => {
+    signIn();
+    const user = userEvent.setup();
+    renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
+    await user.type(screen.getByLabelText("Address for the rider"), "Plot 3");
+    await mapButton(user, "Pin in nairobi"); // opens the map, no pin yet
     await user.click(screen.getByRole("button", { name: "Save address" }));
     await waitFor(() => expect(screen.getByText("Place the pin on the map where we should deliver.")).toHaveFocus());
   });
@@ -261,7 +275,7 @@ describe("Keyboard focus", () => {
     const user = userEvent.setup();
     renderWithQuery(<AddressStep zones={zones} basketZone={null} selected={null} notice={null} onContinue={vi.fn()} />);
     await user.click(await screen.findByRole("button", { name: "Add a new address" }));
-    expect(screen.getByRole("heading", { name: "New delivery address" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "New delivery address" })).toHaveFocus());
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("button", { name: "Add a new address" })).toHaveFocus();
   });
@@ -291,7 +305,7 @@ describe("Words that match what the shop can do", () => {
     const user = userEvent.setup();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
     await user.type(screen.getByLabelText("Address for the rider"), "Plot 3");
-    await user.click(await screen.findByRole("button", { name: "Pin in nairobi" }));
+    await user.click(await mapButton(user, "Pin in nairobi"));
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Save address" }));
     expect(await screen.findByText("You already have 20 saved addresses.")).toBeVisible();

@@ -11,14 +11,16 @@
 //     testimonial is development-only and must be deleted before launch, D-6),
 //   - MSW code is present in .next/static,
 //   - the storefront server key (or its header name) is in .next/static (D-061),
-//   - the first-view JavaScript of /, /shop, /meal-kits, a product page, /basket or /orders is over the budget:
-//     170 kB Brotli-11, all same-origin scripts loaded without interaction until
-//     the network is idle for 3 s at 360 px (Phase 6 plan §7, O-13 Option B,
-//     D-091; measured by scripts/measure-first-view.mjs; 1 kB = 1000 bytes).
-//     /sign-in and /checkout are measured and reported against the same 170 kB target;
-//     they are over it, and only the owner can grant an exception (Phase 6
-//     integration review, docs/reviews). The old initial-HTML gzip figure is printed as "legacy"
-//     for comparison only; it is not the budget.
+//   - the first-view JavaScript of any page is over the budget: 170 kB Brotli-11,
+//     all same-origin scripts loaded without interaction until the network is
+//     idle for 3 s at 360 px (Phase 6 plan §7, O-13 Option B, D-091, D-102;
+//     measured by scripts/measure-first-view.mjs; 1 kB = 1000 bytes). Pages:
+//     /, /shop, /meal-kits, a product page, /basket, /orders, /sign-in, /checkout
+//     signed out, and /checkout signed in (made-up customers on the stub backend)
+//     with a saved address and with none (the new-address form). There is no
+//     exception: D-102's temporary 190 kB for the new-address checkout ended
+//     when the map moved to a tap (F0). The old initial-HTML gzip figure is
+//     printed as "legacy" for comparison only; it is not the budget.
 //
 // Data: if nothing answers at BACKEND_ORIGIN, the test stub backend
 // (tests/e2e/support/stub-backend.mjs) is started there, so the pages render
@@ -39,9 +41,9 @@ const FIRST_VIEW_TARGET_BYTES = 165_000;
 // The product page (D-084) is measured on a product the stub backend serves.
 const BUDGET_ROUTES = ["/", "/shop", "/meal-kits", "/products/sukuma-wiki"];
 /** Same ceiling, but measured signed out and without the storefront's product list. */
-const BUDGET_ROUTES_NO_LIST = ["/basket", "/orders"];
-/** Over the target today; reported until the owner decides on an exception. */
-const REPORTED_ROUTES = ["/sign-in", "/checkout"];
+const BUDGET_ROUTES_NO_LIST = ["/basket", "/orders", "/sign-in", "/checkout"];
+/** Invented numbers for the stub's made-up customers (never real people). */
+const STUB_CUSTOMERS = { newAddress: "+254700000901", savedAddress: "+254700000902" };
 
 const failures = [];
 const fail = (msg) => failures.push(msg);
@@ -131,6 +133,40 @@ if (backend && !(await backendAnswers())) {
   }
 }
 
+/**
+ * Signs in a made-up customer on the stub backend (its fixed test code) with one
+ * item in the basket, optionally with a saved address; returns the cookies for the
+ * measurement. Stub only: nothing here can reach a real backend or send an SMS.
+ */
+async function stubCustomer(phone, { savedAddress }) {
+  const jar = new Map();
+  const call = async (method, path, body, headers = {}) => {
+    const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
+    const res = await fetch(new URL(path, backend.origin), {
+      method,
+      headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}), ...(jar.has("csrftoken") ? { "X-CSRFToken": jar.get("csrftoken") } : {}), ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    for (const set of res.headers.getSetCookie()) {
+      const [pair] = set.split(";");
+      const [name, ...value] = pair.split("=");
+      jar.set(name.trim(), value.join("="));
+    }
+    return res.status;
+  };
+  await call("GET", "/_allauth/browser/v1/auth/session");
+  await call("POST", "/_allauth/browser/v1/auth/code/request", { phone }, { "X-Turnstile-Token": "stub-pass" });
+  const signedIn = await call("POST", "/_allauth/browser/v1/auth/code/confirm", { code: "123456" }); // the stub's MOCK_SMS_CODE
+  const added = await call("POST", "/api/v1/basket/lines", { product: "sukuma-wiki" });
+  const address = savedAddress
+    ? await call("POST", "/api/v1/addresses", { label: "Home", address_text: "Plot 12, Test Road", zone: "kilimani", pin_confirmed: true, place_id: null, latitude: "-1.292100", longitude: "36.782100" })
+    : 201;
+  if (signedIn !== 200 || added >= 300 || address !== 201) {
+    fail(`stub customer setup failed (sign-in ${signedIn}, basket ${added}, address ${address})`);
+  }
+  return ["sessionid", "csrftoken"].filter((k) => jar.has(k)).map((k) => `${k}=${jar.get(k)}`).join(";");
+}
+
 // Own process group, so the whole tree (npx → next → next-server) is stopped afterwards,
 // also when the job is cancelled or interrupted.
 const server = spawn("npx", ["next", "start", "-p", String(PORT)], {
@@ -213,16 +249,25 @@ try {
   console.log(
     `First-view JavaScript (Brotli-11, 360 px, until 3 s network idle; 1 kB = 1000 bytes):`,
   );
+  // Checkout signed in: measured on the stub, with made-up customers (CI always uses the stub).
+  const signedIn = [];
+  if (stub) {
+    signedIn.push(
+      { path: "/checkout", label: "/checkout (signed in, new address)", cookie: await stubCustomer(STUB_CUSTOMERS.newAddress, { savedAddress: false }) },
+      { path: "/checkout", label: "/checkout (signed in, saved address)", cookie: await stubCustomer(STUB_CUSTOMERS.savedAddress, { savedAddress: true }) },
+    );
+  } else if (process.env.CI) {
+    fail("signed-in checkout was not measured: CI must use the stub backend");
+  } else {
+    console.log("  (signed-in checkout not measured: a real backend answers; run against the stub for it)");
+  }
   for (const r of await measureFirstView(BASE, [
     ...BUDGET_ROUTES,
     ...BUDGET_ROUTES_NO_LIST,
-    ...REPORTED_ROUTES,
+    ...signedIn,
   ])) {
-    const hasList = BUDGET_ROUTES.includes(r.path);
-    const budgeted = hasList || BUDGET_ROUTES_NO_LIST.includes(r.path);
-    const note = budgeted
-      ? ` [budget ${kb(FIRST_VIEW_BUDGET_BYTES)} kB, target ${kb(FIRST_VIEW_TARGET_BYTES)} kB${r.brotli11 > FIRST_VIEW_TARGET_BYTES ? ": ABOVE TARGET" : ""}]`
-      : ` [reported: ${r.brotli11 > FIRST_VIEW_BUDGET_BYTES ? `${kb((r.brotli11 - FIRST_VIEW_BUDGET_BYTES))} kB OVER` : "within"} the ${kb(FIRST_VIEW_BUDGET_BYTES)} kB target; exception is the owner's decision]`;
+    const hasList = BUDGET_ROUTES.includes(r.path) && !r.label;
+    const note = ` [budget ${kb(FIRST_VIEW_BUDGET_BYTES)} kB, target ${kb(FIRST_VIEW_TARGET_BYTES)} kB${r.brotli11 > FIRST_VIEW_TARGET_BYTES ? ": ABOVE TARGET" : ""}]`;
     console.log(`  ${formatRow(r)}${note}`);
     if (r.files === 0 || r.status !== 200)
       fail(
@@ -233,9 +278,14 @@ try {
       fail(
         `${r.path}: no product Add buttons in the page; it was not measured with its real list`,
       );
-    if (budgeted && r.brotli11 > FIRST_VIEW_BUDGET_BYTES) {
+    // A signed-in view that is not what it should be would be measured wrongly.
+    if (r.label?.includes("new address") && !r.newAddressForm)
+      fail(`${r.label}: the new-address form was not shown; the view was not measured`);
+    if (r.label?.includes("saved address") && !r.savedAddressList)
+      fail(`${r.label}: the saved address was not shown; the view was not measured`);
+    if (r.brotli11 > FIRST_VIEW_BUDGET_BYTES) {
       fail(
-        `${r.path} first-view JavaScript ${kb2(r.brotli11)} kB Brotli-11 is over the ${kb(FIRST_VIEW_BUDGET_BYTES)} kB budget`,
+        `${r.label ?? r.path} first-view JavaScript ${kb2(r.brotli11)} kB Brotli-11 is over the ${kb(FIRST_VIEW_BUDGET_BYTES)} kB budget`,
       );
     }
   }

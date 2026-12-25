@@ -211,6 +211,31 @@ describe("SignInForm (F-1, F-2)", () => {
     expect(sent).toEqual({ phone: "+254712000111" });
   });
 
+  it("empty number: asks for it, focuses the field, and the message updates as the customer types (F0, plain validation)", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    const field = await screen.findByLabelText(/Mobile number/);
+    await user.click(screen.getByRole("button", { name: "Send code" }));
+    expect(await screen.findByText("Enter your mobile number.")).toBeInTheDocument();
+    expect(field).toHaveFocus();
+    expect(field).toHaveAccessibleDescription(/Enter your mobile number\./);
+    // After a failed try, the message follows the typing: wrong, then right.
+    await user.type(field, "020");
+    expect(screen.getByText("Enter a Kenyan mobile number, for example 0712 345 678.")).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, "0712 000 111");
+    expect(screen.queryByText("Enter a Kenyan mobile number, for example 0712 345 678.")).not.toBeInTheDocument();
+    expect(field).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("no message while typing before the first try (only after Send code)", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await user.type(await screen.findByLabelText(/Mobile number/), "020");
+    expect(screen.queryByText("Enter a Kenyan mobile number, for example 0712 345 678.")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Mobile number/)).not.toHaveAttribute("aria-invalid");
+  });
+
   it("asks for the robot check when it is not done yet", async () => {
     installTurnstile({ solve: false });
     const user = userEvent.setup();
@@ -273,6 +298,23 @@ describe("SignInForm (F-1, F-2)", () => {
     await user.type(await screen.findByLabelText("6-digit code"), "12ab");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Enter the 6-digit code from the SMS.")).toBeInTheDocument();
+  });
+
+  it("a wrong code format focuses the field, the message clears as it is corrected, and spaces around the code are ignored (F0)", async () => {
+    const user = userEvent.setup();
+    renderWithQuery(<SignInForm />);
+    await enterPhone(user);
+    const field = await screen.findByLabelText("6-digit code");
+    await user.type(field, "12");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Enter the 6-digit code from the SMS.")).toBeInTheDocument();
+    expect(field).toHaveFocus();
+    await user.clear(field);
+    await user.type(field, MOCK_SMS_CODE);
+    expect(screen.queryByText("Enter the 6-digit code from the SMS.")).not.toBeInTheDocument();
+    expect(field).not.toHaveAttribute("aria-invalid");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(navigateFully).toHaveBeenCalled());
   });
 
   it("resend waits 60 seconds, then needs a new robot check, and the server's limits still apply", async () => {

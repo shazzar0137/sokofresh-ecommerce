@@ -1,17 +1,20 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { Suspense, useRef, useState, useTransition } from "react";
 
-import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/states";
 import { Button } from "@/components/ui/button";
 import type { ZoneModel } from "@/features/catalogue/mappers";
 import type { Address } from "@/features/checkout/checkout-api";
 import { ADDRESSES_QUERY_KEY, useAddresses } from "@/features/checkout/checkout-queries";
 
-import { AddressForm } from "./address-form";
+import { CheckoutLoadError } from "./load-error";
 import { Notice } from "./notice";
+import { LoadFailed, onDemand } from "./on-demand";
+
+/** The new-address form loads when it is needed: at once with no saved address, else on "Add a new address" (D-102). */
+const AddressForm = onDemand(() => import("./address-form").then((m) => m.AddressForm));
 
 export interface AddressStepProps {
   zones: readonly ZoneModel[];
@@ -30,16 +33,21 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
   const [adding, setAdding] = useState(false);
   const [missingChoice, setMissingChoice] = useState(false);
   /** Opening or cancelling the form removes the pressed button, so focus moves to what replaced it. */
-  const moveFocus = useRef<"form" | "add" | null>(null);
-  const focusOnArrival = (what: "form" | "add") => (el: HTMLElement | null) => {
+  const moveFocus = useRef<"add" | null>(null);
+  /** The form loads on demand, so it focuses its own heading once it is there (WCAG 2.4.3). */
+  const [focusForm, setFocusForm] = useState(false);
+  // "Add a new address" waits for the form's code with the button still there and focused,
+  // so focus never drops to the page while it downloads (review F0 accessibility M2).
+  const [opening, startOpening] = useTransition();
+  const focusOnArrival = (what: "add") => (el: HTMLElement | null) => {
     if (!el || moveFocus.current !== what) return;
     moveFocus.current = null;
-    (what === "form" ? el.querySelector<HTMLElement>("h3") : el)?.focus();
+    el.focus();
   };
 
   if (addresses.isPending) return <LoadingState label="Loading your addresses" rows={2} />;
   if (addresses.isError) {
-    return <ErrorState title="We couldn’t load your addresses" error={addresses.error} onRetry={() => void addresses.refetch()} headingLevel={3} />;
+    return <CheckoutLoadError title="We couldn’t load your addresses" error={addresses.error} onRetry={() => void addresses.refetch()} />;
   }
 
   const list = addresses.data;
@@ -84,10 +92,13 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
       ) : null}
 
       {showForm ? (
-        <div ref={focusOnArrival("form")}>
+        <div>
+          <LoadFailed>
+            <Suspense fallback={<LoadingState label="Loading the address form" rows={2} />}>
           <AddressForm
             zones={zones}
             initialZone={basketZone}
+            focusHeading={focusForm}
             onCancel={
               list.length > 0
                 ? () => {
@@ -103,6 +114,8 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
               onContinue(saved);
             }}
           />
+            </Suspense>
+          </LoadFailed>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -128,9 +141,16 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
               ref={focusOnArrival("add")}
               size="lg"
               variant="outline"
+              aria-disabled={opening || undefined}
+              aria-busy={opening || undefined}
+              onPointerEnter={AddressForm.preload}
+              onFocus={AddressForm.preload}
               onClick={() => {
-                moveFocus.current = "form";
-                setAdding(true);
+                if (opening) return;
+                startOpening(() => {
+                  setFocusForm(true);
+                  setAdding(true);
+                });
               }}
             >
               Add a new address

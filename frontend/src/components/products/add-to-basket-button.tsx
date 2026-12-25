@@ -1,11 +1,10 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { createElement, useEffect, useState } from "react";
 
 import {
-  BASKET_QUERY_KEY,
   findLine,
+  useWatchBasket,
   type Basket,
 } from "@/features/cart/basket-query";
 import { itemKey, requestFocus } from "@/features/cart/focus-intent";
@@ -39,14 +38,10 @@ import { loadedStepper, loadStepper } from "@/features/cart/stepper-loader";
  */
 export function AddToBasketButton(props: AddButtonProps) {
   const kind = props.kind === "meal-kit" ? "meal_kit" : "product";
-  // Watches the basket the header reads (and each change writes) without
-  // fetching it; watching also keeps a just-written basket in the cache.
-  const { data: inBasket = false } = useQuery({
-    queryKey: BASKET_QUERY_KEY,
-    enabled: false,
-    select: (basket: Basket) =>
-      findLine(basket, kind, props.slug) !== undefined,
-  });
+  // Watches the basket the header reads without fetching it (see useWatchBasket).
+  const { data: inBasket = false } = useWatchBasket(
+    (basket: Basket) => findLine(basket, kind, props.slug) !== undefined,
+  );
   const [, setReady] = useState(0);
   const [failed, setFailed] = useState(false);
   const stepperReady = inBasket && loadedStepper() !== null;
