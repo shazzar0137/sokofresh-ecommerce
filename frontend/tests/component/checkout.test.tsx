@@ -729,6 +729,34 @@ describe("AddressStep", () => {
   });
 });
 
+describe("Signed out while checkout loads (KI-049, I-12)", () => {
+  const signedOut = () => HttpResponse.json({ type: "about:blank", title: "x", status: 401, detail: "x", code: "not_authenticated", errors: [] }, { status: 401, headers: { "Content-Type": "application/problem+json" } });
+
+  it("addresses answer 401: says to sign in again, with a link back to checkout, no Try again", async () => {
+    signIn();
+    server.use(http.get("*/api/v1/addresses", signedOut));
+    renderWithQuery(<AddressStep zones={zones} basketZone={null} selected={null} notice={null} onContinue={vi.fn()} />);
+    expect(await screen.findByRole("heading", { name: "Please sign in again" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in?next=%2Fcheckout");
+    expect(screen.getByText(/Your basket is saved/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("the delivery check answers 401: the same", async () => {
+    signIn();
+    addToBasket();
+    saveAddress("kilimani");
+    server.use(http.post("*/api/v1/delivery/quote", signedOut));
+    const user = userEvent.setup();
+    renderWithQuery(<CheckoutFlow zones={zones} paymentOptions={["pay_on_delivery"]} holdMinutes={30} />);
+    await user.click(await screen.findByRole("radio", { name: /Green Court/ }));
+    await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
+    expect(await screen.findByRole("heading", { name: "Please sign in again" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in?next=%2Fcheckout");
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+});
+
 describe("Order list and sign-in gate", () => {
   it("signed out: the gate asks to sign in with a return path", async () => {
     renderWithQuery(

@@ -20,6 +20,7 @@ import { navigateFully } from "@/features/authentication/full-navigation";
 import { ApiError } from "@/api/errors";
 
 import { AddressStep } from "./address-step";
+import { CheckoutLoadError } from "./load-error";
 import { Notice } from "./notice";
 import type { AttemptStore, BackTo, ReviewItem } from "./review-step";
 
@@ -339,5 +340,5 @@ function QuoteError({ error, onRetry, onChangeAddress }: { error: unknown; onRet
       </p>
     );
   }
-  return <ErrorState title="We couldn’t check delivery for this address" error={error} onRetry={onRetry} headingLevel={3} />;
+  return <CheckoutLoadError title="We couldn’t check delivery for this address" error={error} onRetry={onRetry} />;
 }

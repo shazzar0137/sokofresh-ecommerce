@@ -3,13 +3,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useRef, useState } from "react";
 
-import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/states";
 import { Button } from "@/components/ui/button";
 import type { ZoneModel } from "@/features/catalogue/mappers";
 import type { Address } from "@/features/checkout/checkout-api";
 import { ADDRESSES_QUERY_KEY, useAddresses } from "@/features/checkout/checkout-queries";
 
+import { CheckoutLoadError } from "./load-error";
 import { Notice } from "./notice";
 
 /** The new-address form loads when it is needed: at once with no saved address, else on "Add a new address" (D-102). */
@@ -43,7 +43,7 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
 
   if (addresses.isPending) return <LoadingState label="Loading your addresses" rows={2} />;
   if (addresses.isError) {
-    return <ErrorState title="We couldn’t load your addresses" error={addresses.error} onRetry={() => void addresses.refetch()} headingLevel={3} />;
+    return <CheckoutLoadError title="We couldn’t load your addresses" error={addresses.error} onRetry={() => void addresses.refetch()} />;
   }
 
   const list = addresses.data;
