@@ -509,6 +509,11 @@ export function createCheckoutMock(deps: CheckoutDeps) {
         }),
         totals: t,
         history: [{ status: request.payment_timing === "pay_now" ? "awaiting_payment" : "confirmed", changed_at: nairobiIso(placedAt) }],
+        // Contract v0.5.0 payment fields, as the backend sends them before Phase 7 B1.
+        payment_status: null,
+        payments: [],
+        payment_attempts_left: request.payment_timing === "pay_now" ? 3 : null,
+        payment_instructions: null,
       };
       deps.reserve(lines);
       deps.clearBasket(sid);
@@ -531,6 +536,7 @@ export function createCheckoutMock(deps: CheckoutDeps) {
         placed_at: order.placed_at,
         item_count: order.lines.reduce((n, l) => n + l.quantity, 0),
         total_kes: order.totals.total_kes,
+        payment_status: order.payment_status,
       }));
       const pageUrl = (n: number) => `http://testserver/api/v1/orders?page=${n}&page_size=${pageSize}`;
       return {

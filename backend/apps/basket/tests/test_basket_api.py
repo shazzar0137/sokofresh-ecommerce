@@ -478,8 +478,21 @@ def test_merge_into_a_full_account_basket_combines_shared_lines_and_names_the_re
     assert notice["lines_not_merged"] == 2
     assert notice["quantity_capped"] == 0
     assert notice["items_not_merged"] == [
-        {"kind": "product", "slug": extra.slug, "name_en": "Item 50", "name_sw": "Kitu 50"},
-        {"kind": "product", "slug": nameless.slug, "name_en": "Item 51", "name_sw": None},
+        # O-14 (v0.5.0): the guest's quantity, for "3 × Item 50".
+        {
+            "kind": "product",
+            "slug": extra.slug,
+            "name_en": "Item 50",
+            "name_sw": "Kitu 50",
+            "quantity": 3,
+        },
+        {
+            "kind": "product",
+            "slug": nameless.slug,
+            "name_en": "Item 51",
+            "name_sw": None,
+            "quantity": 1,
+        },
     ]
 
 
@@ -897,8 +910,32 @@ def test_merge_names_the_items_that_did_not_fit():
             "slug": left_out.slug,
             "name_en": left_out.name_en,
             "name_sw": left_out.name_sw or None,
+            "quantity": 1,
         }
     ]
+
+
+def test_a_notice_stored_before_v050_counts_each_left_out_item_as_one():
+    """O-14: a merge notice saved in the session before contract v0.5.0 has no
+    quantity; it is still answered in the v0.5.0 shape, never without the field."""
+    from apps.basket.services import MERGE_NOTICE_SESSION_KEY
+
+    client = Client()
+    client.force_login(UserFactory())
+    session = client.session
+    session[MERGE_NOTICE_SESSION_KEY] = {
+        "lines_combined": 0,
+        "lines_added": 0,
+        "lines_not_merged": 2,
+        "quantity_capped": 0,
+        "items_not_merged": [
+            {"kind": "product", "slug": "old-shape", "name_en": "Old", "name_sw": None},
+            "bare-slug",
+        ],
+    }
+    session.save()
+    (notice,) = [w for w in client.get(BASKET).json()["warnings"] if w["code"] == "basket_merged"]
+    assert [entry["quantity"] for entry in notice["items_not_merged"]] == [1, 1]
 
 
 @pytest.mark.django_db(transaction=True)

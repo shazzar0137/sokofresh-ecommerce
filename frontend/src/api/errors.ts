@@ -24,6 +24,8 @@ export type ApiErrorCode = ProblemCode | ClientErrorCode;
  * backend adds a code to the contract and types are regenerated, this file
  * stops compiling until the new code has a message.
  */
+const PAYMENT_PLACEHOLDER = "Please check your order.";
+
 export const USER_MESSAGES: Record<ApiErrorCode, string> = {
   validation_error: "Some details need checking. Please correct the highlighted fields.",
   malformed_request: "Something went wrong sending your request. Please try again.",
@@ -63,6 +65,13 @@ export const USER_MESSAGES: Record<ApiErrorCode, string> = {
   slot_unavailable: "Please choose another delivery slot.",
   price_changed: "Prices changed. Please check the new total.",
   too_many_open_orders: "You have too many open orders right now.",
+  // Contract v0.5.0 payment codes (501 until B1): one shared placeholder, kept
+  // short for the first-view budget, for WS-4 (F1) to word.
+  payment_not_expected: PAYMENT_PLACEHOLDER,
+  order_already_paid: PAYMENT_PLACEHOLDER,
+  payment_pending: PAYMENT_PLACEHOLDER,
+  payment_attempts_exhausted: PAYMENT_PLACEHOLDER,
+  mpesa_code_used: PAYMENT_PLACEHOLDER,
   network_error: "We couldn't reach SokoFresh. Check your connection and try again.",
   timeout: "This is taking too long. Check your connection and try again.",
   invalid_response: "Something went wrong on our side. Please try again.",

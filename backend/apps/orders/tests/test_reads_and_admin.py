@@ -98,6 +98,7 @@ def test_the_list_shows_only_my_orders_newest_first(shopper, customer):
         "placed_at": data["results"][0]["placed_at"],
         "item_count": 3,
         "total_kes": 450,
+        "payment_status": None,  # contract v0.5.0 (no payment records before B1)
     }
     assert data["results"][0]["placed_at"].endswith("+03:00")
 

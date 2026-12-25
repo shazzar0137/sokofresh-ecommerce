@@ -90,6 +90,12 @@ _TITLES = {
     "slot_unavailable": "Delivery slot can no longer be booked",
     "price_changed": "Prices or fees changed",
     "too_many_open_orders": "Too many open orders",
+    # Payments (Phase 7, contract v0.5.0): submitting an M-Pesa code.
+    "payment_not_expected": "No payment code expected for this order",
+    "order_already_paid": "Order already paid",
+    "payment_pending": "A payment code is already being checked",
+    "payment_attempts_exhausted": "No more payment codes can be sent for this order",
+    "mpesa_code_used": "M-Pesa code already used",
     "error": "Request failed",
     "server_error": "Something went wrong",
 }

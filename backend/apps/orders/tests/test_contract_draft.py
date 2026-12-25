@@ -147,11 +147,12 @@ def test_contract_v041_has_no_501_and_the_agreed_quote_answers():
     contract = yaml.safe_load(
         (Path(django_settings.BASE_DIR).parent / "shared/contracts/openapi.yaml").read_text()
     )
-    assert contract["info"]["version"] == "0.4.2"
+    assert contract["info"]["version"] == "0.5.0"  # v0.5.0 (Phase 7) keeps all of this
     checkout = [
         operation
         for path, item in contract["paths"].items()
         if path.startswith(("/api/v1/addresses", "/api/v1/delivery/", "/api/v1/orders"))
+        and not path.endswith("/payments")  # Phase 7 B1: 501 until built
         for operation in item.values()
         if isinstance(operation, dict) and "responses" in operation
     ]

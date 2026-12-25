@@ -230,8 +230,9 @@ describe("mock store merge at the 50-line limit (review §18; backend test_merge
     const note = body.warnings.find((w) => w.code === "basket_merged");
     expect(note).toMatchObject({ lines_combined: 1, lines_added: 0, lines_not_merged: 2, quantity_capped: 0 });
     expect(note?.items_not_merged).toEqual([
-      { kind: "product", slug: "item-50", name_en: "Item 50", name_sw: "Kitu 50" },
-      { kind: "product", slug: "item-51", name_en: "Item 51", name_sw: null },
+      // O-14 (contract v0.5.0): the guest's quantity, as the backend test.
+      { kind: "product", slug: "item-50", name_en: "Item 50", name_sw: "Kitu 50", quantity: 3 },
+      { kind: "product", slug: "item-51", name_en: "Item 51", name_sw: null, quantity: 1 },
     ]);
   });
 });
