@@ -1,8 +1,9 @@
 # ruff: noqa: E501  (this file is mostly contract text: error descriptions and examples)
 """Checkout API: addresses, delivery quote and slots, placing and reading orders.
 
-Contract v0.4.1 (shared/documentation/CONTRACTS.md; v0.4.0 agreed 2026-12-17,
-v0.4.1 by the Architect, D-099). Every endpoint is built. All endpoints need a
+Contract v0.5.0 (shared/documentation/CONTRACTS.md; v0.4.0 agreed 2026-12-17,
+v0.4.1 by the Architect, D-099). Every Phase 6 endpoint is built; the Phase 7
+payment endpoint answers 501 until B1 builds it. All endpoints need a
 signed-in customer and CSRF on writes; answers carry ``Cache-Control: private,
 no-store`` (addresses and pins are personal data).
 """
@@ -43,6 +44,7 @@ from .serializers import (
     OrderSummarySerializer,
     PaginatedOrderSummaryListSerializer,
     PlaceOrderSerializer,
+    SubmitPaymentSerializer,
 )
 
 # --- Shared error entries ----------------------------------------------------------
@@ -572,3 +574,135 @@ class OrderDetailView(CheckoutDraftView):
     def get(self, request: Request, reference: str) -> Response:
         order = reads.customer_order(request.user, reference)
         return Response(OrderSerializer(reads.order_data(order)).data)
+
+
+# --- Payments (Phase 7, contract v0.5.0; answers 501 until B1 builds it) -----------
+
+_PAY_400 = (
+    400,
+    "The `Idempotency-Key` header is missing or not a UUID.",
+    [("idempotency_key_invalid", "Send an Idempotency-Key header with a new UUID.", {})],
+)
+_PAY_404 = (
+    404,
+    "Not one of this customer's orders (other customers' references also give 404).",
+    [("not_found", "Not found.", {})],
+)
+_PAY_422 = (
+    422,
+    "The code is not 10 letters and digits after spaces are removed (field `mpesa_code`), "
+    "or the Idempotency-Key was already used by this customer for a different request.",
+    [
+        ("validation_error", "One or more fields are invalid.", {}),
+        (
+            "idempotency_key_reused",
+            "This Idempotency-Key was used for a different payment code.",
+            {},
+        ),
+    ],
+)
+_PAY_409 = (
+    409,
+    "The code cannot be accepted (one code per request, in this order of precedence): "
+    "`payment_not_expected` (a pay-on-delivery order: the rider records the code at the door), "
+    "`order_already_paid`, `payment_pending` (a code for this order is already being checked), "
+    "`payment_attempts_exhausted` (3 codes were rejected; staff will cancel the order), "
+    "`mpesa_code_used` (the code is already on a payment; it never says whose order).",
+    [
+        (
+            "payment_not_expected",
+            "This order is paid on delivery. Give the M-Pesa code to the rider.",
+            {},
+        ),
+        ("order_already_paid", "This order is already paid.", {}),
+        (
+            "payment_pending",
+            "We're already checking a code for this order. We'll let you know soon.",
+            {},
+        ),
+        (
+            "payment_attempts_exhausted",
+            "We couldn't find a payment for this order after 3 codes. Our staff will contact you.",
+            {},
+        ),
+        (
+            "mpesa_code_used",
+            "This M-Pesa code has already been used. Check the code in your M-Pesa message.",
+            {},
+        ),
+    ],
+)
+_PAY_501 = (
+    501,
+    "Not built yet (Phase 7 B1). Contract v0.5.0 documents the agreed behaviour.",
+    [("not_implemented", "This endpoint is not built yet.", {})],
+)
+
+
+class OrderPaymentView(CheckoutDraftView):
+    customer_action_scope = "payment_submit"
+
+    @extend_schema(
+        operation_id="orders_payments_create",
+        summary="Send the M-Pesa code for a pay-now order",
+        description=(
+            "**Contract v0.5.0, answers 501 until Phase 7 B1 builds it.** The customer pays "
+            "the order's `payment_instructions` with Pochi la Biashara and sends the "
+            "confirmation code. Staff check it against the business M-Pesa statement "
+            "(ADR-0012); the API never marks a payment paid by itself.\n\n"
+            "**Outcomes (plan §3.3):**\n"
+            "- `awaiting_payment` and codes left: **201**, the order becomes "
+            "`awaiting_verification` and its payment `awaiting_verification`. The stock hold "
+            "no longer expires while staff check (P7-4).\n"
+            "- The order is `expired` or `cancelled`: the code is still recorded (**201**, "
+            "payment `late`, D-093). It never revives the order; if staff find the money it "
+            "becomes `refund_due`.\n"
+            "- Staff later mark it `paid` (order `confirmed`) or `rejected` (order back to "
+            "`awaiting_payment` with a new 30 minutes, at most 3 codes per order, P7-3).\n\n"
+            "**Idempotency-Key** (required header, UUID, unique per customer), as for "
+            "`POST /orders`: same key and same code → **200** with the order as it is now; "
+            "same key and a different code after that key recorded a payment → 422 "
+            "`idempotency_key_reused`; a refused request records nothing (except that every "
+            "`mpesa_code_used` refusal is listed for staff, without telling the customer whose "
+            'order used it). "Same code" = the code after spaces are removed and letters '
+            "made capital.\n\n"
+            "**All checks, in order:** 401 → 403 CSRF → 429 (10 codes per hour per customer) "
+            "→ 400 `idempotency_key_invalid` → 422 body → 404 order not the customer's → "
+            "(order row locked) existing key: 200 replay / 422 `idempotency_key_reused` → the "
+            "409s below."
+        ),
+        parameters=[
+            OpenApiParameter(
+                "reference", str, OpenApiParameter.PATH, description="e.g. SF-7K3M9QX2."
+            ),
+            OpenApiParameter(
+                "Idempotency-Key",
+                OpenApiTypes.UUID,
+                OpenApiParameter.HEADER,
+                required=True,
+                description="A new UUID each time the customer presses Send; the same one only for an identical retry.",
+            ),
+        ],
+        request=SubmitPaymentSerializer,
+        examples=[
+            OpenApiExample(
+                "A made-up code",
+                value={"mpesa_code": "TEST1234AB"},
+                request_only=True,
+            )
+        ],
+        responses={
+            201: OpenApiResponse(
+                OrderSerializer,
+                description="Code recorded: the order as it is now (normally "
+                "`awaiting_verification`; `expired` or `cancelled` with a `late` payment).",
+            ),
+            200: OpenApiResponse(
+                OrderSerializer, description="Identical retry: the order as it is now."
+            ),
+        },
+        extensions=x_errors(_PAY_400, _AUTH, _CSRF, _PAY_404, _PAY_409, _PAY_422, _RATE, _PAY_501),
+        tags=["orders"],
+    )
+    def post(self, request: Request, reference: str) -> Response:
+        return problem_response(501, "not_implemented", "This endpoint is not built yet.")

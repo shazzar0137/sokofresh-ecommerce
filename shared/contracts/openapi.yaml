@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: SokoFresh API
-  version: 0.4.2
+  version: 0.5.0
   description: REST API for the SokoFresh storefront and rider screens. Generated
     from the Django code by drf-spectacular; do not edit the generated file by hand.
     Sign-in endpoints are provided by django-allauth headless under /_allauth/; they
@@ -1891,6 +1891,251 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+  /api/v1/orders/{reference}/payments:
+    post:
+      operationId: orders_payments_create
+      description: |-
+        **Contract v0.5.0, answers 501 until Phase 7 B1 builds it.** The customer pays the order's `payment_instructions` with Pochi la Biashara and sends the confirmation code. Staff check it against the business M-Pesa statement (ADR-0012); the API never marks a payment paid by itself.
+
+        **Outcomes (plan §3.3):**
+        - `awaiting_payment` and codes left: **201**, the order becomes `awaiting_verification` and its payment `awaiting_verification`. The stock hold no longer expires while staff check (P7-4).
+        - The order is `expired` or `cancelled`: the code is still recorded (**201**, payment `late`, D-093). It never revives the order; if staff find the money it becomes `refund_due`.
+        - Staff later mark it `paid` (order `confirmed`) or `rejected` (order back to `awaiting_payment` with a new 30 minutes, at most 3 codes per order, P7-3).
+
+        **Idempotency-Key** (required header, UUID, unique per customer), as for `POST /orders`: same key and same code → **200** with the order as it is now; same key and a different code after that key recorded a payment → 422 `idempotency_key_reused`; a refused request records nothing (except that every `mpesa_code_used` refusal is listed for staff, without telling the customer whose order used it). "Same code" = the code after spaces are removed and letters made capital.
+
+        **All checks, in order:** 401 → 403 CSRF → 429 (10 codes per hour per customer) → 400 `idempotency_key_invalid` → 422 body → 404 order not the customer's → (order row locked) existing key: 200 replay / 422 `idempotency_key_reused` → the 409s below.
+      summary: Send the M-Pesa code for a pay-now order
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+          format: uuid
+        description: A new UUID each time the customer presses Send; the same one
+          only for an identical retry.
+        required: true
+      - in: path
+        name: reference
+        schema:
+          type: string
+        description: e.g. SF-7K3M9QX2.
+        required: true
+      tags:
+      - orders
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitPaymentRequest'
+            examples:
+              AMade-upCode:
+                value:
+                  mpesa_code: TEST1234AB
+                summary: A made-up code
+        required: true
+      security:
+      - sessionCookie: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: 'Code recorded: the order as it is now (normally `awaiting_verification`;
+            `expired` or `cancelled` with a `late` payment).'
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+          description: 'Identical retry: the order as it is now.'
+        '400':
+          description: The `Idempotency-Key` header is missing or not a UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                idempotency_key_invalid:
+                  value:
+                    type: about:blank
+                    title: Idempotency-Key missing or invalid
+                    status: 400
+                    detail: Send an Idempotency-Key header with a new UUID.
+                    code: idempotency_key_invalid
+                    errors: []
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_authenticated:
+                  value:
+                    type: about:blank
+                    title: Sign-in required
+                    status: 401
+                    detail: Sign in to continue.
+                    code: not_authenticated
+                    errors: []
+        '403':
+          description: CSRF token missing or wrong (send `X-CSRFToken`).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                csrf_failed:
+                  value:
+                    type: about:blank
+                    title: Security token missing or invalid
+                    status: 403
+                    detail: CSRF token missing or incorrect.
+                    code: csrf_failed
+                    errors: []
+        '404':
+          description: Not one of this customer's orders (other customers' references
+            also give 404).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_found:
+                  value:
+                    type: about:blank
+                    title: Not found
+                    status: 404
+                    detail: Not found.
+                    code: not_found
+                    errors: []
+        '409':
+          description: 'The code cannot be accepted (one code per request, in this
+            order of precedence): `payment_not_expected` (a pay-on-delivery order:
+            the rider records the code at the door), `order_already_paid`, `payment_pending`
+            (a code for this order is already being checked), `payment_attempts_exhausted`
+            (3 codes were rejected; staff will cancel the order), `mpesa_code_used`
+            (the code is already on a payment; it never says whose order).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                payment_not_expected:
+                  value:
+                    type: about:blank
+                    title: No payment code expected for this order
+                    status: 409
+                    detail: This order is paid on delivery. Give the M-Pesa code to
+                      the rider.
+                    code: payment_not_expected
+                    errors: []
+                order_already_paid:
+                  value:
+                    type: about:blank
+                    title: Order already paid
+                    status: 409
+                    detail: This order is already paid.
+                    code: order_already_paid
+                    errors: []
+                payment_pending:
+                  value:
+                    type: about:blank
+                    title: A payment code is already being checked
+                    status: 409
+                    detail: We're already checking a code for this order. We'll let
+                      you know soon.
+                    code: payment_pending
+                    errors: []
+                payment_attempts_exhausted:
+                  value:
+                    type: about:blank
+                    title: No more payment codes can be sent for this order
+                    status: 409
+                    detail: We couldn't find a payment for this order after 3 codes.
+                      Our staff will contact you.
+                    code: payment_attempts_exhausted
+                    errors: []
+                mpesa_code_used:
+                  value:
+                    type: about:blank
+                    title: M-Pesa code already used
+                    status: 409
+                    detail: This M-Pesa code has already been used. Check the code
+                      in your M-Pesa message.
+                    code: mpesa_code_used
+                    errors: []
+        '422':
+          description: The code is not 10 letters and digits after spaces are removed
+            (field `mpesa_code`), or the Idempotency-Key was already used by this
+            customer for a different request.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                validation_error:
+                  value:
+                    type: about:blank
+                    title: Validation failed
+                    status: 422
+                    detail: One or more fields are invalid.
+                    code: validation_error
+                    errors: []
+                idempotency_key_reused:
+                  value:
+                    type: about:blank
+                    title: Idempotency-Key already used for a different request
+                    status: 422
+                    detail: This Idempotency-Key was used for a different payment
+                      code.
+                    code: idempotency_key_reused
+                    errors: []
+        '429':
+          description: Too many requests; see `Retry-After`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                rate_limited:
+                  value:
+                    type: about:blank
+                    title: Too many requests
+                    status: 429
+                    detail: Request was throttled. Expected available in 30 seconds.
+                    code: rate_limited
+                    errors: []
+        '501':
+          description: Not built yet (Phase 7 B1). Contract v0.5.0 documents the agreed
+            behaviour.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                not_implemented:
+                  value:
+                    type: about:blank
+                    title: Not built yet
+                    status: 501
+                    detail: This endpoint is not built yet.
+                    code: not_implemented
+                    errors: []
+        4XX:
+          description: Client error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        5XX:
+          description: Server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
   /api/v1/products:
     get:
       operationId: products_list
@@ -2845,6 +3090,11 @@ components:
       - price_kes
       - slug
       - unit_label
+    MethodEnum:
+      enum:
+      - pochi_la_biashara
+      type: string
+      description: '* `pochi_la_biashara` - M-Pesa Pochi la Biashara'
     NotMergedItem:
       type: object
       description: One guest item left out at sign-in (contract v0.3.3, Stage A BE-4).
@@ -2858,10 +3108,16 @@ components:
         name_sw:
           type: string
           nullable: true
+        quantity:
+          type: integer
+          minimum: 1
+          description: How many the guest basket had that were not moved (O-14, v0.5.0),
+            e.g. 3 for "3 × Tomatoes".
       required:
       - kind
       - name_en
       - name_sw
+      - quantity
       - slug
     NullEnum:
       enum:
@@ -2883,8 +3139,9 @@ components:
           format: date-time
           nullable: true
           description: 'Pay now: when the stock hold ends (placement + payment_hold_minutes,
-            A-1); kept after the order moves on. Show a countdown only while status
-            is awaiting_payment. Pay on delivery: null.'
+            A-1); kept after the order moves on. A rejected code gives a new 30 minutes
+            from the rejection (P7-3, v0.5.0), so it can move later. Show a countdown
+            only while status is awaiting_payment. Pay on delivery: null.'
         placed_at:
           type: string
           format: date-time
@@ -2903,11 +3160,34 @@ components:
           items:
             $ref: '#/components/schemas/OrderStatusEvent'
           description: Oldest first; the first is placement.
+        payment:
+          allOf:
+          - $ref: '#/components/schemas/OrderPayment'
+          nullable: true
+          description: 'v0.5.0: the latest M-Pesa code sent for this order, null when
+            none.'
+        payment_attempts_left:
+          type: integer
+          maximum: 3
+          minimum: 0
+          nullable: true
+          description: 'v0.5.0, pay now only (null for pay on delivery): how many
+            more codes the customer may send. Starts at 3; each code staff reject
+            uses one (P7-3).'
+        payment_instructions:
+          allOf:
+          - $ref: '#/components/schemas/PaymentInstructions'
+          nullable: true
+          description: 'v0.5.0: present only while a pay-now order is awaiting_payment
+            and codes are left; otherwise null.'
       required:
       - address
       - delivery
       - history
       - lines
+      - payment
+      - payment_attempts_left
+      - payment_instructions
       - payment_timing
       - placed_at
       - reference
@@ -3033,6 +3313,34 @@ components:
       - name_sw
       - quantity
       - slug
+    OrderPayment:
+      type: object
+      description: The order's latest payment code (v0.5.0).
+      properties:
+        mpesa_code:
+          type: string
+          description: 'As stored: no spaces, capital letters.'
+          pattern: ^[A-Z0-9]{10}$
+        amount_kes:
+          type: integer
+          minimum: 0
+          description: 'The amount to pay: always the order''s total_kes.'
+        status:
+          $ref: '#/components/schemas/PaymentStatusEnum'
+        submitted_at:
+          type: string
+          format: date-time
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When staff marked it paid or rejected; null while checking.
+      required:
+      - amount_kes
+      - decided_at
+      - mpesa_code
+      - status
+      - submitted_at
     OrderSlot:
       type: object
       description: The booked slot, as it was at placement (no availability flag).
@@ -3053,6 +3361,7 @@ components:
     OrderStatusEnum:
       enum:
       - awaiting_payment
+      - awaiting_verification
       - confirmed
       - preparing
       - out_for_delivery
@@ -3062,6 +3371,7 @@ components:
       type: string
       description: |-
         * `awaiting_payment` - Waiting for payment (pay now)
+        * `awaiting_verification` - Payment code sent; staff are checking it (v0.5.0)
         * `confirmed` - Confirmed (pay on delivery)
         * `preparing` - Being prepared
         * `out_for_delivery` - Out for delivery
@@ -3106,8 +3416,23 @@ components:
         total_kes:
           type: integer
           minimum: 0
+        payment_status:
+          nullable: true
+          description: |-
+            v0.5.0: status of the order's latest payment code, null when none.
+
+            * `awaiting_verification` - Code received; staff are checking it
+            * `paid` - Found on the M-Pesa statement with the exact amount
+            * `rejected` - Not found on the M-Pesa statement
+            * `late` - Received after the order expired or was cancelled; checked, never revives it
+            * `refund_due` - Money received for an order that cannot go ahead; we will send it back
+            * `refunded` - The money was sent back
+          oneOf:
+          - $ref: '#/components/schemas/PaymentStatusEnum'
+          - $ref: '#/components/schemas/NullEnum'
       required:
       - item_count
+      - payment_status
       - payment_timing
       - placed_at
       - reference
@@ -3261,6 +3586,50 @@ components:
           maximum: 99
           minimum: 1
           description: New quantity (remove the line for 0).
+    PaymentInstructions:
+      type: object
+      description: How to pay a pay-now order with Pochi la Biashara (ADR-0012, v0.5.0).
+      properties:
+        method:
+          $ref: '#/components/schemas/MethodEnum'
+        pochi_number:
+          type: string
+          description: The business's Pochi la Biashara number (10 digits).
+          pattern: ^0[17][0-9]{8}$
+        pochi_name:
+          type: string
+          description: The name M-Pesa shows for that number.
+        amount_kes:
+          type: integer
+          minimum: 0
+          description: 'Pay exactly this: the order''s total_kes.'
+        account_reference:
+          type: string
+          description: The order reference, for the customer to keep with the M-Pesa
+            message.
+          pattern: ^SF-[0-9A-HJKMNP-TV-Z]{8}$
+      required:
+      - account_reference
+      - amount_kes
+      - method
+      - pochi_name
+      - pochi_number
+    PaymentStatusEnum:
+      enum:
+      - awaiting_verification
+      - paid
+      - rejected
+      - late
+      - refund_due
+      - refunded
+      type: string
+      description: |-
+        * `awaiting_verification` - Code received; staff are checking it
+        * `paid` - Found on the M-Pesa statement with the exact amount
+        * `rejected` - Not found on the M-Pesa statement
+        * `late` - Received after the order expired or was cancelled; checked, never revives it
+        * `refund_due` - Money received for an order that cannot go ahead; we will send it back
+        * `refunded` - The money was sent back
     PaymentTimingEnum:
       enum:
       - pay_now
@@ -3661,6 +4030,18 @@ components:
       - support_phone
       - tagline
       - whatsapp_phone
+    SubmitPaymentRequest:
+      type: object
+      properties:
+        mpesa_code:
+          type: string
+          minLength: 1
+          description: The M-Pesa confirmation code from the customer's message. Spaces
+            are removed and letters made capital before it is checked, so `test 1234ab`
+            is `TEST1234AB`; after that it must be exactly 10 letters and digits.
+          maxLength: 40
+      required:
+      - mpesa_code
     TileToneEnum:
       enum:
       - green
@@ -3779,6 +4160,11 @@ components:
           - slot_unavailable
           - price_changed
           - too_many_open_orders
+          - payment_not_expected
+          - order_already_paid
+          - payment_pending
+          - payment_attempts_exhausted
+          - mpesa_code_used
           - error
           - server_error
           description: Stable machine-readable error code (switch on this, not on

@@ -472,6 +472,8 @@ def merge_guest_basket(request, user) -> dict[str, int] | None:
                         "slug": item.slug,
                         "name_en": item.name_en,
                         "name_sw": item.name_sw or None,
+                        # O-14 (v0.5.0): "3 × Tomatoes".
+                        "quantity": gl.quantity,
                     }
                 )
 
@@ -569,11 +571,18 @@ def build_view(basket: Basket | None, request=None) -> BasketView:
     if request is not None:
         notice = request.session.pop(MERGE_NOTICE_SESSION_KEY, None)
         if notice:
-            # A notice stored before contract v0.3.3 held bare slugs.
+            # A notice stored before contract v0.3.3 held bare slugs, and one
+            # stored before v0.5.0 has no quantity (O-14): count it as one.
             notice["items_not_merged"] = [
-                entry
+                {"quantity": 1, **entry}
                 if isinstance(entry, dict)
-                else {"kind": "product", "slug": entry, "name_en": entry, "name_sw": None}
+                else {
+                    "kind": "product",
+                    "slug": entry,
+                    "name_en": entry,
+                    "name_sw": None,
+                    "quantity": 1,
+                }
                 for entry in notice.get("items_not_merged") or []
             ]
             warnings.append({"code": "basket_merged", **notice})

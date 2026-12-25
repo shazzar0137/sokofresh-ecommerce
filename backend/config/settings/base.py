@@ -254,6 +254,8 @@ REST_FRAMEWORK = {
         # and a slot place, so one account cannot hold everything. Refused attempts
         # count too.
         "order_place": env("DJANGO_THROTTLE_ORDER_PLACE", default="10/hour"),
+        # M-Pesa codes sent per customer (Phase 7, contract v0.5.0).
+        "payment_submit": env("DJANGO_THROTTLE_PAYMENT_SUBMIT", default="10/hour"),
         # Public catalogue reads (Phase 4). Server-rendered storefront pages share
         # the Next.js server's IP address, so this per-IP limit is higher (KI-022).
         "catalogue": env("DJANGO_THROTTLE_CATALOGUE", default="600/min"),
@@ -274,7 +276,7 @@ SPECTACULAR_SETTINGS = {
         "they are not in this file. Their paths, payloads and errors are documented "
         "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.4.2",
+    "VERSION": "0.5.0",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
@@ -284,6 +286,9 @@ SPECTACULAR_SETTINGS = {
         "BasketLineKindEnum": ["product", "meal_kit"],
         # Orders (v0.4.0).
         "OrderStatusEnum": "apps.orders.serializers.ORDER_STATUSES",
+        # Payments (v0.5.0).
+        "PaymentStatusEnum": "apps.orders.serializers.PAYMENT_STATUSES",
+        "PaymentMethodEnum": ["pochi_la_biashara"],
         "SourceKindEnum": "apps.catalogue.models.Source.Kind",
         "DeliveryModeEnum": "apps.delivery.models.DeliveryZone.Mode",
         "DeliveryCountyEnum": "apps.delivery.models.DeliveryZone.County",

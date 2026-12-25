@@ -351,6 +351,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orders/{reference}/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the M-Pesa code for a pay-now order
+         * @description **Contract v0.5.0, answers 501 until Phase 7 B1 builds it.** The customer pays the order's `payment_instructions` with Pochi la Biashara and sends the confirmation code. Staff check it against the business M-Pesa statement (ADR-0012); the API never marks a payment paid by itself.
+         *
+         *     **Outcomes (plan §3.3):**
+         *     - `awaiting_payment` and codes left: **201**, the order becomes `awaiting_verification` and its payment `awaiting_verification`. The stock hold no longer expires while staff check (P7-4).
+         *     - The order is `expired` or `cancelled`: the code is still recorded (**201**, payment `late`, D-093). It never revives the order; if staff find the money it becomes `refund_due`.
+         *     - Staff later mark it `paid` (order `confirmed`) or `rejected` (order back to `awaiting_payment` with a new 30 minutes, at most 3 codes per order, P7-3).
+         *
+         *     **Idempotency-Key** (required header, UUID, unique per customer), as for `POST /orders`: same key and same code → **200** with the order as it is now; same key and a different code after that key recorded a payment → 422 `idempotency_key_reused`; a refused request records nothing (except that every `mpesa_code_used` refusal is listed for staff, without telling the customer whose order used it). "Same code" = the code after spaces are removed and letters made capital.
+         *
+         *     **All checks, in order:** 401 → 403 CSRF → 429 (10 codes per hour per customer) → 400 `idempotency_key_invalid` → 422 body → 404 order not the customer's → (order row locked) existing key: 200 replay / 422 `idempotency_key_reused` → the 409s below.
+         */
+        post: operations["orders_payments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/products": {
         parameters: {
             query?: never;
@@ -727,12 +756,19 @@ export interface components {
             readonly unit_label: string;
             readonly price_kes: number;
         };
+        /**
+         * @description * `pochi_la_biashara` - M-Pesa Pochi la Biashara
+         * @enum {string}
+         */
+        MethodEnum: "pochi_la_biashara";
         /** @description One guest item left out at sign-in (contract v0.3.3, Stage A BE-4). */
         NotMergedItem: {
             kind: components["schemas"]["BasketLineKindEnum"];
             slug: string;
             name_en: string;
             name_sw: string | null;
+            /** @description How many the guest basket had that were not moved (O-14, v0.5.0), e.g. 3 for "3 × Tomatoes". */
+            quantity: number;
         };
         /** @enum {unknown} */
         NullEnum: null;
@@ -743,7 +779,7 @@ export interface components {
             payment_timing: components["schemas"]["PaymentTimingEnum"];
             /**
              * Format: date-time
-             * @description Pay now: when the stock hold ends (placement + payment_hold_minutes, A-1); kept after the order moves on. Show a countdown only while status is awaiting_payment. Pay on delivery: null.
+             * @description Pay now: when the stock hold ends (placement + payment_hold_minutes, A-1); kept after the order moves on. A rejected code gives a new 30 minutes from the rejection (P7-3, v0.5.0), so it can move later. Show a countdown only while status is awaiting_payment. Pay on delivery: null.
              */
             reserved_until: string | null;
             /** Format: date-time */
@@ -754,6 +790,12 @@ export interface components {
             totals: components["schemas"]["OrderTotals"];
             /** @description Oldest first; the first is placement. */
             history: components["schemas"]["OrderStatusEvent"][];
+            /** @description v0.5.0: the latest M-Pesa code sent for this order, null when none. */
+            payment: components["schemas"]["OrderPayment"] | null;
+            /** @description v0.5.0, pay now only (null for pay on delivery): how many more codes the customer may send. Starts at 3; each code staff reject uses one (P7-3). */
+            payment_attempts_left: number | null;
+            /** @description v0.5.0: present only while a pay-now order is awaiting_payment and codes are left; otherwise null. */
+            payment_instructions: components["schemas"]["PaymentInstructions"] | null;
         };
         /**
          * @description Snapshot of the delivery address at placement (editing or deleting the saved
@@ -802,6 +844,21 @@ export interface components {
             /** @description Units per one kit. */
             quantity: number;
         };
+        /** @description The order's latest payment code (v0.5.0). */
+        OrderPayment: {
+            /** @description As stored: no spaces, capital letters. */
+            mpesa_code: string;
+            /** @description The amount to pay: always the order's total_kes. */
+            amount_kes: number;
+            status: components["schemas"]["PaymentStatusEnum"];
+            /** Format: date-time */
+            submitted_at: string;
+            /**
+             * Format: date-time
+             * @description When staff marked it paid or rejected; null while checking.
+             */
+            decided_at: string | null;
+        };
         /** @description The booked slot, as it was at placement (no availability flag). */
         OrderSlot: {
             /** Format: date */
@@ -813,6 +870,7 @@ export interface components {
         };
         /**
          * @description * `awaiting_payment` - Waiting for payment (pay now)
+         *     * `awaiting_verification` - Payment code sent; staff are checking it (v0.5.0)
          *     * `confirmed` - Confirmed (pay on delivery)
          *     * `preparing` - Being prepared
          *     * `out_for_delivery` - Out for delivery
@@ -821,7 +879,7 @@ export interface components {
          *     * `expired` - Expired (not paid in time)
          * @enum {string}
          */
-        OrderStatusEnum: "awaiting_payment" | "confirmed" | "preparing" | "out_for_delivery" | "delivered" | "cancelled" | "expired";
+        OrderStatusEnum: "awaiting_payment" | "awaiting_verification" | "confirmed" | "preparing" | "out_for_delivery" | "delivered" | "cancelled" | "expired";
         /** @description What the customer sees of the history: status and time only (no staff notes). */
         OrderStatusEvent: {
             status: components["schemas"]["OrderStatusEnum"];
@@ -842,6 +900,17 @@ export interface components {
             /** @description Sum of line quantities. */
             item_count: number;
             total_kes: number;
+            /**
+             * @description v0.5.0: status of the order's latest payment code, null when none.
+             *
+             *     * `awaiting_verification` - Code received; staff are checking it
+             *     * `paid` - Found on the M-Pesa statement with the exact amount
+             *     * `rejected` - Not found on the M-Pesa statement
+             *     * `late` - Received after the order expired or was cancelled; checked, never revives it
+             *     * `refund_due` - Money received for an order that cannot go ahead; we will send it back
+             *     * `refunded` - The money was sent back
+             */
+            payment_status: (components["schemas"]["PaymentStatusEnum"] | components["schemas"]["NullEnum"]) | null;
         };
         /** @description A placed order's totals (never null). */
         OrderTotals: {
@@ -916,6 +985,28 @@ export interface components {
             /** @description New quantity (remove the line for 0). */
             quantity?: number;
         };
+        /** @description How to pay a pay-now order with Pochi la Biashara (ADR-0012, v0.5.0). */
+        PaymentInstructions: {
+            method: components["schemas"]["MethodEnum"];
+            /** @description The business's Pochi la Biashara number (10 digits). */
+            pochi_number: string;
+            /** @description The name M-Pesa shows for that number. */
+            pochi_name: string;
+            /** @description Pay exactly this: the order's total_kes. */
+            amount_kes: number;
+            /** @description The order reference, for the customer to keep with the M-Pesa message. */
+            account_reference: string;
+        };
+        /**
+         * @description * `awaiting_verification` - Code received; staff are checking it
+         *     * `paid` - Found on the M-Pesa statement with the exact amount
+         *     * `rejected` - Not found on the M-Pesa statement
+         *     * `late` - Received after the order expired or was cancelled; checked, never revives it
+         *     * `refund_due` - Money received for an order that cannot go ahead; we will send it back
+         *     * `refunded` - The money was sent back
+         * @enum {string}
+         */
+        PaymentStatusEnum: "awaiting_verification" | "paid" | "rejected" | "late" | "refund_due" | "refunded";
         /**
          * @description * `pay_now` - Pay now
          *     * `pay_on_delivery` - Pay on delivery
@@ -1054,6 +1145,10 @@ export interface components {
             /** @description True while sample records from the demo seed are on sale (products, meal kits or delivery areas). The storefront shows its demo notice when true (FB-2). */
             readonly has_demo_data: boolean;
         };
+        SubmitPaymentRequest: {
+            /** @description The M-Pesa confirmation code from the customer's message. Spaces are removed and letters made capital before it is checked, so `test 1234ab` is `TEST1234AB`; after that it must be exactly 10 letters and digits. */
+            mpesa_code: string;
+        };
         /**
          * @description * `green` - Green
          *     * `rose` - Rose
@@ -1104,7 +1199,7 @@ export interface components {
              * @example validation_error
              * @enum {string}
              */
-            code: "validation_error" | "malformed_request" | "not_authenticated" | "authentication_failed" | "permission_denied" | "not_found" | "method_not_allowed" | "not_acceptable" | "unsupported_media_type" | "rate_limited" | "csrf_failed" | "bad_request" | "service_unavailable" | "item_unavailable" | "insufficient_stock" | "quantity_limit" | "basket_full" | "not_implemented" | "address_limit" | "address_outside_zone" | "geo_unavailable" | "basket_empty" | "idempotency_key_invalid" | "idempotency_key_reused" | "zone_unavailable" | "payment_timing_unavailable" | "out_of_stock" | "slot_full" | "slot_unavailable" | "price_changed" | "too_many_open_orders" | "error" | "server_error";
+            code: "validation_error" | "malformed_request" | "not_authenticated" | "authentication_failed" | "permission_denied" | "not_found" | "method_not_allowed" | "not_acceptable" | "unsupported_media_type" | "rate_limited" | "csrf_failed" | "bad_request" | "service_unavailable" | "item_unavailable" | "insufficient_stock" | "quantity_limit" | "basket_full" | "not_implemented" | "address_limit" | "address_outside_zone" | "geo_unavailable" | "basket_empty" | "idempotency_key_invalid" | "idempotency_key_reused" | "zone_unavailable" | "payment_timing_unavailable" | "out_of_stock" | "slot_full" | "slot_unavailable" | "price_changed" | "too_many_open_orders" | "payment_not_expected" | "order_already_paid" | "payment_pending" | "payment_attempts_exhausted" | "mpesa_code_used" | "error" | "server_error";
             errors: components["schemas"]["FieldError"][];
             /**
              * @description Only on `quantity_limit` (always) and `insufficient_stock` (basket): the most this line can hold now. On `insufficient_stock` it is given only when every product involved is sold out or at/below its low-stock number (D-079); otherwise absent. Absent on other errors.
@@ -2478,6 +2573,135 @@ export interface operations {
             };
             /** @description Too many requests; see `Retry-After`. */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Client error */
+            "4XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Server error */
+            "5XX": {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+        };
+    };
+    orders_payments_create: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A new UUID each time the customer presses Send; the same one only for an identical retry. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description e.g. SF-7K3M9QX2. */
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubmitPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description Identical retry: the order as it is now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Code recorded: the order as it is now (normally `awaiting_verification`; `expired` or `cancelled` with a `late` payment). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description The `Idempotency-Key` header is missing or not a UUID. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description CSRF token missing or wrong (send `X-CSRFToken`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not one of this customer's orders (other customers' references also give 404). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The code cannot be accepted (one code per request, in this order of precedence): `payment_not_expected` (a pay-on-delivery order: the rider records the code at the door), `order_already_paid`, `payment_pending` (a code for this order is already being checked), `payment_attempts_exhausted` (3 codes were rejected; staff will cancel the order), `mpesa_code_used` (the code is already on a payment; it never says whose order). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description The code is not 10 letters and digits after spaces are removed (field `mpesa_code`), or the Idempotency-Key was already used by this customer for a different request. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Too many requests; see `Retry-After`. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetail"];
+                };
+            };
+            /** @description Not built yet (Phase 7 B1). Contract v0.5.0 documents the agreed behaviour. */
+            501: {
                 headers: {
                     [name: string]: unknown;
                 };
