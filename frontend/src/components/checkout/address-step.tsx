@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 
 import { ErrorState } from "@/components/common/error-state";
 import { LoadingState } from "@/components/common/states";
@@ -10,8 +10,10 @@ import type { ZoneModel } from "@/features/catalogue/mappers";
 import type { Address } from "@/features/checkout/checkout-api";
 import { ADDRESSES_QUERY_KEY, useAddresses } from "@/features/checkout/checkout-queries";
 
-import { AddressForm } from "./address-form";
 import { Notice } from "./notice";
+
+/** The new-address form loads when it is needed: at once with no saved address, else on "Add a new address" (D-102). */
+const AddressForm = lazy(() => import("./address-form").then((m) => ({ default: m.AddressForm })));
 
 export interface AddressStepProps {
   zones: readonly ZoneModel[];
@@ -30,11 +32,13 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
   const [adding, setAdding] = useState(false);
   const [missingChoice, setMissingChoice] = useState(false);
   /** Opening or cancelling the form removes the pressed button, so focus moves to what replaced it. */
-  const moveFocus = useRef<"form" | "add" | null>(null);
-  const focusOnArrival = (what: "form" | "add") => (el: HTMLElement | null) => {
+  const moveFocus = useRef<"add" | null>(null);
+  /** The form loads on demand, so it focuses its own heading once it is there (WCAG 2.4.3). */
+  const [focusForm, setFocusForm] = useState(false);
+  const focusOnArrival = (what: "add") => (el: HTMLElement | null) => {
     if (!el || moveFocus.current !== what) return;
     moveFocus.current = null;
-    (what === "form" ? el.querySelector<HTMLElement>("h3") : el)?.focus();
+    el.focus();
   };
 
   if (addresses.isPending) return <LoadingState label="Loading your addresses" rows={2} />;
@@ -84,10 +88,12 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
       ) : null}
 
       {showForm ? (
-        <div ref={focusOnArrival("form")}>
+        <div>
+          <Suspense fallback={<LoadingState label="Loading the address form" rows={2} />}>
           <AddressForm
             zones={zones}
             initialZone={basketZone}
+            focusHeading={focusForm}
             onCancel={
               list.length > 0
                 ? () => {
@@ -103,6 +109,7 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
               onContinue(saved);
             }}
           />
+          </Suspense>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -129,7 +136,7 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
               size="lg"
               variant="outline"
               onClick={() => {
-                moveFocus.current = "form";
+                setFocusForm(true);
                 setAdding(true);
               }}
             >

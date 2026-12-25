@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ShoppingBasket } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ErrorState } from "@/components/common/error-state";
 import { EmptyState, LoadingState } from "@/components/common/states";
@@ -20,10 +20,13 @@ import { navigateFully } from "@/features/authentication/full-navigation";
 import { ApiError } from "@/api/errors";
 
 import { AddressStep } from "./address-step";
-import { DeliveryStep } from "./delivery-step";
-import { PaymentStep } from "./payment-step";
 import { Notice } from "./notice";
-import { ReviewStep, type AttemptStore, type BackTo, type ReviewItem } from "./review-step";
+import type { AttemptStore, BackTo, ReviewItem } from "./review-step";
+
+// The later steps load when the customer reaches them (D-102: not part of the first view).
+const DeliveryStep = lazy(() => import("./delivery-step").then((m) => ({ default: m.DeliveryStep })));
+const PaymentStep = lazy(() => import("./payment-step").then((m) => ({ default: m.PaymentStep })));
+const ReviewStep = lazy(() => import("./review-step").then((m) => ({ default: m.ReviewStep })));
 
 type Step = "address" | "delivery" | "payment" | "review";
 
@@ -300,7 +303,7 @@ function CustomerCheckout({ session, mayHaveOrdered, onUnresolved, zones, paymen
             {state === "current" ? (
               <div className="mt-4 flex flex-col gap-4">
                 {shownNotices[current] ? <Notice id="checkout-step-notice" tone="warning" title={shownNotices[current]} /> : null}
-                {body(current)}
+                <Suspense fallback={<LoadingState label={`Loading ${TITLES[current].toLowerCase()}`} rows={2} />}>{body(current)}</Suspense>
               </div>
             ) : null}
           </li>

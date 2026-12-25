@@ -18,6 +18,7 @@ import { MOCK_SMS_CODE } from "@/mocks/fixtures/store";
 import { mockCheckout, mockStore } from "@/mocks/handlers";
 import { server } from "@/mocks/node";
 
+import { mapButton } from "../support/map";
 import { renderWithQuery, setCsrfCookie } from "../support/render";
 
 /**
@@ -59,8 +60,9 @@ async function toReview(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole("radio", { name: /Green Court/ }));
   await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
   await user.click(await screen.findByRole("button", { name: "Continue to payment" }));
-  await user.click(screen.getByRole("radio", { name: /Pay on delivery/ }));
+  await user.click(await screen.findByRole("radio", { name: /Pay on delivery/ }));
   await user.click(screen.getByRole("button", { name: "Review your order" }));
+  await screen.findByRole("button", { name: "Place order" }); // the step loads on demand (D-102)
 }
 
 beforeEach(() => {
@@ -261,7 +263,7 @@ describe("Keyboard focus", () => {
     const user = userEvent.setup();
     renderWithQuery(<AddressStep zones={zones} basketZone={null} selected={null} notice={null} onContinue={vi.fn()} />);
     await user.click(await screen.findByRole("button", { name: "Add a new address" }));
-    expect(screen.getByRole("heading", { name: "New delivery address" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "New delivery address" })).toHaveFocus());
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("button", { name: "Add a new address" })).toHaveFocus();
   });
@@ -291,7 +293,7 @@ describe("Words that match what the shop can do", () => {
     const user = userEvent.setup();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
     await user.type(screen.getByLabelText("Address for the rider"), "Plot 3");
-    await user.click(await screen.findByRole("button", { name: "Pin in nairobi" }));
+    await user.click(await mapButton(user, "Pin in nairobi"));
     await user.click(screen.getByRole("checkbox"));
     await user.click(screen.getByRole("button", { name: "Save address" }));
     expect(await screen.findByText("You already have 20 saved addresses.")).toBeVisible();
