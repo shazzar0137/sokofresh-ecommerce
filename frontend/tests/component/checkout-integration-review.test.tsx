@@ -227,11 +227,23 @@ describe("Connection and people changing", () => {
 });
 
 describe("Keyboard focus", () => {
-  it("only the pin is missing: the first press moves focus to the pin message", async () => {
+  it("only the pin is missing, map closed: focus goes to the map button, which reads the message (F0 review L1)", async () => {
     signIn();
     const user = userEvent.setup();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
     await user.type(screen.getByLabelText("Address for the rider"), "Plot 3");
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+    const open = screen.getByRole("button", { name: "Set the pin on the map" });
+    await waitFor(() => expect(open).toHaveFocus());
+    expect(open).toHaveAccessibleDescription(/Place the pin on the map where we should deliver\./);
+  });
+
+  it("only the pin is missing, map open: the first press moves focus to the pin message", async () => {
+    signIn();
+    const user = userEvent.setup();
+    renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
+    await user.type(screen.getByLabelText("Address for the rider"), "Plot 3");
+    await mapButton(user, "Pin in nairobi"); // opens the map, no pin yet
     await user.click(screen.getByRole("button", { name: "Save address" }));
     await waitFor(() => expect(screen.getByText("Place the pin on the map where we should deliver.")).toHaveFocus());
   });

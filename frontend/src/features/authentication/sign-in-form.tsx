@@ -42,6 +42,12 @@ function useCheckedField(check: (value: string) => { error: string } | object, r
   const [tried, setTried] = useState(false);
   // Stable, so effects that focus the field run only when their step changes.
   const focus = useCallback(() => ref.current?.focus(), [ref]);
+  // A failed try focuses the field after its message is on the page, so a screen
+  // reader reads the message with the field (review F0 accessibility L2).
+  const [focusRequest, setFocusRequest] = useState(0);
+  useEffect(() => {
+    if (focusRequest > 0) focus();
+  }, [focusRequest, focus]);
   const errorOf = (v: string) => {
     const result = check(v);
     return "error" in result ? (result.error as string) : undefined;
@@ -59,14 +65,14 @@ function useCheckedField(check: (value: string) => { error: string } | object, r
       setTried(true);
       const message = errorOf(value);
       setError(message);
-      if (message) ref.current?.focus();
+      if (message) setFocusRequest((n) => n + 1);
       return !message;
     },
     /** A message from the server about this field. */
     fail(message: string) {
       setTried(true);
       setError(message);
-      ref.current?.focus();
+      setFocusRequest((n) => n + 1);
     },
     focus,
     reset() {

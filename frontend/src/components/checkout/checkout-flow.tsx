@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ShoppingBasket } from "lucide-react";
 import Link from "next/link";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ErrorState } from "@/components/common/error-state";
 import { EmptyState, LoadingState } from "@/components/common/states";
@@ -20,20 +20,24 @@ import { navigateFully } from "@/features/authentication/full-navigation";
 import { ApiError } from "@/api/errors";
 
 import { AddressStep } from "./address-step";
-import { CheckoutLoadError } from "./load-error";
 import { Notice } from "./notice";
+import { LoadFailed, onDemand } from "./on-demand";
 import type { AttemptStore, BackTo, ReviewItem } from "./review-step";
 
 // The later steps load when the customer reaches them (D-102: not part of the first view).
-const DeliveryStep = lazy(() => import("./delivery-step").then((m) => ({ default: m.DeliveryStep })));
-const PaymentStep = lazy(() => import("./payment-step").then((m) => ({ default: m.PaymentStep })));
-const ReviewStep = lazy(() => import("./review-step").then((m) => ({ default: m.ReviewStep })));
+// Each starts downloading after the tap before it, so it is usually there in time.
+const DeliveryStep = onDemand(() => import("./delivery-step").then((m) => m.DeliveryStep));
+const PaymentStep = onDemand(() => import("./payment-step").then((m) => m.PaymentStep));
+const ReviewStep = onDemand(() => import("./review-step").then((m) => m.ReviewStep));
+const QuoteError = onDemand(() => import("./quote-error").then((m) => m.QuoteError));
 
 type Step = "address" | "delivery" | "payment" | "review";
 
 
 const ORDER: Step[] = ["address", "delivery", "payment", "review"];
 const TITLES: Record<Step, string> = { address: "Delivery address", delivery: "Delivery time", payment: "Payment", review: "Review and place order" };
+/** Read by screen readers while a step's code downloads. */
+const LOADING: Record<Step, string> = { address: "Loading your addresses", delivery: "Loading delivery times", payment: "Loading payment options", review: "Loading your order review" };
 
 export interface CheckoutFlowProps {
   zones: readonly ZoneModel[];
@@ -214,6 +218,8 @@ function CustomerCheckout({ session, mayHaveOrdered, onUnresolved, zones, paymen
               // old data or error kept), so a repeated answer is handled, and focused, like a new one.
               else if (quote.isError) void queryClient.resetQueries({ queryKey: quoteQueryKey(chosen.id) });
               setAddress(chosen);
+              DeliveryStep.preload(); // while the delivery check runs
+              PaymentStep.preload();
               goTo("delivery");
             }}
           />
@@ -229,6 +235,7 @@ function CustomerCheckout({ session, mayHaveOrdered, onUnresolved, zones, paymen
             notice={null}
             onContinue={(chosen) => {
               setSlotId(chosen);
+              ReviewStep.preload();
               goTo("payment");
             }}
           />
@@ -304,7 +311,9 @@ function CustomerCheckout({ session, mayHaveOrdered, onUnresolved, zones, paymen
             {state === "current" ? (
               <div className="mt-4 flex flex-col gap-4">
                 {shownNotices[current] ? <Notice id="checkout-step-notice" tone="warning" title={shownNotices[current]} /> : null}
-                <Suspense fallback={<LoadingState label={`Loading ${TITLES[current].toLowerCase()}`} rows={2} />}>{body(current)}</Suspense>
+                <LoadFailed>
+                  <Suspense fallback={<LoadingState label={LOADING[current]} rows={2} />}>{body(current)}</Suspense>
+                </LoadFailed>
               </div>
             ) : null}
           </li>
@@ -312,33 +321,4 @@ function CustomerCheckout({ session, mayHaveOrdered, onUnresolved, zones, paymen
       })}
     </ol>
   );
-}
-
-function QuoteError({ error, onRetry, onChangeAddress }: { error: unknown; onRetry: () => void; onChangeAddress: () => void }) {
-  const code = error instanceof ApiError ? error.code : null;
-  if (code === "zone_unavailable") {
-    return (
-      <div role="alert" className="flex flex-col items-start gap-3">
-        <p className="text-body text-ink">We don’t deliver to this address’s area right now.</p>
-        <Button variant="outline" onClick={onChangeAddress}>
-          Choose another address
-        </Button>
-      </div>
-    );
-  }
-  if (code === "basket_empty") {
-    return (
-      <p role="alert" className="text-body text-ink">
-        Your basket is empty.{" "}
-        <a href="/shop" className="font-semibold text-brand underline underline-offset-2">
-          Go to the shop
-        </a>
-        . Just placed an order?{" "}
-        <Link href="/orders" prefetch={false} className="font-semibold text-brand underline underline-offset-2">
-          See your orders
-        </Link>
-      </p>
-    );
-  }
-  return <CheckoutLoadError title="We couldn’t check delivery for this address" error={error} onRetry={onRetry} />;
 }

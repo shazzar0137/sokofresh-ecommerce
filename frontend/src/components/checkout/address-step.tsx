@@ -1,7 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useRef, useState } from "react";
+import { Suspense, useRef, useState, useTransition } from "react";
 
 import { LoadingState } from "@/components/common/states";
 import { Button } from "@/components/ui/button";
@@ -11,9 +11,10 @@ import { ADDRESSES_QUERY_KEY, useAddresses } from "@/features/checkout/checkout-
 
 import { CheckoutLoadError } from "./load-error";
 import { Notice } from "./notice";
+import { LoadFailed, onDemand } from "./on-demand";
 
 /** The new-address form loads when it is needed: at once with no saved address, else on "Add a new address" (D-102). */
-const AddressForm = lazy(() => import("./address-form").then((m) => ({ default: m.AddressForm })));
+const AddressForm = onDemand(() => import("./address-form").then((m) => m.AddressForm));
 
 export interface AddressStepProps {
   zones: readonly ZoneModel[];
@@ -35,6 +36,9 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
   const moveFocus = useRef<"add" | null>(null);
   /** The form loads on demand, so it focuses its own heading once it is there (WCAG 2.4.3). */
   const [focusForm, setFocusForm] = useState(false);
+  // "Add a new address" waits for the form's code with the button still there and focused,
+  // so focus never drops to the page while it downloads (review F0 accessibility M2).
+  const [opening, startOpening] = useTransition();
   const focusOnArrival = (what: "add") => (el: HTMLElement | null) => {
     if (!el || moveFocus.current !== what) return;
     moveFocus.current = null;
@@ -89,7 +93,8 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
 
       {showForm ? (
         <div>
-          <Suspense fallback={<LoadingState label="Loading the address form" rows={2} />}>
+          <LoadFailed>
+            <Suspense fallback={<LoadingState label="Loading the address form" rows={2} />}>
           <AddressForm
             zones={zones}
             initialZone={basketZone}
@@ -109,7 +114,8 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
               onContinue(saved);
             }}
           />
-          </Suspense>
+            </Suspense>
+          </LoadFailed>
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -135,9 +141,16 @@ export function AddressStep({ zones, basketZone, selected, notice, onContinue }:
               ref={focusOnArrival("add")}
               size="lg"
               variant="outline"
+              aria-disabled={opening || undefined}
+              aria-busy={opening || undefined}
+              onPointerEnter={AddressForm.preload}
+              onFocus={AddressForm.preload}
               onClick={() => {
-                setFocusForm(true);
-                setAdding(true);
+                if (opening) return;
+                startOpening(() => {
+                  setFocusForm(true);
+                  setAdding(true);
+                });
               }}
             >
               Add a new address

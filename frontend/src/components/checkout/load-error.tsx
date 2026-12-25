@@ -11,8 +11,8 @@ export function CheckoutLoadError({ title, error, onRetry }: { title: string; er
   if (error instanceof ApiError && error.code === "not_authenticated") {
     return (
       <ErrorState
-        title="Please sign in again"
-        message="Your sign-in has ended. Your basket is saved: sign in to finish your order."
+        title="You’ve been signed out"
+        message="Your basket is kept. Sign in again to finish your order."
         headingLevel={3}
         action={
           <a href={signInHref("/checkout")} className="inline-flex min-h-12 items-center rounded-control bg-brand px-6 font-semibold text-brand-foreground">

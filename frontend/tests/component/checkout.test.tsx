@@ -93,7 +93,7 @@ describe("AddressForm: the map opens on a tap (D-102, F0)", () => {
     const user = userEvent.setup();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
     const open = screen.getByRole("button", { name: "Set the pin on the map" });
-    expect(open).toHaveAccessibleDescription(/rider finds you by the pin/i);
+    expect(open).toHaveAccessibleDescription(/rider uses the pin to find you/i);
     expect(screen.queryByRole("button", { name: "Pin in nairobi" })).not.toBeInTheDocument();
     await user.click(open);
     expect(screen.getByRole("group", { name: "Map for the delivery pin" })).toHaveFocus();
@@ -101,26 +101,30 @@ describe("AddressForm: the map opens on a tap (D-102, F0)", () => {
     expect(screen.queryByRole("button", { name: "Set the pin on the map" })).not.toBeInTheDocument();
   });
 
-  it("saving with no pin says so next to the map button and focuses the message", async () => {
+  it("saving with no pin says so and focuses the map button, which reads the message", async () => {
     signIn();
     const user = userEvent.setup();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
     await user.type(screen.getByLabelText("Address for the rider"), "Green Court");
     await user.click(screen.getByRole("button", { name: "Save address" }));
-    expect(screen.getByText("Place the pin on the map where we should deliver.")).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Set the pin on the map" })).toBeVisible();
+    expect(screen.getByText("Place the pin on the map where we should deliver.")).toBeVisible();
+    const open = screen.getByRole("button", { name: "Set the pin on the map" });
+    expect(open).toHaveFocus();
+    expect(open).toHaveAccessibleDescription(/Place the pin on the map where we should deliver\./);
   });
 
-  it("says plainly when the pin is placed and when it moves (KI-049)", async () => {
+  it("shows plainly when the pin is placed and when it moves, until the box is ticked (KI-049)", async () => {
     signIn();
     const user = userEvent.setup();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Set the pin on the map" }));
     await user.click(await mapButton(user, "Pin in nairobi"));
-    const placed = screen.getByText("Pin placed. Check it is where the rider should come, then tick the box below.");
+    const placed = screen.getByText("Pin placed. Check that it is where the rider should come, then tick the box below.");
     expect(placed).toBeVisible();
-    expect(placed.closest('[role="status"]')).not.toBeNull(); // read out when it changes
+    // Shown, not a live region: the map itself announces each move (review F0 a11y M1).
+    expect(placed.closest('[role="status"], [aria-live]')).toBeNull();
     await user.click(screen.getByRole("checkbox", { name: "The pin is where the rider should come." }));
+    expect(screen.queryByText(/then tick the box below/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Pin in kiambu" }));
     expect(screen.getByText("Pin moved. Check it again, then tick the box below.")).toBeVisible();
   });
@@ -736,9 +740,9 @@ describe("Signed out while checkout loads (KI-049, I-12)", () => {
     signIn();
     server.use(http.get("*/api/v1/addresses", signedOut));
     renderWithQuery(<AddressStep zones={zones} basketZone={null} selected={null} notice={null} onContinue={vi.fn()} />);
-    expect(await screen.findByRole("heading", { name: "Please sign in again" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "You’ve been signed out" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in?next=%2Fcheckout");
-    expect(screen.getByText(/Your basket is saved/)).toBeVisible();
+    expect(screen.getByText(/Your basket is kept\. Sign in again to finish your order\./)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
@@ -751,7 +755,7 @@ describe("Signed out while checkout loads (KI-049, I-12)", () => {
     renderWithQuery(<CheckoutFlow zones={zones} paymentOptions={["pay_on_delivery"]} holdMinutes={30} />);
     await user.click(await screen.findByRole("radio", { name: /Green Court/ }));
     await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
-    expect(await screen.findByRole("heading", { name: "Please sign in again" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "You’ve been signed out" })).toBeVisible();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in?next=%2Fcheckout");
     expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
