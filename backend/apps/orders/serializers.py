@@ -214,15 +214,17 @@ class OrderSerializer(serializers.Serializer):
         allow_null=True,
         min_value=0,
         max_value=MAX_PAYMENT_CODES,
-        help_text="v0.5.0, pay now only (null for pay on delivery): how many more codes may be "
-        "sent while the order is awaiting_payment. Starts at 3; each code staff reject uses "
-        "one (P7-3). Late codes do not use one. Meaningful only while awaiting_payment.",
+        help_text="v0.5.0, pay now only (null for pay on delivery): 3 minus the codes staff "
+        "rejected (P7-3); a reopened code gives its one back; late codes do not use one. It "
+        "keeps its value after the order ends: 0 on a cancelled order means the third "
+        "rejection cancelled it. New codes are accepted only while awaiting_payment.",
     )
     payment_instructions = PaymentInstructionsSerializer(
         allow_null=True,
-        help_text="v0.5.0: present only while a pay-now order is awaiting_payment and codes "
-        "are left; otherwise null. Read live from the store's setting (superuser only). Pay "
-        "exactly totals.total_kes and keep the order reference with the M-Pesa message.",
+        help_text="v0.5.0: present only while a pay-now order is awaiting_payment, before "
+        "reserved_until, and a Pochi number is set; otherwise null (never a placeholder "
+        "number). Read live from the store's setting (superuser only). Pay exactly "
+        "totals.total_kes and keep the order reference with the M-Pesa message.",
     )
 
 

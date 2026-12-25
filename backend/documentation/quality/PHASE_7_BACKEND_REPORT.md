@@ -4,6 +4,18 @@ _Backend chat, Phase 7 (plan `docs/PHASE_7_PLAN.md`, approved D-103). One PR at 
 
 ## K1: payment contract v0.5.0 (2026-12-25)
 
+### Coordinator gate, round 1 (on `166041e`): changes requested, now made
+
+PD-1 to PD-10 accepted; no new field for late-code limits. Requested and done in the next commit:
+1. **Every 409 refusal is listed for staff** (customer, order, code, reason), once per customer, order and code; money found is refunded. "Records nothing" corrected. `order_already_paid` text now fits refunded orders ("We have already found a payment for this order"); `payment_not_expected` text no longer mentions a rider.
+2. **`payment_pending`**: CONTRACTS.md now matches the OpenAPI rule; on an expired or cancelled order only late codes count.
+3. **`payment_instructions`** is null when no Pochi number is set and once `reserved_until` has passed; never a placeholder number.
+4. **`payment_attempts_left`** keeps its value after the order ends (0 on a cancelled order = third rejection); a reopened code gives its attempt back.
+5. **Rows for reopened and moved codes** (order, payment, attempts, stock); neither revives an expired or cancelled order.
+6. **Refund destination and the payer's number are pending OW-1** (Pochi may hide the payer's number); PD-11 reworded.
+
+Checks after the changes: backend **1455 passed** (new gate test); spectacular identical, no warnings; ruff clean; no migration; frontend typecheck, lint, api:check clean, Vitest **929 passed**, build and size check passed (`/basket` 169.9 kB). No new review agents for this round: the changes are text the Coordinator specified, checked by the new contract test.
+
 | Item | State |
 |---|---|
 | Branch | `feature/phase-7-contract-payments` (from `origin/main` `ab07662`) |

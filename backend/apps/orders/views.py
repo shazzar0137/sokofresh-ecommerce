@@ -604,19 +604,23 @@ _PAY_422 = (
 _PAY_409 = (
     409,
     "The code cannot be accepted (one code per request, in this order of precedence): "
-    "`payment_not_expected` (a pay-on-delivery order: the rider records the code at the door), "
-    "`order_already_paid`, `payment_pending` (a code for this order is already being checked), "
-    "`payment_attempts_exhausted` (on an expired or cancelled order: 3 late codes were already "
-    "sent), `mpesa_code_used` (the code is already on a payment; it never says whose order). "
-    "On an `expired` or `cancelled` order `payment_pending` and `payment_attempts_exhausted` "
-    "count late codes only; otherwise the code is recorded as `late` (201).",
+    "`payment_not_expected` (a pay-on-delivery order takes no code here), "
+    "`order_already_paid` (a code on this order was already found: `paid`, `refund_due` or "
+    "`refunded`), `payment_pending` (a code for this order is still `awaiting_verification`; on "
+    "an `expired` or `cancelled` order only a `late` code still being checked counts), "
+    "`payment_attempts_exhausted` (on an `expired` or `cancelled` order: 3 late codes were "
+    "already sent), `mpesa_code_used` (the code is already on a payment; it never says whose "
+    "order). On an `expired` or `cancelled` order `payment_pending` and "
+    "`payment_attempts_exhausted` count late codes only; otherwise the code is recorded as "
+    "`late` (201). **Every 409 refusal is listed for staff** (customer, order, code, reason), "
+    "once per customer, order and code, so money that was really sent is found and refunded.",
     [
         (
             "payment_not_expected",
-            "This order is paid on delivery. Give the M-Pesa code to the rider.",
+            "This order is paid on delivery, so no M-Pesa code is needed here.",
             {},
         ),
-        ("order_already_paid", "This order is already paid.", {}),
+        ("order_already_paid", "We have already found a payment for this order.", {}),
         (
             "payment_pending",
             "We're already checking a code for this order. We'll let you know soon.",
@@ -668,15 +672,20 @@ class OrderPaymentView(CheckoutDraftView):
             "- Staff later mark a code `paid` (order `confirmed`) or `rejected` (order back to "
             "`awaiting_payment` with a new `payment_hold_minutes`; rejecting the **third** code "
             "cancels the order and returns its stock, P7-3).\n"
-            "- Refunds are sent by phone by the owner to the number the money came from; the "
-            "API never shows a refund amount or number, and the system never moves money.\n\n"
+            "- Refunds are sent by the owner by phone; the system never moves money and the "
+            "API never shows a refund amount or number. Where the refund goes, and how staff "
+            "learn the payer's number (Pochi may hide it), is pending the owner (OW-1).\n"
+            "- Staff may reopen a code rejected too early, and the superuser may move a code "
+            "typed on the wrong order: neither ever revives an `expired` or `cancelled` order "
+            "(rows in CONTRACTS.md).\n\n"
             "**Idempotency-Key** (required header, UUID, unique per customer among payment "
             "codes; a separate set from `POST /orders` keys): same key, same order and same "
             "code → **200** with that order as it is now; same key with a different order or "
             "a different code, after that key recorded a payment → 422 "
-            "`idempotency_key_reused`; a refused request records nothing (except that an "
-            "`mpesa_code_used` refusal is listed for staff, once per customer and code, "
-            'without telling the customer whose order used it). "Same code" = the code '
+            "`idempotency_key_reused`. A refused request creates no payment and changes no "
+            "order; a 409 refusal is listed for staff (customer, order, code, reason), once per "
+            "customer, order and code, so money that was really sent is found and refunded. "
+            'It never tells the customer whose order used a code. "Same code" = the code '
             "after all whitespace is removed and the letters a–z made capital.\n\n"
             "**All checks, in order:** 401 → 403 CSRF → 429 (10 codes per hour per customer) "
             "→ 400 `idempotency_key_invalid` → 422 body → 404 order not the customer's → "

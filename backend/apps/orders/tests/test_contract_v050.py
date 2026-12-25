@@ -140,3 +140,20 @@ def test_orders_carry_the_v050_payment_fields_before_payments_exist(client, timi
     OrderSerializer(data=detail).is_valid(raise_exception=True)
     (summary,) = client.get("/api/v1/orders").json()["results"]
     assert summary["payment_status"] is None
+
+
+def test_contract_text_carries_the_coordinator_gate_rules():
+    """Gate on 166041e: every 409 refusal is listed for staff; the refusal texts
+    fit refunded and cancelled orders; the late-code and instruction rules."""
+    operation = _contract()["paths"]["/api/v1/orders/{reference}/payments"]["post"]
+    conflicts = operation["responses"]["409"]
+    assert "Every 409 refusal is listed for staff" in conflicts["description"]
+    assert "only a `late` code still being checked counts" in conflicts["description"]
+    examples = conflicts["content"]["application/problem+json"]["examples"]
+    assert "rider" not in examples["payment_not_expected"]["value"]["detail"]
+    assert "already found a payment" in examples["order_already_paid"]["value"]["detail"]
+    assert "records nothing" not in operation["description"]
+    assert "pending the owner (OW-1)" in operation["description"]
+    order = _contract()["components"]["schemas"]["Order"]["properties"]
+    assert "never a placeholder" in order["payment_instructions"]["description"]
+    assert "keeps its value after the order ends" in order["payment_attempts_left"]["description"]
