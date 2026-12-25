@@ -2,6 +2,18 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 7 F0 frontend page sizes, D-102] - 2026-12-25 (`feature/phase-7-page-sizes`, not merged)
+
+### Changed
+- Every page at or under 170 kB first-view JavaScript, enforced by CI on every page including `/sign-in` and `/checkout` signed in (saved and new address). `/sign-in` 203.0 → 165.2 kB; `/checkout` 173.7 → 166.2 kB (saved address) and 189.3 → 169.7 kB (new address).
+- Sign-in uses plain field checks; `react-hook-form`, `@hookform/resolvers` and `zod` removed.
+- Checkout steps, the new-address form, the map and error wording download when needed; the map opens on "Set the pin on the map".
+
+### Fixed
+- KI-049: a 401 while checkout loads offers Sign in; visible pin feedback; axe on every checkout step.
+- The "outside the area" message goes away when the pin moves; the add buttons no longer log "No queryFn was passed" in development.
+- A step whose code does not download says so and offers a reload, instead of replacing the whole page.
+
 ## [Phase 6 WS-4 frontend, contract v0.4.1] - 2026-12-23 (`feature/phase-6-frontend`, PR #18, not merged)
 
 ### Changed
