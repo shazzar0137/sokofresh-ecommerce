@@ -10,13 +10,13 @@ _Frontend chat, 2026-12-25. Branch `feature/phase-7-page-sizes`, from `main` = `
 |---|---|---|---|
 | `/sign-in` | 203.0 kB | **165.2 kB** | 4.8 |
 | `/checkout` signed in, saved address | 173.7 kB | **166.2 kB** | 3.8 |
-| `/checkout` signed in, new address | 189.3 kB | **169.7 kB** | **0.3** (KI-052) |
+| `/checkout` signed in, new address | 189.3 kB | **169.8 kB** | **0.2** (KI-052) |
 | `/checkout` signed out | 173.7 kB | 166.2 kB | 3.8 |
 | `/`, `/shop`, `/meal-kits`, product page | 164.7 kB | 164.7 kB | 5.3 |
 | `/basket` | 169.8 kB | 169.8 kB | 0.2 (unchanged, KI-052) |
 | `/orders` | 166.3 kB | 166.3 kB | 3.7 |
 
-Before figures: measured on this branch before any change (identical to the integration review's figures). After figures: `npm run check:production` on the final commit, built without test flags and with the CI build values. Google's Maps script no longer loads in the checkout's first view at all (it was never counted, being cross-origin).
+Before figures: measured on this branch before any change (identical to the integration review's figures). After figures: `npm run check:production` on the final code, built without test flags and with the CI build values. (The public build values are written into the code, so a build with other values can differ by 0.1 kB; a build with a Turnstile key gave 169.7 kB for the new-address checkout.) Google's Maps script no longer loads in the checkout's first view at all (it was never counted, being cross-origin).
 
 ## 2. What changed
 
@@ -39,7 +39,7 @@ Before figures: measured on this branch before any change (identical to the inte
 - 170 kB is enforced on every page, including `/sign-in` and `/checkout`.
 - New: `/checkout` signed in, with a saved address and with none. These use made-up customers on the stub backend.
 - The check fails if a signed-in view did not show what it claims (the new-address form, or the saved address).
-- The CI build now has Cloudflare's always-pass Turnstile test key and the stand-in Maps value (`e2e-not-a-real-key`), so the real forms are measured. Before, CI measured the "not available" versions.
+- The CI build now has the stand-in Maps value (`e2e-not-a-real-key`), so the real new-address form is measured; before, CI measured the "not available" version. A Turnstile test key was tried too, but on GitHub's runners Cloudflare's widget keeps the network busy and the page never goes idle (first CI run on `766cec5` failed there). It was removed: the sign-in page's code is the same without it (165.2 kB measured both ways).
 
 **Leftovers.**
 - **KI-049, sign-in link.** A 401 while the addresses or the delivery check load says "You've been signed out. Your basket is kept. Sign in again to finish your order." with a Sign in link back to checkout (review I-12).
@@ -69,24 +69,24 @@ Before figures: measured on this branch before any change (identical to the inte
 | `general-purpose` with the `design:ux-copy` skill | Are the new words clear, short, true and consistent? | No High. **M-1** signed-out wording differed from the existing words. **M-2** map hint was ambiguous. **L-1** "Check that…". **L-2** status line stayed after ticking. **L-3** loading labels | All fixed. "Set the pin on the map" kept, as the owner chose it |
 | `vercel:performance-optimizer` | Are the savings real and honest, and is anything slower? | Claims hold. Real code-splitting; nothing static in the first view; the markers are sound; the test keys are needed. **M1** waterfall into the delivery step. **M2** = a11y M3. **M3** map starts only on the tap. **L4** 0.2 kB headroom. **L5** controlled inputs re-render the sign-in form (acceptable). **L6** `useWatchBasket` costs nothing. **L7** stale comment | M1, M3 and L7 fixed (preloads after interaction). L4 recorded as **KI-052**. L5 accepted |
 
-The fixes first took the new-address checkout to 170.6 kB, and the CI check failed. Moving the error wording out brought it to 169.7 kB.
+The fixes first took the new-address checkout to 170.6 kB, and the CI check failed. Moving the error wording out brought it to 169.8 kB.
 
 **Security review (manual, this change):**
 - No new endpoint, data or contract.
 - The stub customers are made up (`+254700000901/2`), signed in with the stub's fixed code, and only when the stub backend is running. In CI the check fails rather than sign in anywhere else.
-- The CI build values are public test values: Cloudflare's documented test key, and a Maps value that is not a key. Google is never contacted, because the check never taps the map.
+- The CI build value is a public stand-in: a Maps value that is not a key. Google is never contacted, because the check never taps the map.
 - No secret, real phone number or customer data in code, tests, logs or commits; a regex scan of the diff found none.
 
 ## 5. Decisions made within the approved plan (D-106)
 
 - Removed the three form libraries rather than keep them unused (removing is not adding a package).
 - No 190 kB CI step: the map tap shipped in the same PR, so D-102's exception ends at once.
-- CI measures the real forms by giving its build two public test values.
+- CI measures the real new-address form by giving its build a stand-in Maps value (no Turnstile key: see §2).
 - `onDemand` downloads start only after an interaction, so they never count in the first view.
 
 ## 6. Open items
 
-- **KI-052 (Low): 0.3 kB of headroom** on the new-address checkout, and 0.2 kB on `/basket` (unchanged from `main`). The next small growth in shared code fails CI on those pages, often in an unrelated PR. Suggested next reductions: the address form itself, and the basket page's stepper. The 165 kB target is the working limit.
+- **KI-052 (Low): 0.2 kB of headroom** on the new-address checkout, and 0.2 kB on `/basket` (unchanged from `main`). The next small growth in shared code fails CI on those pages, often in an unrelated PR. Suggested next reductions: the address form itself, and the basket page's stepper. The 165 kB target is the working limit.
 - **Not done here:** an INP spot check of the sign-in form on a throttled phone (perf L5). The real-backend journey was not run locally (CI runs it).
 
 ## 7. Report to the Coordinator

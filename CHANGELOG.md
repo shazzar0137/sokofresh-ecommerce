@@ -5,7 +5,7 @@ All notable changes to this project are recorded here. Newest entries first.
 ## [Phase 7 F0 frontend page sizes, D-102] - 2026-12-25 (`feature/phase-7-page-sizes`, not merged)
 
 ### Changed
-- Every page at or under 170 kB first-view JavaScript, enforced by CI on every page including `/sign-in` and `/checkout` signed in (saved and new address). `/sign-in` 203.0 → 165.2 kB; `/checkout` 173.7 → 166.2 kB (saved address) and 189.3 → 169.7 kB (new address).
+- Every page at or under 170 kB first-view JavaScript, enforced by CI on every page including `/sign-in` and `/checkout` signed in (saved and new address). `/sign-in` 203.0 → 165.2 kB; `/checkout` 173.7 → 166.2 kB (saved address) and 189.3 → 169.8 kB (new address).
 - Sign-in uses plain field checks; `react-hook-form`, `@hookform/resolvers` and `zod` removed.
 - Checkout steps, the new-address form, the map and error wording download when needed; the map opens on "Set the pin on the map".
 

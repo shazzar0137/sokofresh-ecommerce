@@ -1,8 +1,8 @@
 # 00 Handover
 
 > **2026-12-25, Phase 7 F0 (frontend page sizes) done on `feature/phase-7-page-sizes`; PR open, not merged.** Report: `frontend/documentation/quality/PHASE_7_F0_COMPLETION_REPORT.md`.
-> - **Result:** every page ≤ 170 kB (D-102), held by CI incl. signed-in checkout; no exception left. `/sign-in` 203.0 → 165.2 kB; `/checkout` 173.7 → 166.2 (saved address) and 189.3 → 169.7 kB (new address, map on a tap).
-> - **Also:** KI-049 fixed; acceptance I-4 and L-2 fixed. D-106 records the choices; KI-052 the thin headroom (0.3 kB).
+> - **Result:** every page ≤ 170 kB (D-102), held by CI incl. signed-in checkout; no exception left. `/sign-in` 203.0 → 165.2 kB; `/checkout` 173.7 → 166.2 (saved address) and 189.3 → 169.8 kB (new address, map on a tap).
+> - **Also:** KI-049 fixed; acceptance I-4 and L-2 fixed. D-106 records the choices; KI-052 the thin headroom (0.2 kB).
 > - **Tests:** Vitest 942; Playwright 254 passed, 48 skipped; production size check passed. Three independent reviews (accessibility, wording, performance): no Critical or High; Medium and Low fixed or recorded.
 > - **Next:** owner merges the F0 PR ("Create a merge commit") after CI is green. Frontend F1 waits for contract v0.5.0 to be agreed. Next free numbers: **D-107, KI-053**.
 
