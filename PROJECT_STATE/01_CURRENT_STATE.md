@@ -1,5 +1,7 @@
 # 01 Current State
 
+> **2026-12-25 (verified, `main` = `3dba83f`):** Phase 6 is complete and closed: PR #20, #21 and #22 merged, CI green, local acceptance passed. The map works on the owner's machine with a Google demo key; a standard key with billing is needed before go-live. Payments, riders, order messages and account deletion are **not built**; they are planned in `docs/PHASE_7_PLAN.md`. Not deployable.
+
 > **2026-12-23 (verified, `main` = `fba4d1e`):** Phase 6 checkout and orders are on `main` and pass the exit requirements against real PostgreSQL and over HTTP. PR #20 (review fixes, contract v0.4.2) is open, not merged. Older notes below that say "not merged" for PR #15 to #19 are history. Real Google, SMS and payment are not live. Not deployable.
 
 > **2026-12-23 (verified on `feature/phase-6-frontend`, PR #18, not merged):** `main` (WS-3, contract v0.4.1) is merged into the WS-4 branch. Checkout and orders are now **verified against the real backend** under production settings (real-backend spec 11/11, local stack; Real-stack CI runs it too). The new v0.4.1 answers are handled. KI-048 is fixed. Vitest 915. Not deployable.

@@ -1,5 +1,10 @@
 # 00 Handover
 
+> **2026-12-25, Phase 7 approved; Phase 6 closed.** `main` = `3dba83f` before the Phase 7 documents PR: PR #20 (fixes), #21 (reports) and #22 (local acceptance) are merged and CI is green. Plan: `docs/PHASE_7_PLAN.md`. Prompts, one per chat: `docs/phase-7-prompts/`. Decisions D-103 and D-104. **No Phase 7 code exists yet.**
+> - **Next:** Backend K1 (payment contract v0.5.0), then the Coordinator's contract gate. Frontend F0 (page sizes) beside it only in its own copy of the project.
+> - **Owner still to give:** how staff check a Pochi payment; the 24 December acceptance report (not in the repository).
+> - Next free numbers: **D-105, KI-051**. The older notes below are history.
+
 > **2026-12-23 (late), final Phase 6 integration review done (Architect).** Reviewed `main` = `fba4d1e` (PR #17, #18, #19 merged). **All exit requirements pass; no Critical or High finding.** Medium and Low findings are fixed in **PR #20** (not merged; backend 1445, frontend 929, real-backend browser 12 passed). Report: `docs/PHASE_6_COMPLETION_REPORT.md`; evidence: `docs/reviews/PHASE_6_INTEGRATION_REVIEW.md` §2.
 > - **Next, owner:** merge PR #20 and the docs PR; confirm the map with a real key; decide on the three temporary size exceptions (D-102).
 > - **Then:** a small size-reduction PR (sign-in, checkout) with KI-049, before Phase 7 adds payment.
