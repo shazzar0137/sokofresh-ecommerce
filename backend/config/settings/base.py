@@ -288,7 +288,7 @@ SPECTACULAR_SETTINGS = {
         "OrderStatusEnum": "apps.orders.serializers.ORDER_STATUSES",
         # Payments (v0.5.0).
         "PaymentStatusEnum": "apps.orders.serializers.PAYMENT_STATUSES",
-        "PaymentMethodEnum": ["pochi_la_biashara"],
+        "PaymentMethodEnum": "apps.orders.serializers.PAYMENT_METHODS",
         "SourceKindEnum": "apps.catalogue.models.Source.Kind",
         "DeliveryModeEnum": "apps.delivery.models.DeliveryZone.Mode",
         "DeliveryCountyEnum": "apps.delivery.models.DeliveryZone.County",

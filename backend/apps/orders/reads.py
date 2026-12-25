@@ -10,8 +10,7 @@ from django.db.models import Prefetch, Sum
 from django.http import Http404
 from django.utils import timezone
 
-from .models import Order, OrderStatusEvent
-from .serializers import MAX_PAYMENT_CODES
+from .models import MAX_PAYMENT_CODES, Order, OrderStatusEvent
 
 
 def orders_for(customer):
@@ -71,7 +70,8 @@ def _payment_fields(order: Order) -> dict:
     there is no payment, every pay-now order still has all its codes, and no
     instructions are shown (Pay now is switched off meanwhile, P7-2)."""
     return {
-        "payment": None,
+        "payment_status": None,
+        "payments": [],
         "payment_attempts_left": (
             MAX_PAYMENT_CODES if order.payment_timing == Order.PaymentTiming.PAY_NOW else None
         ),

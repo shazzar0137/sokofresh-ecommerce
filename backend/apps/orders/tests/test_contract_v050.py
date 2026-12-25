@@ -94,7 +94,21 @@ def test_contract_adds_the_payment_codes_statuses_and_fields():
         "refunded",
     ]
     order = schemas["Order"]
-    assert {"payment", "payment_attempts_left", "payment_instructions"} <= set(order["required"])
+    assert {"payments", "payment_status", "payment_attempts_left", "payment_instructions"} <= set(
+        order["required"]
+    )
+    # Review M-3: no amount on a code or the instructions (the order has totals.total_kes,
+    # and a refund amount is never shown).
+    assert "amount_kes" not in schemas["OrderPayment"]["properties"]
+    assert set(schemas["PaymentInstructions"]["properties"]) == {
+        "method",
+        "pochi_number",
+        "pochi_name",
+    }
+    assert schemas["PaymentInstructions"]["properties"]["pochi_name"]["maxLength"] == 60
+    # Review M-5: a stable enum name, not a generic MethodEnum a later clash would rename.
+    assert schemas["PaymentMethodEnum"]["enum"] == ["pochi_la_biashara"]
+    assert "MethodEnum" not in schemas
     assert "payment_status" in schemas["OrderSummary"]["required"]
     # O-14: the not-merged notice gives quantities.
     assert "quantity" in schemas["NotMergedItem"]["required"]
@@ -119,7 +133,8 @@ def test_orders_carry_the_v050_payment_fields_before_payments_exist(client, timi
     order = make_order(customer, payment_timing=timing, **extra)
     client.force_login(customer)
     detail = client.get(f"/api/v1/orders/{order.reference}").json()
-    assert detail["payment"] is None
+    assert detail["payments"] == []
+    assert detail["payment_status"] is None
     assert detail["payment_attempts_left"] == attempts
     assert detail["payment_instructions"] is None
     OrderSerializer(data=detail).is_valid(raise_exception=True)

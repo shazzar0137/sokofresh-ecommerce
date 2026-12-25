@@ -35,6 +35,11 @@ ORDER_STATUS_VALUES = [
     "cancelled",
     "expired",
 ]
+# Phase 7 payments (contract v0.5.0): an M-Pesa confirmation code after spaces
+# are removed and a-z made capital; at most 3 codes per pay-now order (P7-3).
+MPESA_CODE_PATTERN = r"^[A-Z0-9]{10}$"
+MAX_PAYMENT_CODES = 3
+
 # Placement writes the first event: pay now waits for payment, pay on delivery
 # is confirmed at once.
 PLACEMENT_STATUSES = ["awaiting_payment", "confirmed"]

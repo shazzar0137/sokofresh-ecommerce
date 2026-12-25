@@ -28,7 +28,7 @@ _Created 2026-11-26 (Phase 3, Backend). For the Frontend conversation and the Pr
 - Server basket (Phase 5, guests and customers): `GET /api/v1/basket`, `POST /api/v1/basket/lines`, `PATCH|DELETE /api/v1/basket/lines/{line_id}`, `PUT /api/v1/basket/zone`, `POST /api/v1/basket/review`. Points F-21 to F-33 below.
 - `ProblemDetail` and `FieldError` schemas: every operation documents `4XX` and `5XX` responses as `application/problem+json`; basket operations also list their specific statuses (403, 404, 409, 422, 429) with examples. `ProblemDetail.max_quantity` appears on `insufficient_stock` and `quantity_limit`.
 - **v0.4.x (Phase 6):** `GET|POST /api/v1/addresses`, `PATCH|DELETE /api/v1/addresses/{address_id}`, `POST /api/v1/delivery/quote`, `GET /api/v1/delivery/slots`, `GET|POST /api/v1/orders`, `GET /api/v1/orders/{reference}`; `store-settings.payment_hold_minutes`; new problem codes and `ProblemDetail.totals`, `.lines`, `.pin_county`, `.limit`, `.open_orders`.
-- **v0.5.0 (Phase 7, draft):** `POST /api/v1/orders/{reference}/payments` (501 until B1); `Order.payment`, `.payment_attempts_left`, `.payment_instructions`; `OrderSummary.payment_status`; order status `awaiting_verification`; `PaymentStatusEnum`; five payment problem codes; `items_not_merged[].quantity` (O-14).
+- **v0.5.0 (Phase 7, draft):** `POST /api/v1/orders/{reference}/payments` (501 until B1); `Order.payments`, `.payment_status`, `.payment_attempts_left`, `.payment_instructions`; `OrderSummary.payment_status`; order status `awaiting_verification`; `PaymentStatusEnum`; five payment problem codes; `items_not_merged[].quantity` (O-14).
 - **Not in the file:** the allauth sign-in endpoints. They are documented below ("Sign-in flow, Phase 5") and pinned by tests (arrangement S-0).
 
 ## Points for the Frontend (agree or raise)
@@ -198,7 +198,7 @@ Oldest first. Each later change to a published contract is announced here.
 | 2026-12-17 | **v0.4.0 DRAFT** published (not agreed): checkout endpoints answering 501 until built; additive `store-settings.payment_hold_minutes` (required) and new problem codes. See "Phase 6: contract v0.4.0" | Plan §6; for Architect review and owner approval |
 | 2026-12-22 | **v0.4.1** (no path, field or success shape changed; one version for the frontend). (1) Every v0.4.0 endpoint is built (WS-3 Milestones 3, 5, 7), so **501 `not_implemented`** is removed from all nine checkout operations; `not_implemented` stays in the `ProblemDetail.code` enum, unused (exhaustive maps such as `errors.ts` keep compiling). (2) **C-5 quote**: the generated file gains the agreed **400 `basket_empty`** (CD-9), and **422 `address_outside_zone`** (+`pin_county`) when the saved pin no longer fits its zone: the quote re-checks it exactly as placement does (**CD-10 accepted**, KI-040). (3) **C-7**: new **409 `too_many_open_orders`** with `limit` and `open_orders` (and `totals`, like every 409), first among the 409s; a customer may have at most `max_open_orders` open orders (store setting, default 5, 1–20; not in `store-settings`). New problem code; `ProblemDetail` gains optional `limit` and `open_orders`. (4) Documented behaviour, no shape change: `slot_unavailable` is checked before `slot_full`; the fast ETA is the zone's estimate raised to the Google Routes drive time when longer; the quote, basket writes and catalogue reads first return overdue unpaid holds (D-098). Regenerate types; frontend shows `too_many_open_orders` with a link to the order list and handles `address_outside_zone` on the quote step as at placement | Architect decision D-099 (WS-5, 2026-12-18); owner decisions D-098; built in WS-3 PR #17; frontend (WS-4) to acknowledge |
 | 2026-12-23 | **v0.4.2** (text only: no path, field, status the server sends or success shape changed). (1) **C-8 order list**: the file now lists the **404 `not_found`** that a page past the last one already answered. (2) **C-7**: the example and text of 409 `too_many_open_orders` say "wait for one to be delivered or cancelled" (customers cannot cancel an order themselves in Phase 6). (3) A NUL character in an order reference is 404 and in the slot `zone` 422, as documented for any other wrong value (both answered 500). (4) The client rule for the key now says what the storefront does: the next press of an unchanged request repeats the key while the outcome is unknown. | Phase 6 integration review (WS-5) |
-| 2026-12-25 | **v0.5.0 DRAFT** published (not agreed): Phase 7 payments and O-14. New `POST /orders/{reference}/payments` (Idempotency-Key, answers 501 until B1); additive, required order fields `payment`, `payment_attempts_left`, `payment_instructions` and summary field `payment_status`; order status `awaiting_verification` (enum value added: exhaustive maps must add it); `PaymentStatusEnum`; problem codes `payment_not_expected`, `order_already_paid`, `payment_pending`, `payment_attempts_exhausted`, `mpesa_code_used`; `basket_merged.items_not_merged[].quantity` (required, O-14, sent from this version). No path, field or success shape of v0.4.2 removed or renamed. See "Phase 7: contract v0.5.0" | Plan §3, §9 (K1); for the Coordinator's contract gate |
+| 2026-12-25 | **v0.5.0 DRAFT** published (not agreed): Phase 7 payments and O-14. New `POST /orders/{reference}/payments` (Idempotency-Key, answers 501 until B1); additive, required order fields `payments`, `payment_status`, `payment_attempts_left`, `payment_instructions` and summary field `payment_status`; order status `awaiting_verification` (enum value added: exhaustive maps must add it); `PaymentStatusEnum`; problem codes `payment_not_expected`, `order_already_paid`, `payment_pending`, `payment_attempts_exhausted`, `mpesa_code_used`; `basket_merged.items_not_merged[].quantity` (required, O-14, sent from this version). No path, field or success shape of v0.4.2 removed or renamed. See "Phase 7: contract v0.5.0" | Plan §3, §9 (K1); for the Coordinator's contract gate |
 | 2026-12-17 | **v0.4.0 AGREED** (Architect review of `8713e35`, owner agrees; CD-1…CD-9 accepted). Folded in: quote body component renamed `QuoteAddressRequest` (was `DeliveryQuoteRequestRequest`); per-customer limits on address saves/changes (20 per hour) and the quote (60 per hour), 429 `rate_limited`; `GET /orders/{reference}` reads the reference case-insensitively, ignoring surrounding spaces; a generated reference that collides is regenerated (database unique constraint). Endpoints still answer 501 until built | Architect review, owner approval |
 
 ### Basket points for the Frontend (F-21 … F-33)
@@ -365,7 +365,7 @@ Every 409 carries **`totals`** (`OrderTotals`) recalculated at that moment with 
 
 ## Phase 7: contract v0.5.0 (backend K1, 2026-12-25)
 
-**Status: DRAFT, not agreed.** Written from `docs/PHASE_7_PLAN.md` §3 (approved, D-103) for the Coordinator's contract gate (plan §9). The payment endpoint answers **501 `not_implemented`** until Phase 7 B1 builds it, as in Phase 6. Nothing here marks a payment paid: only staff do that, in Django admin (ADR-0012).
+**Status: DRAFT, not agreed.** Written from `docs/PHASE_7_PLAN.md` §3 (approved, D-103) for the Coordinator's contract gate (plan §9), after two independent reviews (security, architecture; see "Review" below). The payment endpoint answers **501 `not_implemented`** until Phase 7 B1 builds it, as in Phase 6. Nothing here marks a payment paid: only staff do that, in Django admin (ADR-0012).
 
 ### Endpoint
 
@@ -373,46 +373,75 @@ Every 409 carries **`totals`** (`OrderTotals`) recalculated at that moment with 
 |---|---|---|---|
 | P-1 | `POST /orders/{reference}/payments` + header `Idempotency-Key`, body `{"mpesa_code": "TEST1234AB"}` | **201** `Order` (code recorded) / **200** `Order` (identical retry), the order **as it is now** | 400 `idempotency_key_invalid`; 401; 403 `csrf_failed`; 404 (not the customer's order); 409 (below); 422 `validation_error` (field `mpesa_code`) / `idempotency_key_reused`; 429 `rate_limited` (10 codes per hour per customer, `DJANGO_THROTTLE_PAYMENT_SUBMIT`); **501 until B1** |
 
-**The code:** spaces are removed and letters made capital (`test 1234ab` → `TEST1234AB`); then it must be exactly **10 letters and digits** (the M-Pesa confirmation code format). A code is unique **for good** across all payments, rejected ones included (plan §5).
+**The code:** all whitespace is removed and the letters a–z made capital (`test 1234ab` → `TEST1234AB`); then it must be exactly **10 letters and digits** (the M-Pesa confirmation code format). A code is unique **for good** across all payments, rejected ones included (plan §5). The body has only the code: the payer's number is never sent; staff read it from the statement.
 
-**Outcomes (plan §3.3):**
+**Outcomes (plan §3.3, every row):**
 
-| Order when the code arrives | Answer | Order after | Payment |
-|---|---|---|---|
-| `awaiting_payment`, codes left (pay now) | 201 | `awaiting_verification` (the 30-minute hold stops expiring; no automatic end, P7-4) | `awaiting_verification` |
-| `expired` or `cancelled` | 201 | unchanged: a late code **never revives** an order (D-093) | `late`; `refund_due` if staff find the money |
-| Staff find it with the exact amount (later, admin) | — | `confirmed` | `paid` |
-| Staff cannot find it (later, admin) | — | `awaiting_payment`, **new 30 minutes** from the rejection, one code used (at most 3, P7-3) | `rejected` |
-| Paid, then cancelled; or found with the wrong amount | — | `cancelled` (staff) | `refund_due`, then `refunded` when the money is sent back by phone (superuser closes it; the system never moves money, P7-5) |
+| Situation | Answer | Order | Code (payment) | Stock |
+|---|---|---|---|---|
+| Code sent, order `awaiting_payment`, hold not overdue (pay now) | 201 | `awaiting_verification`: the hold stops expiring; no automatic end (P7-4) | `awaiting_verification` | stays held |
+| Staff find it, exact amount | — | `confirmed` | `paid` | stays held |
+| Staff cannot find it, 1st or 2nd code | — | `awaiting_payment`, `reserved_until` = rejection + `payment_hold_minutes` (P7-3) | `rejected` | stays held |
+| Staff cannot find it, **3rd** code | — | `cancelled` by that same staff action | `rejected` | released |
+| Staff find it, wrong amount | — | `cancelled` (staff) | `refund_due` | released |
+| Code sent after the hold ran out: an overdue hold is expired first (D-098), so this is the next row | 201 | `expired` | `late` | already released |
+| Code sent to an `expired` or `cancelled` order ("Already paid? Send your code") | 201 | unchanged: never revived (D-093) | `late`, then `refund_due` if found, else `rejected` | already released |
+| Order cancelled while its code is being checked | — | `cancelled` | stays `awaiting_verification`, then `refund_due` if found, else `rejected` | released |
+| Cancelled after paid | — | `cancelled` | `refund_due` | released |
+| Refund sent by the owner and recorded (superuser) | — | unchanged | `refunded` | — |
+| Pay on delivery: rider records the code at the door (contract v0.6.0) | — | `delivered` | `awaiting_verification`, then `paid` or `rejected` (staff list "delivered but unpaid") | sold |
 
-**409 answers (one per request, in this order):** `payment_not_expected` (pay on delivery: the rider records the code at the door, contract v0.6.0) → `order_already_paid` → `payment_pending` (a code for this order is waiting for staff) → `payment_attempts_exhausted` (3 codes rejected; staff will cancel) → `mpesa_code_used` (already on any payment; **never says whose order**, and every such refusal is listed for staff so a real payment is not lost). On an `expired` or `cancelled` order only `payment_not_expected`, `order_already_paid` and `mpesa_code_used` can apply; otherwise the code is recorded as `late`.
+**Refunds** go back by phone to **the number the money came from** on the statement, never to a number from the account or the customer. The API never shows a refund amount or number; the system never moves money (P7-5).
 
-**Idempotency-Key:** exactly as `POST /orders` (C-7): required UUID, stored per customer; same key and same cleaned code → **200** with the order as it is now; same key and a different code after that key recorded a payment → 422 `idempotency_key_reused`; a refused request records nothing except the staff-list entry of an `mpesa_code_used` refusal. **Check order:** 401 → 403 → 429 → 400 key → 422 body → 404 → (order row locked) existing key: 200 / 422 reused → the 409s.
+**409 answers (one per request, in this order):** `payment_not_expected` (pay on delivery: the rider records the code, v0.6.0) → `order_already_paid` (a code is `paid` or was paid and is now `refund_due` / `refunded`) → `payment_pending` (a code for this order is waiting for staff) → `payment_attempts_exhausted` → `mpesa_code_used` (already on any payment; **never says whose order**; listed for staff once per customer and code so a real payment is not lost). On a pay-now order that is `awaiting_payment` codes are always left (the 3rd rejection cancels it), so `payment_attempts_exhausted` applies only to **late codes: at most 3 per `expired` or `cancelled` order**, one checked at a time (`payment_pending`).
+
+**Idempotency-Key:** required UUID, unique per customer among payment codes (a separate set from `POST /orders` keys). Same key, same order and same cleaned code → **200** with that order as it is now; same key with a different order or code, after that key recorded a payment → 422 `idempotency_key_reused`; a refused request records nothing except the staff-list entry of an `mpesa_code_used` refusal. **Check order:** 401 → 403 → 429 → 400 key → 422 body → 404 → (order row locked; an overdue hold is expired first) existing key: 200 / 422 reused → the 409s.
 
 ### New fields
 
-- **`Order.status`** gains `awaiting_verification` (also in `history`). Exhaustive status maps must add it.
-- **`Order.payment`** (`OrderPayment`, null when no code was sent): the **latest** code: `mpesa_code` (as stored), `amount_kes` (always the order's `total_kes`), `status` (`PaymentStatusEnum`: `awaiting_verification`, `paid`, `rejected`, `late`, `refund_due`, `refunded`), `submitted_at`, `decided_at` (null while staff check). Staff-only details (who checked, the amount actually received, refund records, reasons) are never in the API.
-- **`Order.payment_attempts_left`**: pay now only (null for pay on delivery); 3 minus the codes staff rejected. A `late` code does not use one.
-- **`Order.payment_instructions`** (`PaymentInstructions`, else null): only while a pay-now order is `awaiting_payment` with codes left: `method` (`pochi_la_biashara`), `pochi_number`, `pochi_name`, `amount_kes` (= `total_kes`), `account_reference` (= the order reference). The screen should add "M-Pesa charges may apply" without a figure (plan §5).
-- **`Order.reserved_until`**: a rejected code moves it to rejection + 30 minutes; countdown only while `awaiting_payment`, as before.
-- **`OrderSummary.payment_status`**: the latest payment's status, or null.
+- **`Order.status`** gains `awaiting_verification` (also in `history`). Exhaustive status maps must add it. `confirmed` now also follows a paid pay-now order.
+- **`Order.payments`** (`OrderPayment[]`, newest first, `[]` when none): every code sent for the order: `mpesa_code` (as stored), `status` (`PaymentStatusEnum`: `awaiting_verification`, `paid`, `rejected`, `late`, `refund_due`, `refunded`), `submitted_at`, `decided_at` (the last staff decision; null while `awaiting_verification` or `late`). Staff-only details (who checked, the amount received, the payer's number, refund records, reasons) are never in the API.
+- **`Order.payment_status`** and **`OrderSummary.payment_status`** (null when no code): the order-level status, **the first of** `refund_due`, `paid`, `awaiting_verification`, `late`, `refunded`, `rejected` that any of its codes has, so a refund due is never hidden behind a later code.
+- **`Order.payment_attempts_left`**: pay now only (null for pay on delivery); 3 minus the codes staff rejected; late codes do not use one. Meaningful only while `awaiting_payment`.
+- **`Order.payment_instructions`** (`PaymentInstructions`, else null): only while a pay-now order is `awaiting_payment`: `method` (`PaymentMethodEnum`: `pochi_la_biashara`), `pochi_number`, `pochi_name` (max 60). Read live from the store's setting, which only the superuser can change (audited, plan §5). Pay exactly `totals.total_kes`; keep the order reference with the M-Pesa message. Both values are the owner's personal data: keep them out of logs and analytics.
+- **`Order.reserved_until`**: a rejected code moves it to rejection + `payment_hold_minutes`; countdown only while `awaiting_payment`, as before.
 - **O-14:** `basket_merged.items_not_merged[]` gains **`quantity`** (required): how many the guest basket had that were not moved ("3 × Tomatoes"). Sent from this version; a notice saved in a session before it counts each item as one.
+- **C-7 open orders (rule of this version, built in B1):** `too_many_open_orders` also counts `awaiting_verification` orders (plan §1 item 3). Delivery slots already count them.
 
-**Before B1 merges**, the server sends `payment: null`, `payment_instructions: null`, `payment_status: null` and `payment_attempts_left` 3 (pay now) / null (pay on delivery): true, because no payment records exist yet and Pay now is switched off (P7-2).
+**Before B1 merges**, the server sends `payments: []`, `payment_status: null`, `payment_instructions: null` and `payment_attempts_left` 3 (pay now) / null (pay on delivery): true, because no payment records exist yet and Pay now is switched off (P7-2).
 
-**Planned in B1 (meaning, not shape):** C-7's open-order count (`too_many_open_orders`) also counts `awaiting_verification` orders (plan §1 item 3); delivery slots already count them.
+### For the pay screen (F1)
+
+- **Never say "you haven't been charged" on a pay-now order** (plan §1 item 2): the customer may have paid and not sent the code. On an `expired` or `cancelled` pay-now order, offer "Already paid? Send your code" (recorded as `late`); `payment_instructions` is null there.
+- **Staff decisions are not pushed.** Refresh with `GET /orders/{reference}` (for example every 30 s while the page is open and the order is `awaiting_verification`). There is no automatic end while staff check.
+- **Countdown:** `reserved_until`, only while `awaiting_payment`; after a rejection it restarts with `payment_hold_minutes`.
+- **Refund due:** say the money will be sent back to the number it came from; no amount.
+- **`mpesa_code_used`** after a code staff rejected by mistake: suggest contacting the shop (staff can reopen it).
+- Add "M-Pesa charges may apply" without a figure (plan §5).
 
 ### Points for the Coordinator (choices made in this draft, within the plan)
 
 | # | Point | Proposal |
 |---|---|---|
-| PD-1 | Who sends a pay-on-delivery code | The rider at the door (plan §3.2), in contract v0.6.0. P-1 answers 409 `payment_not_expected` for pay on delivery; B1's payment service already has the pay-on-delivery rule ready for the rider API |
-| PD-2 | Where the Pochi number appears | Only in a pay-now order's `payment_instructions`, never in public `GET /store-settings` (fewer copies to scrape; the "changed recently" warning in admin stays meaningful) |
-| PD-3 | A late code | Answered **201** with payment `late` (it was recorded, as D-093 requires), not as an error |
-| PD-4 | Answer body | The `Order` as it is now (one shape for the pay screen; replays show the current state) |
-| PD-5 | Limit | 10 codes per hour per customer (429), beside the 3-codes-per-order cap |
-| PD-6 | Rejection reasons | Not shown to customers: "rejected" means "not found"; staff notes stay in admin |
-| PD-7 | O-14 built in K1 | The quantity is a one-line addition already known at merge time; building it with its contract means the server never breaks the published shape (same pattern as v0.4.0's `payment_hold_minutes`) |
-| PD-8 | Frontend files in this PR | Only what CI needs to compile and pass with the regenerated types: `schema.d.ts` (generated); one short shared placeholder for the five new codes in `errors.ts` (kept short: `/basket` is 169.9 kB of 170); a placeholder `awaiting_verification` label in `checkout-format.ts`; the new fields in the two mock fixtures; the mirrored merge test. All wording is for WS-4 to replace in F1 |
+| PD-1 | Who sends a pay-on-delivery code | The rider at the door (plan §3.2), contract v0.6.0. P-1 answers 409 `payment_not_expected`; B1's payment service has the pay-on-delivery rule ready for the rider API |
+| PD-2 | Where the Pochi number appears | Only in a pay-now order's `payment_instructions`, never in public `GET /store-settings` |
+| PD-3 | A late code | **201** with payment `late` (recorded, as D-093 requires), not an error |
+| PD-4 | Answer body | The `Order` as it is now (one shape for the pay screen) |
+| PD-5 | Limits | 10 codes per hour per customer (429); 3 rejected codes per pay-now order; 3 late codes per expired or cancelled order, one checked at a time ("a cap on tries", plan §5) |
+| PD-6 | Rejection reasons | Not shown to customers; staff notes stay in admin |
+| PD-7 | O-14 built in K1 | One known value at merge time; the server never breaks the published shape (as v0.4.0's `payment_hold_minutes`) |
+| PD-8 | Frontend files in this PR | Only what CI needs with the regenerated types: `schema.d.ts` (generated); one short shared placeholder for the five new codes in `errors.ts` (`/basket` is 169.9 kB of 170); a placeholder `awaiting_verification` label in `checkout-format.ts`; the new fields in two mock fixtures; the mirrored merge test. WS-4 replaces the wording in F1 |
+| PD-9 | The 3rd rejection | Cancels the order in the same staff action (plan §3.3 "staff cancel"), rather than leaving an unpayable order to expire |
+| PD-10 | `payments[]` and an order-level `payment_status` | Instead of "latest code only", which could hide a refund due (late codes, reopened or moved codes) and would not fit rider codes in v0.6.0 |
+| PD-11 | Payer's number | Staff type it from the statement in admin; never in the API (it is deleted with the account, plan §8) |
 
+### Waiting for the owner (not decided here)
+
+| # | Question | Why | Recommendation |
+|---|---|---|---|
+| OW-1 | How staff check a Pochi payment (already open in plan §11.4) and **whether the sender must match** | Security review SEC-001 (High): "found on the statement with the exact amount" alone lets a payment made to the same Pochi number for something else (an in-person sale) be claimed online, or someone else's code be claimed on an expired order and refunded. The code itself is the statement's unique transaction id, so one statement line can only ever be used once online | Staff confirm the **sender's number or name** matches the customer (or ask the customer) before `paid`; refunds only to the sending number (already in this contract); and a Pochi number used **only for online orders**. B1 builds the queue and marks this evidence step pending until you decide |
+
+### Review (2026-12-25, read-only, agents that did not write it)
+
+- **Security (`code-modernization:security-auditor`)**: 0 Critical, 1 High (SEC-001 → OW-1 above; refund destination fixed in the contract), 2 Medium (SEC-002 unlimited late codes → late-code cap; SEC-003 indefinite holds → open-order rule made part of this version, one code checked at a time, P7-4 alert in B1), 4 Low (key scope, staff-list entry once per customer and code, `pochi_name` length and personal data, instructions read live from the superuser-only setting): all taken into the text.
+- **Architecture (`code-modernization:architecture-critic`)**: H-1 third rejection (PD-9), H-2 latest-only payment (PD-10), H-3 overdue hold (expired first, a row added); M-1/M-2 late outcomes and "cancelled while checked" rows; M-3 `amount_kes` removed from the code and instructions (the order has `totals.total_kes`); M-4 key scope; M-5 `PaymentMethodEnum` named; M-6 F1 notes above; M-7 payer's number (PD-11); Low items (`decided_at`, `confirmed` label, 409 text in the generated file): all taken in. Kept as B1 notes: whether replays count toward the 10-per-hour limit, whitespace cleaning tests, recording which Pochi number was shown on each payment, moved-code tests; B5: create a sandbox payment record only once a receipt code exists, so `mpesa_code` stays required.

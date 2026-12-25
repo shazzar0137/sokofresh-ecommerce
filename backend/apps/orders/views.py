@@ -606,8 +606,10 @@ _PAY_409 = (
     "The code cannot be accepted (one code per request, in this order of precedence): "
     "`payment_not_expected` (a pay-on-delivery order: the rider records the code at the door), "
     "`order_already_paid`, `payment_pending` (a code for this order is already being checked), "
-    "`payment_attempts_exhausted` (3 codes were rejected; staff will cancel the order), "
-    "`mpesa_code_used` (the code is already on a payment; it never says whose order).",
+    "`payment_attempts_exhausted` (on an expired or cancelled order: 3 late codes were already "
+    "sent), `mpesa_code_used` (the code is already on a payment; it never says whose order). "
+    "On an `expired` or `cancelled` order `payment_pending` and `payment_attempts_exhausted` "
+    "count late codes only; otherwise the code is recorded as `late` (201).",
     [
         (
             "payment_not_expected",
@@ -622,7 +624,7 @@ _PAY_409 = (
         ),
         (
             "payment_attempts_exhausted",
-            "We couldn't find a payment for this order after 3 codes. Our staff will contact you.",
+            "We have already received 3 codes for this order. Our staff will contact you.",
             {},
         ),
         (
@@ -648,28 +650,38 @@ class OrderPaymentView(CheckoutDraftView):
         description=(
             "**Contract v0.5.0, answers 501 until Phase 7 B1 builds it.** The customer pays "
             "the order's `payment_instructions` with Pochi la Biashara and sends the "
-            "confirmation code. Staff check it against the business M-Pesa statement "
-            "(ADR-0012); the API never marks a payment paid by itself.\n\n"
-            "**Outcomes (plan §3.3):**\n"
-            "- `awaiting_payment` and codes left: **201**, the order becomes "
-            "`awaiting_verification` and its payment `awaiting_verification`. The stock hold "
-            "no longer expires while staff check (P7-4).\n"
+            "confirmation code (also allowed on an `expired` or `cancelled` pay-now order: "
+            '"Already paid? Send your code"). The payer\'s number is never sent: staff read '
+            "it from the statement. Staff check every code against the business M-Pesa "
+            "statement (ADR-0012); the API never marks a payment paid by itself.\n\n"
+            "**Outcomes (plan §3.3; full table in CONTRACTS.md):**\n"
+            "- `awaiting_payment`, hold not overdue, codes left: **201**, the order becomes "
+            "`awaiting_verification` and the code `awaiting_verification`. The hold no longer "
+            "expires while staff check (no automatic end, P7-4).\n"
+            "- An overdue hold is expired first (as other writes do, D-098), so the code is "
+            "then late.\n"
             "- The order is `expired` or `cancelled`: the code is still recorded (**201**, "
-            "payment `late`, D-093). It never revives the order; if staff find the money it "
-            "becomes `refund_due`.\n"
-            "- Staff later mark it `paid` (order `confirmed`) or `rejected` (order back to "
-            "`awaiting_payment` with a new 30 minutes, at most 3 codes per order, P7-3).\n\n"
-            "**Idempotency-Key** (required header, UUID, unique per customer), as for "
-            "`POST /orders`: same key and same code → **200** with the order as it is now; "
-            "same key and a different code after that key recorded a payment → 422 "
-            "`idempotency_key_reused`; a refused request records nothing (except that every "
-            "`mpesa_code_used` refusal is listed for staff, without telling the customer whose "
-            'order used it). "Same code" = the code after spaces are removed and letters '
-            "made capital.\n\n"
+            "payment `late`, D-093). It never revives the order; staff mark it `refund_due` if "
+            "they find the money, else `rejected`. One late code at a time is checked "
+            "(`payment_pending`) and at most 3 late codes per order "
+            "(`payment_attempts_exhausted`).\n"
+            "- Staff later mark a code `paid` (order `confirmed`) or `rejected` (order back to "
+            "`awaiting_payment` with a new `payment_hold_minutes`; rejecting the **third** code "
+            "cancels the order and returns its stock, P7-3).\n"
+            "- Refunds are sent by phone by the owner to the number the money came from; the "
+            "API never shows a refund amount or number, and the system never moves money.\n\n"
+            "**Idempotency-Key** (required header, UUID, unique per customer among payment "
+            "codes; a separate set from `POST /orders` keys): same key, same order and same "
+            "code → **200** with that order as it is now; same key with a different order or "
+            "a different code, after that key recorded a payment → 422 "
+            "`idempotency_key_reused`; a refused request records nothing (except that an "
+            "`mpesa_code_used` refusal is listed for staff, once per customer and code, "
+            'without telling the customer whose order used it). "Same code" = the code '
+            "after all whitespace is removed and the letters a–z made capital.\n\n"
             "**All checks, in order:** 401 → 403 CSRF → 429 (10 codes per hour per customer) "
             "→ 400 `idempotency_key_invalid` → 422 body → 404 order not the customer's → "
-            "(order row locked) existing key: 200 replay / 422 `idempotency_key_reused` → the "
-            "409s below."
+            "(order row locked; an overdue hold expired first) existing key: 200 replay / 422 "
+            "`idempotency_key_reused` → the 409s below."
         ),
         parameters=[
             OpenApiParameter(

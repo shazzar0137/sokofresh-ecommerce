@@ -9,10 +9,12 @@ from rest_framework import serializers
 from apps.delivery.models import DeliveryZone
 from apps.delivery.serializers import ZoneRefSerializer
 
+from .models import MAX_PAYMENT_CODES, MPESA_CODE_PATTERN
+
 ORDER_STATUSES = (
     ("awaiting_payment", "Waiting for payment (pay now)"),
     ("awaiting_verification", "Payment code sent; staff are checking it (v0.5.0)"),
-    ("confirmed", "Confirmed (pay on delivery)"),
+    ("confirmed", "Confirmed (pay on delivery, or pay now once staff found the payment)"),
     ("preparing", "Being prepared"),
     ("out_for_delivery", "Out for delivery"),
     ("delivered", "Delivered"),
@@ -24,17 +26,27 @@ PAYMENT_TIMINGS = (
     ("pay_on_delivery", "Pay on delivery"),
 )
 # What a customer sees of a payment (v0.5.0, plan §3.3). Staff-only details (who
-# checked it, the amount received, refund records) are never in the API.
+# checked it, the amount received, the payer's number, refund records, reasons)
+# are never in the API.
 PAYMENT_STATUSES = (
     ("awaiting_verification", "Code received; staff are checking it"),
     ("paid", "Found on the M-Pesa statement with the exact amount"),
     ("rejected", "Not found on the M-Pesa statement"),
-    ("late", "Received after the order expired or was cancelled; checked, never revives it"),
+    ("late", "Received after the order expired or was cancelled; being checked, never revives it"),
     ("refund_due", "Money received for an order that cannot go ahead; we will send it back"),
     ("refunded", "The money was sent back"),
 )
-MPESA_CODE_PATTERN = r"^[A-Z0-9]{10}$"
-MAX_PAYMENT_CODES = 3  # P7-3: at most 3 codes per order, then staff cancel
+# Order-level payment status: the first of these that any of the order's codes
+# has (so a refund due is never hidden behind a later code; review H-2).
+PAYMENT_STATUS_PRECEDENCE = (
+    "refund_due",
+    "paid",
+    "awaiting_verification",
+    "late",
+    "refunded",
+    "rejected",
+)
+PAYMENT_METHODS = (("pochi_la_biashara", "M-Pesa Pochi la Biashara"),)
 
 
 class SubmitPaymentSerializer(serializers.Serializer):
@@ -47,35 +59,31 @@ class SubmitPaymentSerializer(serializers.Serializer):
 
 
 class OrderPaymentSerializer(serializers.Serializer):
-    """The order's latest payment code (v0.5.0)."""
+    """One M-Pesa code sent for an order (v0.5.0)."""
 
     mpesa_code = serializers.RegexField(
         MPESA_CODE_PATTERN, help_text="As stored: no spaces, capital letters."
     )
-    amount_kes = serializers.IntegerField(
-        min_value=0, help_text="The amount to pay: always the order's total_kes."
-    )
     status = serializers.ChoiceField(choices=PAYMENT_STATUSES)
     submitted_at = serializers.DateTimeField()
     decided_at = serializers.DateTimeField(
-        allow_null=True, help_text="When staff marked it paid or rejected; null while checking."
+        allow_null=True,
+        help_text="When staff last decided on this code (paid, rejected, refund_due or "
+        "refunded); null while it is awaiting_verification or late.",
     )
 
 
 class PaymentInstructionsSerializer(serializers.Serializer):
     """How to pay a pay-now order with Pochi la Biashara (ADR-0012, v0.5.0)."""
 
-    method = serializers.ChoiceField(choices=(("pochi_la_biashara", "M-Pesa Pochi la Biashara"),))
+    method = serializers.ChoiceField(choices=PAYMENT_METHODS)
     pochi_number = serializers.RegexField(
         r"^0[17][0-9]{8}$", help_text="The business's Pochi la Biashara number (10 digits)."
     )
-    pochi_name = serializers.CharField(help_text="The name M-Pesa shows for that number.")
-    amount_kes = serializers.IntegerField(
-        min_value=0, help_text="Pay exactly this: the order's total_kes."
-    )
-    account_reference = serializers.RegexField(
-        r"^SF-[0-9A-HJKMNP-TV-Z]{8}$",
-        help_text="The order reference, for the customer to keep with the M-Pesa message.",
+    pochi_name = serializers.CharField(
+        max_length=60,
+        help_text="The name M-Pesa shows for that number. Personal data of the owner: keep it "
+        "and the number out of logs and analytics.",
     )
 
 
@@ -179,8 +187,8 @@ class OrderSerializer(serializers.Serializer):
     reserved_until = serializers.DateTimeField(
         allow_null=True,
         help_text="Pay now: when the stock hold ends (placement + payment_hold_minutes, A-1); "
-        "kept after the order moves on. A rejected code gives a new 30 minutes from the "
-        "rejection (P7-3, v0.5.0), so it can move later. Show a countdown only while status "
+        "kept after the order moves on. A rejected code gives a new payment_hold_minutes from "
+        "the rejection (P7-3, v0.5.0), so it can move later. Show a countdown only while status "
         "is awaiting_payment. Pay on delivery: null.",
     )
     placed_at = serializers.DateTimeField()
@@ -191,21 +199,30 @@ class OrderSerializer(serializers.Serializer):
     history = OrderStatusEventSerializer(
         many=True, help_text="Oldest first; the first is placement."
     )
-    payment = OrderPaymentSerializer(
+    payment_status = serializers.ChoiceField(
+        choices=PAYMENT_STATUSES,
         allow_null=True,
-        help_text="v0.5.0: the latest M-Pesa code sent for this order, null when none.",
+        help_text="v0.5.0: the order's payment status, null when no code was sent: the first "
+        "of refund_due, paid, awaiting_verification, late, refunded, rejected that any of "
+        "its codes has (so a refund due is never hidden by a later code).",
+    )
+    payments = OrderPaymentSerializer(
+        many=True,
+        help_text="v0.5.0: every M-Pesa code sent for this order, newest first ([] when none).",
     )
     payment_attempts_left = serializers.IntegerField(
         allow_null=True,
         min_value=0,
         max_value=MAX_PAYMENT_CODES,
-        help_text="v0.5.0, pay now only (null for pay on delivery): how many more codes the "
-        "customer may send. Starts at 3; each code staff reject uses one (P7-3).",
+        help_text="v0.5.0, pay now only (null for pay on delivery): how many more codes may be "
+        "sent while the order is awaiting_payment. Starts at 3; each code staff reject uses "
+        "one (P7-3). Late codes do not use one. Meaningful only while awaiting_payment.",
     )
     payment_instructions = PaymentInstructionsSerializer(
         allow_null=True,
         help_text="v0.5.0: present only while a pay-now order is awaiting_payment and codes "
-        "are left; otherwise null.",
+        "are left; otherwise null. Read live from the store's setting (superuser only). Pay "
+        "exactly totals.total_kes and keep the order reference with the M-Pesa message.",
     )
 
 
@@ -223,7 +240,7 @@ class OrderSummarySerializer(serializers.Serializer):
     payment_status = serializers.ChoiceField(
         choices=PAYMENT_STATUSES,
         allow_null=True,
-        help_text="v0.5.0: status of the order's latest payment code, null when none.",
+        help_text="v0.5.0: as Order.payment_status (order-level, by precedence), null when none.",
     )
 
 
