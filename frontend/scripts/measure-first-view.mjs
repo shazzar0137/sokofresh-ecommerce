@@ -55,15 +55,17 @@ function isPrefetch(request) {
 }
 
 /** Loads one page with no interaction and returns its first-view scripts. */
-async function measurePage(browser, baseUrl, path) {
+async function measurePage(browser, baseUrl, path, cookie) {
   const context = await browser.newContext({
     viewport: VIEWPORT,
     serviceWorkers: "block",
   });
-  // MEASURE_COOKIE="sessionid=…" measures a signed-in view (checkout); local measurement only.
-  if (process.env.MEASURE_COOKIE) {
+  // A signed-in view (checkout): the `cookie` option (check-production-build signs in a
+  // made-up customer on the stub), or MEASURE_COOKIE="sessionid=…" for a local measurement.
+  const cookies = cookie ?? process.env.MEASURE_COOKIE;
+  if (cookies) {
     await context.addCookies(
-      process.env.MEASURE_COOKIE.split(";").map((pair) => {
+      cookies.split(";").map((pair) => {
         const [name, ...value] = pair.trim().split("=");
         return { name, value: value.join("="), url: new URL(baseUrl).origin };
       }),
@@ -133,6 +135,9 @@ async function measurePage(browser, baseUrl, path) {
     await page.waitForTimeout(100);
   }
   await Promise.all(pending);
+  // What the page showed once idle (checkout: which address view was measured). Read only.
+  const newAddressForm = (await page.getByRole("form", { name: "New delivery address" }).count()) > 0;
+  const savedAddressList = (await page.getByRole("button", { name: "Deliver to this address" }).count()) > 0;
   await context.close();
 
   const files = [...scripts.entries()].map(([url, { body, afterLoad }]) => ({
@@ -147,6 +152,8 @@ async function measurePage(browser, baseUrl, path) {
     status: response?.status() ?? 0,
     /** Product or kit Add buttons in the HTML: the page rendered its real list, not an error state. */
     addButtons: (html.match(/data-item-slug=/g) ?? []).length,
+    newAddressForm,
+    savedAddressList,
     files: files.length,
     raw: sum(files, "raw"),
     gzip9: sum(files, "gzip9"),
@@ -166,14 +173,21 @@ async function measurePage(browser, baseUrl, path) {
   };
 }
 
+/**
+ * `paths` are page paths, or { path, label, cookie } for a signed-in view
+ * (the label tells apart two views of the same path).
+ */
 export async function measureFirstView(baseUrl, paths) {
   const browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
   });
   try {
     const results = [];
-    for (const path of paths)
-      results.push(await measurePage(browser, baseUrl, path));
+    for (const entry of paths) {
+      const { path, label, cookie } = typeof entry === "string" ? { path: entry } : entry;
+      const result = await measurePage(browser, baseUrl, path, cookie);
+      results.push(label ? { ...result, label } : result);
+    }
     return results;
   } finally {
     await browser.close();
@@ -182,7 +196,7 @@ export async function measureFirstView(baseUrl, paths) {
 
 export function formatRow(r) {
   return (
-    `${r.path}: ${r.files} files, raw ${kb(r.raw)} kB, gzip-9 ${kb(r.gzip9)} kB, ` +
+    `${r.label ?? r.path}: ${r.files} files, raw ${kb(r.raw)} kB, gzip-9 ${kb(r.gzip9)} kB, ` +
     `Brotli-11 ${kb(r.brotli11)} kB (before load ${r.beforeLoad.files} files ${kb(r.beforeLoad.brotli11)} kB, ` +
     `after load ${r.afterLoad.files} files ${kb(r.afterLoad.brotli11)} kB), Brotli-5 ${kb(r.brotli5)} kB` +
     (r.prefetches.length ? `; ${r.prefetches.length} prefetches excluded` : "") +
