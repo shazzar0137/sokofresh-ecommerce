@@ -4,6 +4,10 @@ _Backend chat, Phase 7 (plan `docs/PHASE_7_PLAN.md`, approved D-103). One PR at 
 
 ## K1: payment contract v0.5.0 (2026-12-25)
 
+### Agreed (2026-12-30)
+
+**Contract v0.5.0 AGREED at `e9a79a0`** by the Coordinator (D-105). `main` with F0 (PR #25) merged into the branch (merge commit, no rebase); both sides' notes kept in `00_HANDOVER.md` and `03_PENDING_WORK.md`. Owner answered OW-1 (D-107): staff match code, exact amount and sender's name (contact the customer first if the name differs); Pochi number for online orders only; before a refund the owner confirms the payer's number with the customer and checks its M-Pesa name. No contract shape or generated text changed after `e9a79a0`. Checks after the merge: see the commit message and the reply to the Coordinator.
+
 ### Coordinator gate, round 1 (on `166041e`): changes requested, now made
 
 PD-1 to PD-10 accepted; no new field for late-code limits. Requested and done in the next commit:

@@ -86,6 +86,17 @@ export function useBasket<T = Basket>(select?: (basket: Basket) => T) {
   });
 }
 
+/**
+ * Watches the basket the header reads (and each change writes) without reading
+ * it (`enabled: false`); watching also keeps a just-written basket in the cache.
+ * It carries the same read as useBasket, so a refetch the cache starts from these
+ * options still waits for a sign-in (KI-036), and development builds don't log
+ * "No queryFn was passed" on every render (acceptance L-2).
+ */
+export function useWatchBasket<T>(select: (basket: Basket) => T) {
+  return useQuery({ queryKey: BASKET_QUERY_KEY, select, queryFn: readBasket, staleTime: 30_000, enabled: false });
+}
+
 /** The basket line for an item, if the item is in the basket. */
 export function findLine(
   basket: Basket | undefined,

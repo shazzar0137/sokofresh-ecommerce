@@ -581,6 +581,7 @@ async function reviewAsNewCustomer(page: import("@playwright/test").Page, smsLog
   await page.goto("/checkout");
   const form = page.getByRole("form", { name: "New delivery address" });
   await form.getByLabel("Delivery area").selectOption("kilimani");
+  await form.getByRole("button", { name: "Set the pin on the map" }).click(); // the map opens on a tap (D-102)
   await form.getByRole("combobox", { name: "Search for your address" }).fill("green court");
   await form.getByRole("option", { name: /Green Court/ }).click();
   await form.getByRole("checkbox", { name: "The pin is where the rider should come." }).check();

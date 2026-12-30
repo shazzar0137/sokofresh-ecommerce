@@ -83,12 +83,24 @@ async function addAddress(page: Page, { area, search, option }: { area: "kiliman
   const form = page.getByRole("form", { name: "New delivery address" });
   await form.getByLabel("Delivery area").selectOption(area);
   await expect(form.getByLabel("Delivery area")).toHaveValue(area);
+  await openMap(page);
   const searchBox = form.getByRole("combobox", { name: "Search for your address" });
   await searchBox.fill(search);
   await form.getByRole("option", { name: option }).click();
   await expect(form.getByLabel("Address for the rider")).not.toHaveValue("");
   await form.getByRole("checkbox", { name: "The pin is where the rider should come." }).check();
   await form.getByRole("button", { name: "Save address" }).click();
+}
+
+/** The map (and Google's script) opens only on this tap (D-102, F0). */
+async function openMap(page: Page) {
+  // The form loads on demand: wait for it before looking for the button.
+  await expect(page.getByRole("form", { name: "New delivery address" }).getByLabel("Address for the rider")).toBeVisible();
+  const open = page.getByRole("button", { name: "Set the pin on the map" });
+  if (await open.isVisible()) {
+    await open.click();
+    await expect(page.getByRole("group", { name: "Map for the delivery pin" })).toBeFocused();
+  }
 }
 
 async function step(page: Page, name: string) {
@@ -122,10 +134,14 @@ test.describe("checkout", () => {
     await signIn(page);
     await addToBasket(page);
 
-    // Google loads only when the new-address form opens, never on the shop or product page.
+    // Google loads only when the customer taps "Set the pin on the map" (D-102), never on the
+    // shop or product page, and not when the new-address form opens.
     expect(googleCalls).toEqual([]);
     await openCheckout(page);
     await expect(page.getByRole("form", { name: "New delivery address" })).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    expect(googleCalls).toEqual([]);
+    await openMap(page);
     await expect.poll(() => googleCalls.length).toBeGreaterThan(0);
     expect(googleCalls.every((url) => url.startsWith("https://maps.googleapis.com/maps/api/js?"))).toBe(true);
     expect(googleCalls[0]).toContain("region=KE");
@@ -339,13 +355,26 @@ test.describe("checkout", () => {
       const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).exclude("[data-fake-map]").analyze();
       expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     };
-    await scan();
+    await scan(); // the form with the map still closed
+    await openMap(page);
+    await expect(page.getByRole("combobox", { name: "Search for your address" })).toBeVisible();
+    await scan(); // and with the map open
     await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);
     await page.addStyleTag({ content: "html { font-size: 100% !important; }" });
     await addAddress(page, { area: "ruaka", search: "ruaka", option: /Ruaka Square/ });
     await step(page, "Delivery time");
+    await scan();
+    // Every step is scanned (KI-049): payment and review too. Ruaka delivers in time slots.
+    await slotRadios(page).first().check();
+    await page.getByRole("button", { name: "Continue to payment" }).click();
+    await step(page, "Payment");
+    await scan();
+    await page.getByRole("radio", { name: /Pay on delivery/ }).check();
+    await page.getByRole("button", { name: "Review your order" }).click();
+    await step(page, "Review");
+    await expect(page.getByRole("button", { name: "Place order" })).toBeVisible();
     await scan();
     await page.keyboard.press("Tab");
     const focused = await page.evaluate(() => document.activeElement?.getAttribute("type") ?? document.activeElement?.tagName);
@@ -357,6 +386,7 @@ test.describe("checkout", () => {
     await signIn(page);
     await addToBasket(page);
     await openCheckout(page);
+    await openMap(page);
     const search = page.getByRole("combobox", { name: "Search for your address" });
     await search.fill("kilimani");
     await expect(page.getByRole("listbox", { name: "Address suggestions" })).toBeVisible();
@@ -436,6 +466,9 @@ test.describe("checkout", () => {
     const form = page.getByRole("form", { name: "New delivery address" });
     await form.getByLabel("Delivery area").selectOption("kilimani");
     await form.getByLabel("Address for the rider").fill("Plot 7, Kilimani");
+    // The map opens by keyboard too (D-102), and focus moves to it.
+    await form.getByRole("button", { name: "Set the pin on the map" }).press("Enter");
+    await expect(page.getByRole("group", { name: "Map for the delivery pin" })).toBeFocused();
     await form.getByRole("button", { name: "Put the pin in the middle of the map" }).press("Enter");
     await form.getByRole("radio", { name: "Big steps (100 m)" }).check();
     await form.getByRole("button", { name: "South" }).press("Enter");

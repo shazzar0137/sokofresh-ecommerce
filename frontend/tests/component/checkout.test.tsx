@@ -24,6 +24,7 @@ import { server } from "@/mocks/node";
 
 import { axeViolations, describeViolations } from "../support/axe";
 import { navigation } from "../support/next-navigation";
+import { mapButton } from "../support/map";
 import { renderWithQuery, setCsrfCookie } from "../support/render";
 
 /**
@@ -86,6 +87,63 @@ beforeEach(() => {
   vi.mocked(navigateFully).mockReset();
 });
 
+describe("AddressForm: the map opens on a tap (D-102, F0)", () => {
+  it("shows no map until the customer taps \"Set the pin on the map\"; then focus moves to the map", async () => {
+    signIn();
+    const user = userEvent.setup();
+    renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
+    const open = screen.getByRole("button", { name: "Set the pin on the map" });
+    expect(open).toHaveAccessibleDescription(/rider uses the pin to find you/i);
+    expect(screen.queryByRole("button", { name: "Pin in nairobi" })).not.toBeInTheDocument();
+    await user.click(open);
+    expect(screen.getByRole("group", { name: "Map for the delivery pin" })).toHaveFocus();
+    expect(await screen.findByRole("button", { name: "Pin in nairobi" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Set the pin on the map" })).not.toBeInTheDocument();
+  });
+
+  it("saving with no pin says so and focuses the map button, which reads the message", async () => {
+    signIn();
+    const user = userEvent.setup();
+    renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
+    await user.type(screen.getByLabelText("Address for the rider"), "Green Court");
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+    expect(screen.getByText("Place the pin on the map where we should deliver.")).toBeVisible();
+    const open = screen.getByRole("button", { name: "Set the pin on the map" });
+    expect(open).toHaveFocus();
+    expect(open).toHaveAccessibleDescription(/Place the pin on the map where we should deliver\./);
+  });
+
+  it("shows plainly when the pin is placed and when it moves, until the box is ticked (KI-049)", async () => {
+    signIn();
+    const user = userEvent.setup();
+    renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Set the pin on the map" }));
+    await user.click(await mapButton(user, "Pin in nairobi"));
+    const placed = screen.getByText("Pin placed. Check that it is where the rider should come, then tick the box below.");
+    expect(placed).toBeVisible();
+    // Shown, not a live region: the map itself announces each move (review F0 a11y M1).
+    expect(placed.closest('[role="status"], [aria-live]')).toBeNull();
+    await user.click(screen.getByRole("checkbox", { name: "The pin is where the rider should come." }));
+    expect(screen.queryByText(/then tick the box below/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pin in kiambu" }));
+    expect(screen.getByText("Pin moved. Check it again, then tick the box below.")).toBeVisible();
+  });
+
+  it("the \"outside the area\" message goes away when the pin is moved (acceptance I-4)", async () => {
+    signIn();
+    const user = userEvent.setup();
+    renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
+    await user.type(screen.getByLabelText("Address for the rider"), "Ruaka Square");
+    await user.click(screen.getByRole("button", { name: "Set the pin on the map" }));
+    await user.click(await mapButton(user, "Pin in kiambu"));
+    await user.click(screen.getByRole("checkbox", { name: "The pin is where the rider should come." }));
+    await user.click(screen.getByRole("button", { name: "Save address" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This pin is in Kiambu County, outside Kilimani.");
+    await user.click(screen.getByRole("button", { name: "Pin in nairobi" }));
+    expect(screen.queryByText("This pin is in Kiambu County, outside Kilimani.")).not.toBeInTheDocument();
+  });
+});
+
 describe("AddressForm", () => {
   it("checks the area, address words, pin and its confirmation before sending, focusing the first problem", async () => {
     signIn();
@@ -106,7 +164,7 @@ describe("AddressForm", () => {
     const onSaved = vi.fn();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={onSaved} />);
     expect(screen.getByLabelText("Delivery area")).toHaveValue("kilimani");
-    await user.click(await screen.findByRole("button", { name: "Choose Green Court" }));
+    await user.click(await mapButton(user, "Choose Green Court"));
     expect(screen.getByLabelText("Address for the rider")).toHaveValue("Green Court, Kilimani");
     const confirm = screen.getByRole("checkbox", { name: "The pin is where the rider should come." });
     expect(confirm).toBeDisabled();
@@ -126,7 +184,7 @@ describe("AddressForm", () => {
     const user = userEvent.setup();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
     await user.type(screen.getByLabelText("Address for the rider"), "Ruaka Square");
-    await user.click(await screen.findByRole("button", { name: "Pin in kiambu" }));
+    await user.click(await mapButton(user, "Pin in kiambu"));
     await user.click(screen.getByRole("checkbox", { name: "The pin is where the rider should come." }));
     await user.click(screen.getByRole("button", { name: "Save address" }));
     const alert = await screen.findByRole("alert");
@@ -149,7 +207,7 @@ describe("AddressForm", () => {
     const user = userEvent.setup();
     renderWithQuery(<AddressForm zones={zones} initialZone="kilimani" onSaved={vi.fn()} />);
     await user.type(screen.getByLabelText("Address for the rider"), "Green Court");
-    await user.click(await screen.findByRole("button", { name: "Pin in nairobi" }));
+    await user.click(await mapButton(user, "Pin in nairobi"));
     await user.click(screen.getByRole("checkbox", { name: "The pin is where the rider should come." }));
     await user.click(screen.getByRole("button", { name: "Save address" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(text);
@@ -159,10 +217,13 @@ describe("AddressForm", () => {
   it("has no axe violations, with errors shown", async () => {
     const user = userEvent.setup();
     const { container } = renderWithQuery(<AddressForm zones={zones} initialZone={null} onSaved={vi.fn()} />);
-    await screen.findByRole("button", { name: "Pin in nairobi" });
     await user.click(screen.getByRole("button", { name: "Save address" }));
     const violations = await axeViolations(container);
     expect(violations, describeViolations(violations)).toEqual([]);
+    // And with the map open (the stand-in map), errors still shown.
+    await mapButton(user, "Pin in nairobi");
+    const open = await axeViolations(container);
+    expect(open, describeViolations(open)).toEqual([]);
   });
 });
 
@@ -484,12 +545,12 @@ describe("CheckoutFlow", () => {
     await user.click(screen.getByRole("button", { name: "Continue to payment" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: /Step 3 of 4: Payment/ })).toHaveFocus());
     expect(screen.getByRole("button", { name: "Change delivery address" })).toBeVisible();
-    await user.click(screen.getByRole("radio", { name: /Pay on delivery/ }));
+    await user.click(await screen.findByRole("radio", { name: /Pay on delivery/ }));
     await user.click(screen.getByRole("button", { name: "Review your order" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: /Step 4 of 4: Review/ })).toHaveFocus());
     let violations = await axeViolations(container);
     expect(violations, describeViolations(violations)).toEqual([]);
-    await user.click(screen.getByRole("button", { name: "Place order" }));
+    await user.click(await screen.findByRole("button", { name: "Place order" }));
     // A full page load (the order page gets its own security policy, not checkout's).
     await waitFor(() => expect(navigateFully).toHaveBeenCalledWith(expect.stringMatching(/^\/orders\/SF-[0-9A-Z]{8}\?placed=1$/)));
     expect(navigation.replace).not.toHaveBeenCalled();
@@ -514,9 +575,9 @@ describe("CheckoutFlow", () => {
     expect(screen.getByRole("radio", { name: /Green Court/ })).not.toBeChecked();
     saveAddress("ruaka", PINS.kiambu);
     await user.click(screen.getByRole("button", { name: "Add a new address" }));
-    await user.selectOptions(screen.getByLabelText("Delivery area"), "kilimani");
+    await user.selectOptions(await screen.findByLabelText("Delivery area"), "kilimani");
     await user.type(screen.getByLabelText("Address for the rider"), "Plot 3");
-    await user.click(await screen.findByRole("button", { name: "Pin in nairobi" }));
+    await user.click(await mapButton(user, "Pin in nairobi"));
     await user.click(screen.getByRole("checkbox", { name: "The pin is where the rider should come." }));
     await user.click(screen.getByRole("button", { name: "Save address" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: /Step 2 of 4: Delivery time/ })).toHaveFocus());
@@ -650,12 +711,15 @@ describe("AddressStep", () => {
     renderWithQuery(<AddressStep zones={zones} basketZone="kilimani" selected={null} notice="We don’t deliver there now." onContinue={onContinue} />);
     expect(await screen.findByText("We don’t deliver there now.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Add a new address" }));
-    expect(screen.getByRole("form", { name: "New delivery address" })).toBeVisible();
+    expect(await screen.findByRole("form", { name: "New delivery address" })).toBeVisible();
+    // Focus lands on the form's heading, also now that the form loads on demand (D-102).
+    await waitFor(() => expect(screen.getByRole("heading", { name: "New delivery address" })).toHaveFocus());
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a new address" })).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Add a new address" }));
-    await user.type(screen.getByLabelText("Address for the rider"), "Plot 9");
-    await user.click(await screen.findByRole("button", { name: "Pin in nairobi" }));
+    await user.type(await screen.findByLabelText("Address for the rider"), "Plot 9");
+    await user.click(await mapButton(user, "Pin in nairobi"));
     await user.click(screen.getByRole("checkbox", { name: "The pin is where the rider should come." }));
     await user.click(screen.getByRole("button", { name: "Save address" }));
     await waitFor(() => expect(onContinue).toHaveBeenCalledWith(expect.objectContaining({ address_text: "Plot 9" })));
@@ -666,6 +730,34 @@ describe("AddressStep", () => {
     server.use(http.get("*/api/v1/addresses", () => HttpResponse.json({ type: "about:blank", title: "x", status: 500, detail: "x", code: "server_error", errors: [] }, { status: 500 })));
     renderWithQuery(<AddressStep zones={zones} basketZone={null} selected={null} notice={null} onContinue={vi.fn()} />);
     expect(await screen.findByRole("heading", { name: "We couldn’t load your addresses" })).toBeVisible();
+  });
+});
+
+describe("Signed out while checkout loads (KI-049, I-12)", () => {
+  const signedOut = () => HttpResponse.json({ type: "about:blank", title: "x", status: 401, detail: "x", code: "not_authenticated", errors: [] }, { status: 401, headers: { "Content-Type": "application/problem+json" } });
+
+  it("addresses answer 401: says to sign in again, with a link back to checkout, no Try again", async () => {
+    signIn();
+    server.use(http.get("*/api/v1/addresses", signedOut));
+    renderWithQuery(<AddressStep zones={zones} basketZone={null} selected={null} notice={null} onContinue={vi.fn()} />);
+    expect(await screen.findByRole("heading", { name: "You’ve been signed out" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in?next=%2Fcheckout");
+    expect(screen.getByText(/Your basket is kept\. Sign in again to finish your order\./)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+  });
+
+  it("the delivery check answers 401: the same", async () => {
+    signIn();
+    addToBasket();
+    saveAddress("kilimani");
+    server.use(http.post("*/api/v1/delivery/quote", signedOut));
+    const user = userEvent.setup();
+    renderWithQuery(<CheckoutFlow zones={zones} paymentOptions={["pay_on_delivery"]} holdMinutes={30} />);
+    await user.click(await screen.findByRole("radio", { name: /Green Court/ }));
+    await user.click(screen.getByRole("button", { name: "Deliver to this address" }));
+    expect(await screen.findByRole("heading", { name: "You’ve been signed out" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in?next=%2Fcheckout");
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 });
 

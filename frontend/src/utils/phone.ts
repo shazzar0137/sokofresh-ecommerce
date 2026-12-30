@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 /**
  * Kenyan mobile number normaliser (FE-32, ADR-0009).
  *
@@ -42,19 +40,15 @@ import { PHONE_ERROR_MESSAGE } from "./phone-messages";
 
 export { PHONE_ERROR_MESSAGE };
 
-/** Zod schema for forms: validates and outputs the E.164 form. */
-export const kenyanMobileSchema = z
-  .string()
-  .trim()
-  .min(1, { message: "Enter your mobile number." })
-  .transform((value, ctx) => {
-    const e164 = normaliseKenyanMobile(value);
-    if (!e164) {
-      ctx.addIssue({ code: "custom", message: PHONE_ERROR_MESSAGE });
-      return z.NEVER;
-    }
-    return e164;
-  });
+/**
+ * The sign-in field's check (no form library, D-102 page size): the E.164 form,
+ * or the message to show next to the field. Spaces around the number are ignored.
+ */
+export function checkKenyanMobile(input: string): { e164: string } | { error: string } {
+  if (input.trim().length === 0) return { error: "Enter your mobile number." };
+  const e164 = normaliseKenyanMobile(input);
+  return e164 ? { e164 } : { error: PHONE_ERROR_MESSAGE };
+}
 
 /** "+254712345678" → "0712 345 678" (for showing the number back to the customer). */
 export function formatKenyanMobileLocal(e164: string): string {

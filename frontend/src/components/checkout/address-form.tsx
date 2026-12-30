@@ -1,8 +1,7 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useId, useRef, useState, type FormEvent } from "react";
 
-import { ApiError, userMessageFor } from "@/api/errors";
 import { LoadingState } from "@/components/common/states";
 import { TextField } from "@/components/forms/text-field";
 import { Button } from "@/components/ui/button";
@@ -10,13 +9,16 @@ import { Label } from "@/components/ui/label";
 import { googleMapsApiKey, googleMapsMapId } from "@/config/public-env";
 import { COUNTY_LABELS, type ZoneModel } from "@/features/catalogue/mappers";
 import { createAddress, type Address } from "@/features/checkout/checkout-api";
-import { pinCounty } from "@/features/checkout/checkout-problem";
 
 import type { PinPoint } from "./maps/address-picker";
 import { Notice } from "./notice";
+import { LoadFailed, onDemand } from "./on-demand";
 
-/** Google's code loads only when this form opens (ADR-0013; plan §8: Maps only on the address step). */
-const AddressPicker = lazy(() => import("./maps/address-picker"));
+/**
+ * Google's code loads only when the customer taps "Set the pin on the map" (ADR-0013;
+ * D-102: the map is not part of the checkout's first view).
+ */
+const AddressPicker = onDemand(() => import("./maps/address-picker").then((m) => m.default));
 
 interface Fields {
   label: string;
@@ -33,6 +35,8 @@ export interface AddressFormProps {
   initialZone: string | null;
   onSaved: (address: Address) => void;
   onCancel?: () => void;
+  /** Focus the form's heading when it appears (the customer asked for it with "Add a new address"). */
+  focusHeading?: boolean;
 }
 
 /**
@@ -41,14 +45,26 @@ export interface AddressFormProps {
  * the pin against the area (A-4) and decides the fee; nothing here adds up
  * money or trusts the county Google suggests.
  */
-export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFormProps) {
+export function AddressForm({ zones, initialZone, onSaved, onCancel, focusHeading = false }: AddressFormProps) {
   const formId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusOnMount = useRef(focusHeading);
+  useEffect(() => {
+    if (focusOnMount.current) heading.current?.focus();
+  }, []);
   const [fields, setFields] = useState<Fields>({ label: "", address_text: "", landmark: "", zone: zones.some((z) => z.slug === initialZone) ? initialZone! : "" });
   const [pin, setPin] = useState<PinPoint | null>(null);
   const [placeId, setPlaceId] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [problem, setProblem] = useState<{ title: string; text?: string; suggestZones?: ZoneModel[] } | null>(null);
+  const [problem, setProblem] = useState<{ title: string; text?: string; suggestZones?: ZoneModel[]; aboutPin?: boolean } | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
+  const mapArea = useRef<HTMLDivElement>(null);
+  /** What happened to the pin, shown under the map and read out (KI-049). */
+  const [pinStatus, setPinStatus] = useState<"placed" | "moved" | null>(null);
+  useEffect(() => {
+    if (mapOpen) mapArea.current?.focus();
+  }, [mapOpen]);
   const [saving, setSaving] = useState(false);
   const zoneSelect = useRef<HTMLSelectElement>(null);
   /** The first field to fix, focused once its message is on the page (the pin's message is what takes focus). */
@@ -71,7 +87,7 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
     if (name === "zone") setProblem(null);
   };
 
-  const showProblem = (next: { title: string; text?: string; suggestZones?: ZoneModel[] }) => {
+  const showProblem = (next: { title: string; text?: string; suggestZones?: ZoneModel[]; aboutPin?: boolean }) => {
     setProblem(next);
   };
 
@@ -87,7 +103,8 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
     setProblem(null);
     const first = (["zone", "address_text", "pin", "pin_confirmed"] as const).find((name) => found[name]);
     if (first) {
-      setFocusField({ name: first });
+      // With the map still closed, the control that fixes a missing pin is the map button (review F0 a11y L1).
+      setFocusField({ name: first === "pin" && !mapOpen ? "open-map" : first });
       return;
     }
     setSaving(true);
@@ -104,50 +121,30 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
       });
       onSaved(saved);
     } catch (error) {
-      handleError(error);
+      await handleError(error);
     } finally {
       setSaving(false);
     }
   }
 
-  function handleError(error: unknown) {
-    const zone = zones.find((z) => z.slug === fields.zone);
-    const code = error instanceof ApiError ? error.code : null;
-    if (code === "address_outside_zone") {
-      const county = pinCounty(error);
-      setConfirmed(false);
-      if (county) {
-        const nearby = zones.filter((z) => z.county === county);
-        showProblem({
-          title: `This pin is in ${COUNTY_LABELS[county]} County, outside ${zone?.name ?? "the area you chose"}.`,
-          text: nearby.length > 0 ? "Move the pin to your address, or choose the area the pin is in:" : "Move the pin to your address, or choose another area.",
-          suggestZones: nearby,
-        });
-      } else {
-        showProblem({ title: "This pin is outside the areas we deliver to.", text: "Move the pin to your address. We deliver in Nairobi County and parts of Kiambu, Kajiado and Machakos." });
-      }
-    } else if (code === "zone_unavailable") {
-      showProblem({ title: `We don’t deliver to ${zone?.name ?? "that area"} right now.`, text: "Choose another delivery area." });
-    } else if (code === "geo_unavailable") {
-      showProblem({ title: "We couldn’t check the pin just now.", text: "Nothing was saved. Please try again in a moment." });
-    } else if (code === "address_limit") {
-      showProblem({ title: "You already have 20 saved addresses.", text: "That is the most we can keep, so please choose one of your saved addresses." });
-    } else if (code === "validation_error" && error instanceof ApiError) {
-      const messages = error.fieldMessages();
-      const next: FieldErrors = {};
-      for (const name of ["label", "address_text", "landmark", "zone"] as const) if (messages[name]) next[name] = "Please check this.";
-      if (messages.latitude || messages.longitude) next.pin = "Place the pin again on the map.";
-      if (messages.pin_confirmed) next.pin_confirmed = "Check the pin on the map, then tick this box.";
-      setErrors(next);
-      showProblem({ title: "Some details need checking." });
-    } else {
-      showProblem({ title: "We couldn’t save the address.", text: userMessageFor(error) });
+  /** The wording for a failed save loads only when a save fails (D-102); a failed download still says something. */
+  async function handleError(error: unknown) {
+    try {
+      const { describeAddressError } = await import("./address-errors");
+      const { problem: next, fieldErrors, unconfirmPin } = describeAddressError(error, zones, fields.zone);
+      if (unconfirmPin) setConfirmed(false);
+      if (fieldErrors) setErrors(fieldErrors);
+      showProblem(next);
+    } catch {
+      showProblem({ title: "We couldn’t save the address.", text: "Please check your connection, then try again." });
     }
   }
 
   return (
-    <form noValidate onSubmit={submit} aria-labelledby={`${formId}-title`} className="flex flex-col gap-5 rounded-card border-2 border-line bg-card p-3 sm:p-4 md:p-6">
-      <h3 id={`${formId}-title`} tabIndex={-1} className="font-display text-h3 font-extrabold text-ink outline-none">
+    // The map's code starts downloading at the first focus in the form, so a tap on
+    // "Set the pin on the map" rarely waits for it (review F0 performance M3).
+    <form noValidate onSubmit={submit} onFocus={AddressPicker.preload} aria-labelledby={`${formId}-title`} className="flex flex-col gap-5 rounded-card border-2 border-line bg-card p-3 sm:p-4 md:p-6">
+      <h3 ref={heading} id={`${formId}-title`} tabIndex={-1} className="font-display text-h3 font-extrabold text-ink outline-none">
         New delivery address
       </h3>
 
@@ -177,22 +174,62 @@ export function AddressForm({ zones, initialZone, onSaved, onCancel }: AddressFo
       </div>
 
       <div className="flex flex-col gap-2">
-        <Suspense fallback={<LoadingState label="Loading the map" rows={2} />}>
-          <AddressPicker
-            apiKey={googleMapsApiKey}
-            mapId={googleMapsMapId}
-            pin={pin}
-            onPinChange={(next) => {
-              setPin(next);
-              setConfirmed(false); // a moved pin must be checked again
-              setErrors((e) => ({ ...e, pin: undefined }));
-            }}
+        {mapOpen ? (
+          // Focused when it opens, so keyboard and screen-reader users land on the map.
+          <div
+            ref={mapArea}
+            tabIndex={-1}
+            role="group"
+            aria-label="Map for the delivery pin"
+            className="rounded-control outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"
+          >
+            <LoadFailed>
+            <Suspense fallback={<LoadingState label="Loading the map" rows={2} />}>
+              <AddressPicker
+                apiKey={googleMapsApiKey}
+                mapId={googleMapsMapId}
+                pin={pin}
+                onPinChange={(next) => {
+                  setPinStatus(pin ? "moved" : "placed");
+                  setPin(next);
+                  setConfirmed(false); // a moved pin must be checked again
+                  setErrors((e) => ({ ...e, pin: undefined }));
+                  // A message about where the pin was is out of date once it moves (acceptance I-4).
+                  setProblem((p) => (p?.aboutPin ? null : p));
+                }}
             onPlaceChosen={(place) => {
               setPlaceId(place.placeId);
-              setFields((f) => (f.address_text.trim() ? f : { ...f, address_text: place.formattedAddress.slice(0, 240) }));
-            }}
-          />
-        </Suspense>
+                  setFields((f) => (f.address_text.trim() ? f : { ...f, address_text: place.formattedAddress.slice(0, 240) }));
+                }}
+              />
+            </Suspense>
+            </LoadFailed>
+          </div>
+        ) : (
+          <div className="flex flex-col items-start gap-2">
+            <p id={`${formId}-map-hint`} className="text-small text-ink-muted">
+              The rider uses the pin to find you. On the map, search for your address, then place the pin.
+            </p>
+            <Button
+              type="button"
+              id={`${formId}-open-map`}
+              variant="outline"
+              aria-describedby={[`${formId}-map-hint`, errors.pin ? `${formId}-pin` : ""].filter(Boolean).join(" ")}
+              onClick={() => setMapOpen(true)}
+            >
+              Set the pin on the map
+            </Button>
+          </div>
+        )}
+        {/* Shown, not announced: the map already announces each pin move (review F0 a11y M1).
+            Gone once the box is ticked, so it doesn't ask for something already done. */}
+        {pinStatus && !confirmed ? (
+          <p data-pin-status className="text-small font-semibold text-ink">
+            {pinStatus === "placed"
+              ? "Pin placed. Check that it is where the rider should come, then tick the box below."
+              : "Pin moved. Check it again, then tick the box below."}
+          </p>
+        ) : null}
         {errors.pin ? (
           <p id={`${formId}-pin`} tabIndex={-1} className="text-small font-semibold text-accent outline-none">
             {errors.pin}
