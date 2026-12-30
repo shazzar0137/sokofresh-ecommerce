@@ -33,6 +33,11 @@ env:
   BACKEND_ORIGIN: http://127.0.0.1:8000
   # Required for production builds; a local address is allowed for CI builds (no HSTS).
   NEXT_PUBLIC_SITE_URL: http://localhost:3999
+  # The size check measures the real new-address form (D-102), which needs a Maps value.
+  # A stand-in, not a key: the map opens only on a tap, which the check never does.
+  # (No Turnstile key: its widget keeps the network busy on CI, so the page never goes
+  # idle; the sign-in page's code is the same without it, 165.2 kB either way, F0.)
+  NEXT_PUBLIC_GOOGLE_MAPS_API_KEY: e2e-not-a-real-key
 
 jobs:
   checks:
