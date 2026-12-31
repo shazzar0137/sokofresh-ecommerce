@@ -25,6 +25,7 @@ from .base import (
     GUEST_BASKET_MAX_IDLE_DAYS,
     MAILERS,
     MEDIA_URL,
+    PAYMENT_GATEWAY,
     PHONE_HASH_KEY,
     SECRET_KEY,
     SMS_BACKEND,
@@ -329,3 +330,15 @@ else:
         raise ImproperlyConfigured(
             "DJANGO_GOOGLE_MAPS_SERVER_KEY must be set (server-side Maps key)."
         )
+
+# Phase 7 B1 (ADR-0012): payments are checked by staff. A test-only gateway (it
+# exists for tests and development) is refused, with no CI exception.
+try:
+    _payment_gateway = import_string(PAYMENT_GATEWAY)
+except ImportError as exc:
+    raise ImproperlyConfigured(f"PAYMENT_GATEWAY cannot be imported: {PAYMENT_GATEWAY!r}") from exc
+if getattr(_payment_gateway, "test_only", True):
+    raise ImproperlyConfigured(
+        "PAYMENT_GATEWAY must be apps.payments.gateway.ManualPochiGateway in production "
+        f"({PAYMENT_GATEWAY!r} is for tests and development only)."
+    )

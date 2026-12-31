@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import timedelta
 
 from django.db import transaction
 from django.utils import timezone
@@ -38,9 +39,13 @@ logger = logging.getLogger(__name__)
 
 S = Order.Status
 
-# The single table of allowed changes (Phase 7 adds payment states here).
+# The single table of allowed changes. Phase 7 (contract v0.5.0, plan §3.3):
+# a code moves a pay-now order to awaiting_verification; staff then confirm it
+# (paid), send it back to awaiting_payment with a new hold (rejected or moved),
+# or cancel it. While staff check, it never expires (P7-4).
 TRANSITIONS: dict[str, frozenset[str]] = {
-    S.AWAITING_PAYMENT: frozenset({S.CANCELLED, S.EXPIRED}),
+    S.AWAITING_PAYMENT: frozenset({S.CANCELLED, S.EXPIRED, S.AWAITING_VERIFICATION}),
+    S.AWAITING_VERIFICATION: frozenset({S.CONFIRMED, S.AWAITING_PAYMENT, S.CANCELLED}),
     S.CONFIRMED: frozenset({S.PREPARING, S.CANCELLED}),
     S.PREPARING: frozenset({S.OUT_FOR_DELIVERY, S.CANCELLED}),
     S.OUT_FOR_DELIVERY: frozenset({S.DELIVERED, S.CANCELLED}),
@@ -51,6 +56,11 @@ TRANSITIONS: dict[str, frozenset[str]] = {
 # Who may make each change. Phase 6 has no customer status change (contract
 # v0.4.0 has no customer cancel); only the system expires (A-1).
 ALLOWED_ACTORS: dict[str, frozenset[str]] = {
+    # The customer sends a code; staff reopen or move one in (B1 M3).
+    S.AWAITING_VERIFICATION: frozenset({"customer", "staff"}),
+    # Only staff decide on a payment (P7-6): paid, or back to waiting.
+    S.CONFIRMED: frozenset({"staff"}),
+    S.AWAITING_PAYMENT: frozenset({"staff"}),
     S.EXPIRED: frozenset({"system"}),
     S.CANCELLED: frozenset({"staff", "system"}),
     S.PREPARING: frozenset({"staff"}),
@@ -148,13 +158,29 @@ def transition(
             now = timezone.now()  # read after the lock (A-3)
             if payment_window_open(locked, now):
                 raise TransitionError("The payment time has not ended yet.", "hold_not_ended")
+        if to_status == S.AWAITING_VERIFICATION and not payment_window_open(locked):
+            # A-3 under the same lock as expiry: a code after the hold ran out is late.
+            raise TransitionError("The payment time has ended.", "payment_window_closed")
+        if to_status == S.CONFIRMED and from_status == S.AWAITING_VERIFICATION:
+            from apps.payments.models import Payment  # payments depends on orders
+
+            if not Payment.objects.filter(order=locked, status=Payment.Status.PAID).exists():
+                # Never confirmed without a payment staff marked paid (ADR-0012).
+                raise TransitionError("No payment for this order is marked paid.", "not_paid")
         changed_at = timezone.now()
-        changed = Order.objects.filter(pk=order_id, status=from_status).update(
-            status=to_status, updated_at=changed_at
-        )
+        update = {"status": to_status, "updated_at": changed_at}
+        if to_status == S.AWAITING_PAYMENT:
+            # P7-3: the only place a new payment window is set.
+            from apps.store.models import StoreSettings
+
+            minutes = StoreSettings.current().payment_hold_minutes
+            update["reserved_until"] = changed_at + timedelta(minutes=minutes)
+        changed = Order.objects.filter(pk=order_id, status=from_status).update(**update)
         if changed != 1:  # pragma: no cover - impossible under the row lock
             raise TransitionError("The order changed meanwhile; try again.", "conflict")
         locked.status, locked.updated_at = to_status, changed_at
+        if "reserved_until" in update:
+            locked.reserved_until = update["reserved_until"]
         OrderStatusEvent.objects.create(
             order=locked,
             changed_at=changed_at,  # same clock as updated_at (review L9)
@@ -166,6 +192,12 @@ def transition(
             reason=reason,
             note=note[:500],
         )
+        if to_status == S.CANCELLED:
+            # Lock order: order, then payments, then stock (DATABASE.md). A paid
+            # payment becomes refund due; one being checked stays on the list.
+            from apps.payments import services as payments
+
+            payments.order_cancelled(locked, actor.user)
         if to_status in RELEASE_REASON:
             _release_reservations(locked, RELEASE_REASON[to_status], actor.user)
         elif to_status == S.DELIVERED:
