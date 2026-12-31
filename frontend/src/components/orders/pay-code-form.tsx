@@ -30,23 +30,27 @@ export function settleKeptAttempt(order: Order): void {
   sender?.settle(order);
 }
 
-type FormState = { kind: "idle" } | { kind: "sending" } | { kind: "unknown"; code: string } | { kind: "refused"; message: string; signIn?: boolean };
+type FormState = { kind: "idle" } | { kind: "sending" } | { kind: "unknown"; code: string; signIn: boolean } | { kind: "refused"; message: string; signIn?: boolean };
 
 /**
  * The code field. A lost answer never says "not paid": the same code is sent
  * again with the same key (payment-attempt.ts), and the panel says we're checking.
  */
-export function CodeForm({ order, intro, onSent }: { order: Order; intro: ReactNode; onSent: () => void }) {
+export function CodeForm({ order, intro, autoFocus = false, onSent }: { order: Order; intro: ReactNode; autoFocus?: boolean; onSent: () => void }) {
   const queryClient = useQueryClient();
   const field = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState(() => sender?.unknownCode(order.reference) ?? "");
+  // A kept attempt whose code the order already shows is settled first, so no stale "checking" notice.
+  const [value, setValue] = useState(() => {
+    sender?.settle(order);
+    return sender?.unknownCode(order.reference) ?? "";
+  });
   const [error, setError] = useState<string>();
   const [state, setState] = useState<FormState>(() => {
     const code = sender?.unknownCode(order.reference);
-    return code ? { kind: "unknown", code } : { kind: "idle" };
+    return code ? { kind: "unknown", code, signIn: false } : { kind: "idle" };
   });
-  // Opened by the customer's press: the field takes focus at once.
-  const [focusField, setFocusField] = useState(1);
+  // Just opened by the customer's press: the field takes focus at once.
+  const [focusField, setFocusField] = useState(autoFocus ? 1 : 0);
   useEffect(() => {
     if (focusField > 0) field.current?.focus();
   }, [focusField]);
@@ -71,7 +75,7 @@ export function CodeForm({ order, intro, onSent }: { order: Order; intro: ReactN
         return;
       case "unknown":
         // Maybe it arrived. Look at the order; never say "not paid".
-        setState({ kind: "unknown", code: result.code });
+        setState({ kind: "unknown", code: result.code, signIn: result.signIn });
         void queryClient.invalidateQueries({ queryKey: orderKey });
         return;
       case "invalid":
@@ -101,14 +105,26 @@ export function CodeForm({ order, intro, onSent }: { order: Order; intro: ReactN
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-3" aria-label="Send your M-Pesa code">
       <p className="text-ink">{intro}</p>
-      {state.kind === "unknown" ? (
-        <Notice title="We’re checking your code">
-          <p>We couldn’t hear back yet, so we don’t know if your code arrived. Sending the same code again is safe: it won’t be counted twice.</p>
-          <Button type="button" variant="outline" size="md" className="self-start" onClick={() => void send(state.code)}>
-            Send it again
-          </Button>
-        </Notice>
-      ) : null}
+      {/* Always present, so the "checking" outcome is read out when it appears. */}
+      <div role="status">
+        {state.kind === "unknown" ? (
+          <Notice title="We’re checking your code">
+            <p>We didn’t get a reply yet, so we don’t know if your code reached us. Sending the same code again is safe: it won’t be counted twice.</p>
+            {state.signIn ? (
+              <p>
+                You’ve been signed out.{" "}
+                <a href={signInHref(`/orders/${encodeURIComponent(order.reference)}`)} className="font-semibold text-brand underline underline-offset-2">
+                  Sign in
+                </a>
+                , then send it again.
+              </p>
+            ) : null}
+            <Button type="button" variant="outline" size="md" className="self-start" onClick={() => void send(state.code)}>
+              Send it again
+            </Button>
+          </Notice>
+        ) : null}
+      </div>
       {state.kind === "refused" ? (
         <div role="alert" className="text-body font-semibold text-accent">
           <p>{state.message}</p>
@@ -130,6 +146,7 @@ export function CodeForm({ order, intro, onSent }: { order: Order; intro: ReactN
         maxLength={40}
         value={value}
         error={error}
+        onFocus={() => void loadSender().catch(() => {})}
         onChange={(event) => {
           setValue(event.target.value);
           if (error) setError(undefined);

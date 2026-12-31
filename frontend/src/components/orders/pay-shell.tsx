@@ -7,10 +7,14 @@ import { useEffect, useRef, type ReactNode } from "react";
  * titled by the payment state. After the customer sends a code, the next state's
  * heading takes focus so it is read out.
  */
-export function PayShell({ title, focus, children }: { title: string; focus?: boolean; children?: ReactNode }) {
+export function PayShell({ title, focus, onFocused, children }: { title: string; focus?: boolean; onFocused?: () => void; children?: ReactNode }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (focus) heading.current?.focus();
+    if (!focus) return;
+    heading.current?.focus();
+    onFocused?.();
+    // Only a change of state moves focus, not a new callback.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus, title]);
   return (
     <section aria-labelledby="pay-heading" className="flex flex-col gap-3 rounded-card border-2 border-line bg-card p-4">

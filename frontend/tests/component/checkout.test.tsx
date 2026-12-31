@@ -661,7 +661,6 @@ describe("OrderDetail", () => {
     const heading = await screen.findByRole("heading", { level: 1, name: "Thank you! Your order is placed" });
     await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getAllByText(order.reference).length).toBeGreaterThan(0);
-    expect(screen.getByText("We’re holding your items while you pay.")).toBeVisible();
     expect(await screen.findByText(/Time left to pay: about 30 minutes \(until /)).toBeVisible(); // F1 pay panel
     expect(within(screen.getByRole("region", { name: "Order progress" })).getByText("Waiting for payment")).toBeVisible();
     const violations = await axeViolations(container);
@@ -675,7 +674,7 @@ describe("OrderDetail", () => {
     // ?placed=1 on an order that is no longer live shows the plain title, not "Thank you".
     expect(await screen.findByRole("heading", { level: 1, name: `Order ${order.reference}` })).toBeVisible();
     expect(screen.queryByText(/We’re holding your items/)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Not paid in time").length).toBeGreaterThanOrEqual(2); // badge and history
+    expect(screen.getAllByText("Time to pay ended").length).toBeGreaterThanOrEqual(2); // badge and history
   });
 
   it("someone else's order, or an unknown reference, is not found", async () => {

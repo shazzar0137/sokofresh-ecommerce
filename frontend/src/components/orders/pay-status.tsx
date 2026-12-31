@@ -19,9 +19,9 @@ const TITLES: Record<StatusView["kind"], string> = {
   refunded: "Your refund has been sent",
 };
 
-export function PayStatus({ order, view, now, focus }: { order: Order; view: StatusView; now: number; focus?: boolean }) {
+export function PayStatus({ order, view, now, focus, onFocused }: { order: Order; view: StatusView; now: number; focus?: boolean; onFocused?: () => void }) {
   return (
-    <PayShell title={TITLES[view.kind]} focus={focus}>
+    <PayShell title={TITLES[view.kind]} focus={focus} onFocused={onFocused}>
       <Body order={order} view={view} now={now} />
     </PayShell>
   );

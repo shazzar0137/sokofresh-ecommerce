@@ -147,14 +147,34 @@ describe("Pay panel: paying now", () => {
     expect(new Set(keys).size).toBe(1);
   }, 15_000);
 
+  it("a code being typed survives the time running out; the field is not focused again by itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const order = placeOrder("pay_now");
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
+      const field = await openCodeField(user);
+      await user.type(field, "TEST12");
+      await user.click(screen.getByRole("heading", { name: "Pay with M-Pesa" })); // focus leaves the field
+      vi.setSystemTime(Date.parse(String(order.reserved_until)) + 1000);
+      await vi.advanceTimersByTimeAsync(16_000); // the page's clock tick
+      expect(await screen.findByRole("heading", { name: "The time to pay has ended" })).toBeVisible();
+      const after = screen.getByLabelText("M-Pesa code");
+      expect(after).toHaveValue("TEST12");
+      expect(after).not.toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("staff could not find the code: back to waiting, 'We couldn't find that payment', and the tries left", async () => {
     const order = placeOrder("pay_now");
     sendThroughMock(order.reference, "TEST0000A1");
     hooks().decidePayment(order.reference, "not_found");
     renderWithQuery(<OrderDetail reference={order.reference} justPlaced={false} />);
-    expect(await screen.findByText(/^We couldn’t find that payment\. Check the code in your M-Pesa message and send it again\./)).toBeVisible();
-    expect(screen.getByText(/You can send 2 more codes\./)).toBeVisible();
-    expect(screen.getByRole("region", { name: "Pay with M-Pesa" })).toBeVisible();
+    const panel = await screen.findByRole("region", { name: "We couldn’t find that payment" });
+    expect(within(panel).getByText("Check the code in your M-Pesa message and send it again. You can send 2 more codes.")).toBeVisible();
+    expect(within(panel).getByText(MOCK_POCHI.number)).toBeVisible();
   });
 
   it("refusals in plain words: a code already used, and the endpoint not built yet (501)", async () => {

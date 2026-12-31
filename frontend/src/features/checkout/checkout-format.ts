@@ -59,7 +59,8 @@ export const STATUS_WORDS: Record<OrderStatus, { label: string; explain: string 
   delivered: { label: "Delivered", explain: "Your order was delivered. Enjoy!" },
   // Never "You haven't been charged" (Coordinator, 2026-12-31): a customer may have paid.
   cancelled: { label: "Cancelled", explain: "This order was cancelled." },
-  expired: { label: "Not paid in time", explain: "The payment time ran out, so the items went back on sale." },
+  // Not "Not paid in time": the customer may have paid, and a late code may still be checked.
+  expired: { label: "Time to pay ended", explain: "The time to pay ran out, so this order won’t be delivered." },
 };
 
 

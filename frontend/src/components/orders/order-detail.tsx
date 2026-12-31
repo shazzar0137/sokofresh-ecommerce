@@ -96,8 +96,13 @@ export function OrderDetail({
   const paymentEnds = data.status === "awaiting_payment" && data.reserved_until ? Date.parse(data.reserved_until) : NaN;
   const paymentEnded = paymentEnds <= now; // false when there is no end
   const pay = paymentView(data, now);
-  // A pay-now order whose time has run out: the pay panel says what happened, so no second sentence.
-  const words = paymentEnded ? { explain: "" } : statusWords(data.status);
+  // After a send, each new payment state's heading takes focus (so it is read out) until the check ends.
+  const settledFocus = () => {
+    if (pay?.kind === "paid" || pay?.kind === "refund_due" || pay?.kind === "refunded") setCodeSent(false);
+  };
+  const panel = pay !== null && pay.kind !== "pay_on_delivery" && pay.kind !== "nothing_to_pay";
+  // When the pay panel shows, it says what happened to the money and the order: no second sentence.
+  const words = panel ? { ...statusWords(data.status), explain: "" } : statusWords(data.status);
   // The thank-you wording only fits a live order; a reload of an old link shows the plain title.
   const thank =
     justPlaced &&
@@ -135,13 +140,13 @@ export function OrderDetail({
         ) : null}
       </div>
 
-      {pay && pay.kind !== "pay_on_delivery" && pay.kind !== "nothing_to_pay" ? (
-        <LoadFailed>
+      {panel ? (
+        <LoadFailed title="This part of the page didn’t load" message="Check your connection, then reload the page. Your order is saved.">
           <Suspense fallback={<LoadingState label="Loading payment" rows={2} />}>
             {pay.kind === "waiting" || pay.kind === "ended" ? (
-              <PayPanel order={data} view={pay} now={now} onSent={() => setCodeSent(true)} />
+              <PayPanel order={data} view={pay} now={now} focus={codeSent} onSent={() => setCodeSent(true)} onFocused={settledFocus} />
             ) : (
-              <PayStatus order={data} view={pay} now={now} focus={codeSent} />
+              <PayStatus order={data} view={pay} now={now} focus={codeSent} onFocused={settledFocus} />
             )}
           </Suspense>
         </LoadFailed>

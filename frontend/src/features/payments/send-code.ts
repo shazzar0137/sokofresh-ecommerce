@@ -12,7 +12,7 @@ import { forgetAttempt, keptAttempt, paymentAttempt, sendPayment } from "./payme
 export type SendResult =
   | { kind: "sent"; order: Order }
   /** No clear answer: the code may have arrived. Keep the same key; never say "not paid". */
-  | { kind: "unknown"; code: string }
+  | { kind: "unknown"; code: string; signIn: boolean }
   /** The server says the code's format is wrong (the screen's own check normally catches this). */
   | { kind: "invalid" }
   | { kind: "refused"; message: string; signIn: boolean; refresh: boolean };
@@ -35,8 +35,9 @@ export async function sendCode(reference: string, code: string): Promise<SendRes
     return { kind: "sent", order: await sendPayment(paymentAttempt(reference, code), submitPayment) };
   } catch (failure) {
     const kept = keptAttempt(reference);
-    if (kept) return { kind: "unknown", code: kept.code };
     const reason = failure instanceof ApiError ? failure.code : "";
+    // Still unknown (the server may have it); a 401 after a lost answer also needs a fresh sign-in.
+    if (kept) return { kind: "unknown", code: kept.code, signIn: reason === "not_authenticated" };
     if (reason === "validation_error") return { kind: "invalid" };
     return {
       kind: "refused",

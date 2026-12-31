@@ -48,17 +48,17 @@ export function paymentView(order: Order, now: number): PaymentView | null {
   const lastRejected = order.payments[0]?.status === "rejected";
 
   if (order.payment_timing === "pay_on_delivery") {
-    if (has("refund_due")) return { kind: "refund_due" };
     if (ENDED_STATUSES.has(order.status)) {
+      if (has("refund_due")) return { kind: "refund_due" };
+      if (has("late") || has("awaiting_verification")) return { kind: "late_checking" };
       if (has("refunded")) return { kind: "refunded" };
       return order.payments.length === 0 ? { kind: "nothing_to_pay" } : null;
     }
-    if (order.status === "delivered") {
-      if (has("awaiting_verification")) return { kind: "checking" };
-      if (has("paid")) return { kind: "paid", extraRefund: null };
-      return null;
-    }
-    return PAID_STATUSES.has(order.status) ? { kind: "pay_on_delivery" } : null;
+    if (!PAID_STATUSES.has(order.status)) return null;
+    // A live or delivered order: a customer may pay early, or twice (a refund due on a confirmed order).
+    if (has("awaiting_verification")) return { kind: "checking" };
+    if (has("paid")) return { kind: "paid", extraRefund: has("refund_due") ? "due" : has("refunded") ? "sent" : null };
+    return order.status === "delivered" ? null : { kind: "pay_on_delivery" };
   }
 
   if (order.payment_timing !== "pay_now") return null;

@@ -119,6 +119,18 @@ describe("paymentView: pay on delivery", () => {
     expect(paymentView(pod({ status: "cancelled", payment_status: "refunded", payments: [code("refunded")] }), NOW)).toEqual({ kind: "refunded" });
   });
 
+  it("live or delivered with a refund due (paid twice): never 'won't be delivered'; the payment and the refund are both shown", () => {
+    for (const status of ["confirmed", "out_for_delivery", "delivered"] as const) {
+      const view = paymentView(pod({ status, payment_status: "refund_due", payments: [code("refund_due"), code("paid")] }), NOW);
+      expect(view).toEqual({ kind: "paid", extraRefund: "due" });
+    }
+  });
+
+  it("paid early on an open order: shown as paid, not 'pay when it arrives'", () => {
+    expect(paymentView(pod({ status: "confirmed", payment_status: "paid", payments: [code("paid")] }), NOW)).toEqual({ kind: "paid", extraRefund: null });
+    expect(paymentView(pod({ status: "confirmed", payment_status: "awaiting_verification", payments: [code("awaiting_verification")] }), NOW)).toEqual({ kind: "checking" });
+  });
+
   it("delivered: the rider's code is checked, then paid; otherwise nothing is shown", () => {
     expect(paymentView(pod({ status: "delivered", payment_status: "awaiting_verification", payments: [code("awaiting_verification")] }), NOW)).toEqual({ kind: "checking" });
     expect(paymentView(pod({ status: "delivered", payment_status: "paid", payments: [code("paid")] }), NOW)).toEqual({ kind: "paid", extraRefund: null });

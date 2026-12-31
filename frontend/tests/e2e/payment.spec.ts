@@ -89,7 +89,8 @@ for (const width of [360, 390, 768]) {
       // Staff could not find it: after a refresh, back to paying, with the tries left.
       await decide(page, reference, "not_found");
       await page.reload();
-      await expect(page.getByText(/^We couldn’t find that payment\. .* You can send 2 more codes\./)).toBeVisible();
+      await expect(page.getByRole("heading", { name: "We couldn’t find that payment" })).toBeVisible();
+      await expect(page.getByText("Check the code in your M-Pesa message and send it again. You can send 2 more codes.")).toBeVisible();
 
       // A second code; staff find it.
       await page.getByRole("button", { name: "I’ve paid: enter the M-Pesa code" }).click();
