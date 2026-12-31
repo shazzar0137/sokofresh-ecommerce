@@ -41,6 +41,22 @@ STAFF_PERMISSIONS = {
         "orderline": ("view",),
         "orderstatusevent": ("view",),
     },
+    # Phase 7: everyone sees the payment queue and refused codes; only named
+    # "Payment checkers" decide (P7-6, below).
+    "payments": {"payment": ("view",), "paymentevent": ("view",), "paymentrefusal": ("view",)},
+}
+
+# P7-6: named people with a separate permission. The owner adds them to this
+# group in Admin -> Groups; nobody is in it by default. Moving a code and
+# recording a refund stay superuser-only (no permission grants them).
+PAYMENT_CHECKER_GROUP = "Payment checkers"
+PAYMENT_CHECKER_PERMISSIONS = {
+    "payments": {
+        "payment": ("view", "verify"),
+        "paymentevent": ("view",),
+        "paymentrefusal": ("view",),
+    },
+    "orders": {"order": ("view",), "orderstatusevent": ("view",)},
 }
 
 ADMIN_EXTRA = {
@@ -91,6 +107,10 @@ def _revoke(group_name: str, pairs: list[tuple[str, str]]) -> None:
 
 
 def sync_role_permissions(sender=None, **kwargs) -> None:
+    from django.contrib.auth.models import Group
+
+    Group.objects.get_or_create(name=PAYMENT_CHECKER_GROUP)
+    _grant(PAYMENT_CHECKER_GROUP, _codenames(PAYMENT_CHECKER_PERMISSIONS))
     staff = _codenames(STAFF_PERMISSIONS)
     _grant("Staff", staff)
     _grant("Admin", staff + _codenames(ADMIN_EXTRA))

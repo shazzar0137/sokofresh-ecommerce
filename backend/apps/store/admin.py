@@ -62,8 +62,24 @@ class StoreSettingsAdmin(admin.ModelAdmin):
                 )
             },
         ),
+        (
+            "Payments: Pochi la Biashara (only the superuser can change these)",
+            {
+                "fields": ("pochi_number", "pochi_name", "pochi_changed_at"),
+                "description": "Used only for online orders (D-107). Every change is in the "
+                "audit log, and staff see a warning on the payment list for 7 days.",
+            },
+        ),
         ("Record", {"fields": ("updated_at",)}),
     )
+
+    POCHI_FIELDS = ("pochi_number", "pochi_name")
+
+    def get_readonly_fields(self, request, obj=None):
+        readonly = [*super().get_readonly_fields(request, obj), "pochi_changed_at"]
+        if not request.user.is_superuser:  # P7-6, plan §5
+            readonly += list(self.POCHI_FIELDS)
+        return readonly
 
     def has_add_permission(self, request) -> bool:
         return False  # The single row is created automatically.

@@ -6,9 +6,13 @@ value: the payment-timing switch (B-5, both allowed until the owner changes
 it) and the fast-delivery radius (B-14, 42 km).
 """
 
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
+
+# A Kenyan mobile number as M-Pesa shows it: 10 digits, 07… or 01….
+POCHI_NUMBER_PATTERN = r"^0[17][0-9]{8}$"
 
 
 class StoreSettings(models.Model):
@@ -88,6 +92,21 @@ class StoreSettings(models.Model):
         "stock and slot places.",
     )
 
+    # Phase 7 B1 (ADR-0012, plan §5, D-107): the Pochi la Biashara number customers
+    # pay, used only for online orders. Only the superuser may change it (admin);
+    # every change is in the audit log, and staff see when it last changed.
+    pochi_number = models.CharField(
+        max_length=10,
+        blank=True,
+        validators=[RegexValidator(POCHI_NUMBER_PATTERN, "10 digits, starting 07 or 01.")],
+        help_text="The Pochi la Biashara number customers pay (10 digits, e.g. 07…), used only "
+        "for online orders. Empty: Pay now shows no payment details.",
+    )
+    pochi_name = models.CharField(
+        max_length=60, blank=True, help_text="The name M-Pesa shows for that number."
+    )
+    pochi_changed_at = models.DateTimeField(null=True, blank=True, editable=False)
+
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -136,10 +155,34 @@ class StoreSettings(models.Model):
                 condition=Q(announcement_is_active=False) | ~Q(announcement_text__regex=r"^\s*$"),
                 name="store_settings_announcement_has_text",
             ),
+            models.CheckConstraint(
+                condition=Q(pochi_number="") | Q(pochi_number__regex=POCHI_NUMBER_PATTERN),
+                name="store_settings_pochi_number_format",
+            ),
+            models.CheckConstraint(
+                condition=Q(pochi_number="") | ~Q(pochi_name=""),
+                name="store_settings_pochi_name_with_number",
+            ),
         ]
 
     def __str__(self) -> str:
         return "Store settings"
+
+    def save(self, *args, **kwargs):
+        """Record when the Pochi number or name changes (staff see a warning, plan §5;
+        customers check the name before they pay, SEC-B1-07)."""
+        previous = (
+            StoreSettings.objects.filter(pk=self.pk)
+            .values_list("pochi_number", "pochi_name")
+            .first()
+            if self.pk
+            else None
+        ) or ("", "")
+        if (self.pochi_number, self.pochi_name) != (previous[0] or "", previous[1] or ""):
+            self.pochi_changed_at = timezone.now()
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {*kwargs["update_fields"], "pochi_changed_at"}
+        super().save(*args, **kwargs)
 
     def clean(self) -> None:
         from django.core.exceptions import ValidationError

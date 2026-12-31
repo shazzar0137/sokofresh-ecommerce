@@ -1,5 +1,11 @@
 # 00 Handover
 
+> **2026-12-31, Phase 7 B1 (backend payments) built and reviewed on `feature/phase-7-payments`; draft PR, not merged.** Report: `backend/documentation/quality/PHASE_7_BACKEND_REPORT.md` § B1.
+> - **Result:** customers send the M-Pesa code; staff check every code in admin (D-107); the database enforces unique codes, exact amounts, one paid code per order and append-only history. Contract **v0.5.1** (text only) needs the Coordinator's acknowledgement.
+> - **Tests:** backend 1628 passed; races 104/104 at 20 runs; frontend checks and size check passed. Three independent reviews: High and Medium findings fixed with tests first (D-109); SEC-B1-03 is owner question **KI-055**.
+> - **K2 proposal** (shop contact, v0.6.0) is in the report. B5 not started.
+> - **Next:** Coordinator acknowledges v0.5.1; owner merges ("Create a merge commit"); then B2. Next free numbers: **D-110, KI-056** (D-108, KI-053/054 are on the frontend payment-screen branch).
+
 > **2026-12-30, Phase 7 K1 (backend): contract v0.5.0 AGREED at `e9a79a0` (D-105); `main` (F0, PR #25) merged into `feature/phase-7-contract-payments`.** PR #24 (draft, base `main`) is ready for the owner to merge. Owner answered OW-1 (D-107): staff match code, exact amount and sender's name (different name: contact the customer first); the Pochi number is for online orders only; before a refund the owner confirms the payer's number with the customer and checks its M-Pesa name matches the payment. **Next:** owner merges PR #24 ("Create a merge commit"); backend B1 on `feature/phase-7-payments`; frontend F1 may start from the agreed contract. Next free numbers: **D-108, KI-053**.
 >
 > **2026-12-25, Phase 7 F0 (frontend page sizes) done on `feature/phase-7-page-sizes`; PR open, not merged.** Report: `frontend/documentation/quality/PHASE_7_F0_COMPLETION_REPORT.md`.

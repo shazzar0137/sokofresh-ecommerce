@@ -10,7 +10,8 @@ through actions that call ``orders.services.transition()``.
   and an optional note). Each order is changed on its own; an order that cannot
   make the change (for example another staff member moved it first) is listed
   in a clear message and left as it is.
-- Nobody adds, edits or deletes orders here. No payment actions (Phase 7).
+- Nobody adds, edits or deletes orders here. Payments are decided in the
+  payment queue (Payments → Payments, Phase 7); each order lists its codes.
 - Each change is in the order's status history (who, when, why) and in the
   admin's change log for that order.
 """
@@ -23,6 +24,8 @@ from django.contrib.admin import helpers
 from django.template.response import TemplateResponse
 from django.utils import timezone
 from django.utils.html import format_html
+
+from apps.payments.models import Payment
 
 from . import services
 from .models import Order, OrderLine, OrderStatusEvent
@@ -73,6 +76,16 @@ class OrderStatusEventInline(_ReadOnlyInline):
         return f"{event.get_actor_kind_display()}: {event.actor}" if event.actor else "—"
 
 
+class PaymentInline(_ReadOnlyInline):
+    """The order's M-Pesa codes; decided in the payment queue (Phase 7)."""
+
+    model = Payment
+    fields = ("mpesa_code", "status", "late", "amount_received_kes", "source", "submitted_at")
+    readonly_fields = fields
+    ordering = ("submitted_at",)
+    verbose_name_plural = "payments (decide them in Payments → Payments)"
+
+
 class CancelForm(forms.Form):
     reason = forms.ChoiceField(choices=services.CANCEL_REASONS, label="Why")
     note = forms.CharField(
@@ -111,7 +124,7 @@ class OrderAdmin(admin.ModelAdmin):
     search_fields = ("reference",)
     date_hierarchy = "placed_at"
     list_select_related = ("zone",)
-    inlines = (OrderLineInline, OrderStatusEventInline)
+    inlines = (OrderLineInline, PaymentInline, OrderStatusEventInline)
     actions = ("start_preparing", "send_out", "mark_delivered", "cancel")
     fieldsets = (
         (

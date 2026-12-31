@@ -28,6 +28,7 @@ def new_reference() -> str:
 
 ORDER_STATUS_VALUES = [
     "awaiting_payment",
+    "awaiting_verification",
     "confirmed",
     "preparing",
     "out_for_delivery",
@@ -48,6 +49,9 @@ PLACEMENT_STATUSES = ["awaiting_payment", "confirmed"]
 class Order(models.Model):
     class Status(models.TextChoices):
         AWAITING_PAYMENT = "awaiting_payment", "Waiting for payment"
+        # Phase 7 (contract v0.5.0): a code was sent; staff are checking it. The
+        # stock hold no longer expires (P7-4).
+        AWAITING_VERIFICATION = "awaiting_verification", "Checking payment"
         CONFIRMED = "confirmed", "Confirmed"
         PREPARING = "preparing", "Being prepared"
         OUT_FOR_DELIVERY = "out_for_delivery", "Out for delivery"
@@ -67,7 +71,8 @@ class Order(models.Model):
     customer = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="orders"
     )
-    status = models.CharField(max_length=20, choices=Status.choices, editable=False)
+    # 25: "awaiting_verification" has 21 letters (Phase 7).
+    status = models.CharField(max_length=25, choices=Status.choices, editable=False)
     payment_timing = models.CharField(max_length=20, choices=PaymentTiming.choices)
     reserved_until = models.DateTimeField(
         null=True, blank=True, help_text="Pay now: when the stock hold ends (A-1)."
@@ -152,6 +157,11 @@ class Order(models.Model):
             models.CheckConstraint(
                 condition=~Q(status="awaiting_payment") | Q(payment_timing="pay_now"),
                 name="order_awaiting_payment_is_pay_now",
+            ),
+            # A pay-on-delivery code never changes the order's status (plan §3.2).
+            models.CheckConstraint(
+                condition=~Q(status="awaiting_verification") | Q(payment_timing="pay_now"),
+                name="order_awaiting_verification_is_pay_now",
             ),
             models.CheckConstraint(
                 condition=Q(delivery_mode__in=["fast", "slots"]), name="order_mode_valid"
@@ -297,8 +307,8 @@ class OrderStatusEvent(models.Model):
         COMMAND = "command", "Command"
 
     order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="events")
-    from_status = models.CharField(max_length=20, blank=True, help_text="Empty for placement.")
-    to_status = models.CharField(max_length=20, choices=Order.Status.choices)
+    from_status = models.CharField(max_length=25, blank=True, help_text="Empty for placement.")
+    to_status = models.CharField(max_length=25, choices=Order.Status.choices)
     changed_at = models.DateTimeField(db_default=Now(), editable=False)
     actor_kind = models.CharField(max_length=10, choices=ActorKind.choices)
     actor = models.ForeignKey(

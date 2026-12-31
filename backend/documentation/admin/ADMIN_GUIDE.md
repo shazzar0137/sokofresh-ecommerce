@@ -77,6 +77,9 @@ recorded in the server log.
 | Change or delete stock history | No one | No one |
 | See orders; move them along; cancel them (with a reason) | Yes | Yes |
 | Edit, add or delete an order, or change its history | No one | No one |
+| See the payment queue and refused codes | Yes (read only) | Yes (read only) |
+| Mark a payment paid, reject it, reopen it, mark a refused code checked | Only people in **Payment checkers** | Only people in **Payment checkers** |
+| Move a code to another order; record a refund sent; change the Pochi number | Superuser only | Superuser only |
 
 Roles are groups. To give someone a role: **Accounts → Users →** click the user
 → **Groups** → choose **Staff** or **Admin** → tick **Staff status** → **Save**.
@@ -238,8 +241,9 @@ action from the **Action** menu, then click **Go**:
 
 An order that is not at the right step is left as it is, and a yellow message
 lists it with the reason (for example, another staff member moved it first).
-Pay-now orders that are still **Waiting for payment** cannot be prepared yet;
-payment arrives in Phase 7.
+Pay-now orders that are **Waiting for payment** or **Checking payment** cannot
+be prepared yet: a payment checker marks the payment paid first (see
+*Payments*), and the order becomes **Confirmed**.
 
 **Cancelling.** Tick the orders, choose **Cancel… (choose a reason; stock comes
 back)**, click **Go**. On the next page choose **Why** (for example *The
@@ -259,6 +263,91 @@ their saved addresses in the shop, where the pin is checked. Every create,
 change or delete of a saved address is recorded in **Audit log → Log entries**
 with who and when, but not the address itself; anyone who can open the audit
 log sees these entries.
+
+## Payments (Payment checkers; owner decision D-107)
+
+Customers who choose **Pay now** pay the shop's **Pochi la Biashara** number with
+M-Pesa, then type the M-Pesa code on the website. The website **never** marks a
+payment paid: a payment checker does, after finding it on the **business M-Pesa
+statement**. Never trust a message or screenshot a customer shows you.
+
+**Who:** only people in the **Payment checkers** group (owner decision P7-6).
+The owner adds them: **Accounts → Users →** click the user → **Groups** → add
+**Payment checkers** → **Save**. Nobody is in it at first.
+
+**The queue.** Go to **Payments → Payments**. On the right choose **To check →
+Waiting for a check**. The oldest code is at the top. A red **⚠** in **Waiting**
+means a code has waited more than 30 minutes: check it now. While a code waits,
+the order's items stay held; the order never ends by itself (P7-4).
+
+**Checking one code** (tick one payment, choose an action, click **Go**). The
+page shows the code, the order, the customer's name and the amount to match.
+Open the business M-Pesa statement and find the code.
+
+1. **Found, same amount, sender's name matches the customer:** choose
+   **Mark paid…**, type the **Amount received** exactly as on the statement,
+   tick the box that the code, the exact amount and the sender's name match, then
+   **Mark paid**. If the sender's name is **different** (for example a relative
+   paid), **contact the customer first**; tick the box only once they confirm.
+   The order becomes **Confirmed**.
+2. **Found, different amount:** choose **Found, wrong amount (refund due)…** and
+   type the amount received. The money is owed back and an open order is
+   cancelled (its items come back).
+3. **Not found:** choose **Not found (reject)…**. The customer gets a new
+   payment time to send the right code. The **third** code that is not found
+   cancels the order.
+4. **Rejected too early?** Choose **Reopen (rejected too early)…** and say why.
+   The customer gets that try back. Reopening never brings back an expired or
+   cancelled order: there the code becomes a late payment to check.
+
+**Safety rules the system enforces** (B1 security review):
+
+- **Never your own order.** Someone else must check a payment for an order you
+  placed; the system refuses it.
+- **"Another customer also sent this code."** If the page shows this red
+  warning, one of the two may be using someone else's payment. Do not decide:
+  tell the owner, who checks both customers and decides.
+- **Wrong amount far above the total.** More than ten times the order total can
+  only be recorded by the owner.
+- **Paid twice.** If a reopened code is found on an order that is already paid,
+  it becomes a refund due (the customer paid twice).
+
+**Late payments.** A code sent after an order expired or was cancelled is kept
+(**Late**). Check it the same way: found means **refund due** (the order stays
+ended); not found means reject.
+
+**Pay on delivery.** The rider records the customer's code at the door (Phase 7
+rider screens). Check it the same way; the order stays delivered. **To check →
+Delivered but unpaid** lists pay-on-delivery orders that have no code marked paid.
+
+**Refused codes.** Go to **Payments → Refused codes**: every code the website
+refused (for example "already used"), so a real payment is never lost. If you
+find the money on the statement, tell the owner (it is refunded). Tick it and
+choose **Mark checked against the statement**.
+
+**Refunds (the owner, superuser only).** **To check → Refund due** lists the
+money owed back. The system never sends money: the owner sends it by M-Pesa.
+Before sending, **confirm the payer's number with the customer and check that
+the M-Pesa name for that number matches the payment** (D-107). Then choose
+**Record refund sent… (superuser)**, type that number, tick the name check,
+tick that **you found the amount received for this code on the business
+statement yourself** (the page shows the amount and who decided it), say how it
+was sent, and save. The number is kept only on that payment and is removed
+if the customer deletes their account.
+
+**Typed on the wrong order? (superuser)** Choose **Move to another order…
+(superuser)**, type the right order reference and why. A paid code cannot be
+moved, and a code moves only between **one customer's own orders** (a customer
+can send a code only on their own orders).
+
+**The Pochi number (superuser only).** **Store settings → Payments: Pochi la
+Biashara**: the number and the name M-Pesa shows. Use it **only for online
+orders** (D-107). Without a number, Pay now shows no payment details. Every
+change is in the audit log, and the payment queue shows a yellow warning for 7
+days after a change; a payment made to an older number shows a red ⚠.
+
+**Notes are kept for good.** Notes on payments and orders can never be edited or
+deleted. Never write phone numbers or other personal details in them.
 
 ## Demo data (development and staging only)
 

@@ -276,7 +276,7 @@ SPECTACULAR_SETTINGS = {
         "they are not in this file. Their paths, payloads and errors are documented "
         "and pinned by tests in shared/documentation/CONTRACTS.md (Phase 5)."
     ),
-    "VERSION": "0.5.0",
+    "VERSION": "0.5.1",
     "SCHEMA_PATH_PREFIX": r"/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
@@ -374,6 +374,12 @@ GEO_BACKEND = env("GEO_BACKEND", default="apps.delivery.geo.FakeGeoService").str
 LAZY_EXPIRY_CATALOGUE_INTERVAL_SECONDS = env.int(
     "DJANGO_LAZY_EXPIRY_CATALOGUE_INTERVAL_SECONDS", default=30
 )
+
+# --- Payments (Phase 7 B1, ADR-0012): Pochi la Biashara checked by staff ----------
+# apps/payments/gateway.py. Production refuses test-only gateways (prod.py).
+PAYMENT_GATEWAY = env(
+    "DJANGO_PAYMENT_GATEWAY", default="apps.payments.gateway.ManualPochiGateway"
+).strip()
 
 # Environment variable DJANGO_GOOGLE_MAPS_SERVER_KEY (plan Appendix A step 7).
 GOOGLE_MAPS_SERVER_KEY = env("DJANGO_GOOGLE_MAPS_SERVER_KEY", default="")

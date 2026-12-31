@@ -77,14 +77,28 @@ ALLOWED = {(f, t) for f, targets in services.TRANSITIONS.items() for t in target
 @pytest.mark.parametrize("from_status", ALL)
 @pytest.mark.parametrize("to_status", ALL)
 def test_every_transition_is_allowed_or_refused_by_the_table(from_status, to_status):
-    pay_now = from_status in (S.AWAITING_PAYMENT, S.EXPIRED)
+    pay_now = from_status in (S.AWAITING_PAYMENT, S.AWAITING_VERIFICATION, S.EXPIRED)
+    # Phase 7: a code is accepted only while the hold runs (A-3); otherwise the
+    # Phase 6 test's overdue hold, so expiry is allowed.
+    hold = timedelta(minutes=10 if to_status == S.AWAITING_VERIFICATION else -1)
     order = make_order(
         UserFactory(),
         payment_timing="pay_now" if pay_now else "pay_on_delivery",
         status=from_status,
-        reserved_until=timezone.now() - timedelta(minutes=1) if pay_now else None,
+        reserved_until=timezone.now() + hold if pay_now else None,
     )
-    actor = SYSTEM_COMMAND if to_status == S.EXPIRED else _staff()
+    if to_status == S.EXPIRED:
+        actor = SYSTEM_COMMAND
+    elif to_status == S.AWAITING_VERIFICATION:
+        actor = services.Actor("customer", order.customer, "api")
+    else:
+        actor = _staff()
+    if (from_status, to_status) == (S.AWAITING_VERIFICATION, S.CONFIRMED):
+        from apps.payments.tests.factories import make_payment
+
+        make_payment(
+            order, status="paid", amount_received_kes=order.total_kes, decided_at=timezone.now()
+        )
     if (from_status, to_status) in ALLOWED:
         services.transition(order, to_status, actor, reason="test")
         order.refresh_from_db()

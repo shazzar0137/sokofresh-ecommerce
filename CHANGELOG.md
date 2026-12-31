@@ -2,6 +2,25 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
+## [Phase 7 B1 backend payments, ADR-0012, D-107] - 2026-12-31 (`feature/phase-7-payments`, not merged)
+
+### Added
+- Customers send the M-Pesa code for a pay-now order (`POST /api/v1/orders/{reference}/payments`, contract v0.5.0); the order waits for staff (`awaiting_verification`) and its stock hold no longer expires; late codes are kept and never revive an order.
+- Staff payment queue in admin (Payments → Payments): mark paid (exact amount, sender's name, D-107), found with the wrong amount (refund due), not found (new payment time; the third cancels), reopen; superuser-only move a code and record a refund. Refused codes list. "Payment checkers" group.
+- Payment records with database rules (unique codes for good, exact amount, one paid per order, append-only history, never deleted); Pochi number and name in store settings (superuser only, audited).
+- PaymentGateway with the manual Pochi gateway; production refuses the test gateway (`DJANGO_PAYMENT_GATEWAY`).
+
+### Fixed (independent reviews before the PR)
+- A reopened code found on an order already paid becomes a refund due (it gave an error page).
+- Attempts left keep their value after an order ends (reopen, late rejections); a reopened code no longer uses one of the customer's late codes.
+- An identical retry after a code was moved answers for the order in the URL (it gave an error page); the same key sent at once for two orders answers 422.
+- A code sent just as the payment time ends is always kept (one clock reading per request); a staff decision never waits for a second order while holding a payment.
+- Staff safety rules: no decision on your own order; codes another customer also claimed go to the owner; large "wrong amount" and refunds need the owner's statement check; moves stay within one customer's orders; Pochi name changes warn staff; no codes in the admin log.
+
+### Changed
+- Contract v0.5.1 (text only): the payment endpoint no longer documents a 501.
+- Orders being checked count as open (`max_open_orders`); a paid order that is cancelled becomes refund due.
+
 ## [Phase 7 F0 frontend page sizes, D-102] - 2026-12-25 (`feature/phase-7-page-sizes`, not merged)
 
 ### Changed

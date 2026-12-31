@@ -388,13 +388,21 @@ def _place_order(customer, idempotency_key: uuid.UUID, data: dict[str, Any]) -> 
 
 
 def open_order_count(customer) -> int:
-    """D-099: open = waiting for payment and not yet overdue, confirmed, being
+    """D-099: open = waiting for payment and not yet overdue, being checked (a
+    code sent: no automatic end, P7-4; contract v0.5.0), confirmed, being
     prepared or out for delivery."""
     now = timezone.now()
     return (
         Order.objects.filter(customer=customer)
         .filter(
-            Q(status__in=(S.CONFIRMED, S.PREPARING, S.OUT_FOR_DELIVERY))
+            Q(
+                status__in=(
+                    S.AWAITING_VERIFICATION,
+                    S.CONFIRMED,
+                    S.PREPARING,
+                    S.OUT_FOR_DELIVERY,
+                )
+            )
             | Q(status=S.AWAITING_PAYMENT, reserved_until__gt=now)
         )
         .count()

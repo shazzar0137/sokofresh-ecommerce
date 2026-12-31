@@ -1,9 +1,8 @@
-"""Contract v0.5.0 (Phase 7 K1): payments and O-14, documented before B1 builds them.
+"""Contract v0.5.0 (Phase 7 K1, agreed D-105) and v0.5.1 (B1: built, the 501 removed).
 
 The payment endpoint exists, is guarded like every checkout write (sign-in,
-CSRF), and answers 501 ``not_implemented``; orders carry the agreed payment
-fields with the values the server can truthfully give before payment records
-exist (docs/PHASE_7_PLAN.md §3, §9 contract gate)."""
+CSRF) and is built (B1: no 501); orders carry the agreed payment fields
+(docs/PHASE_7_PLAN.md §3, §9 contract gate)."""
 
 import uuid
 from datetime import timedelta
@@ -55,22 +54,23 @@ def test_payment_submission_needs_csrf():
     assert response.json()["code"] == "csrf_failed"
 
 
-def test_payment_submission_answers_501_until_b1_and_is_never_cached(client):
+def test_payment_submission_is_built_and_never_cached(client):
+    """v0.5.1: B1 built it; an unknown reference is the customer's 404, never 501."""
     client.force_login(UserFactory())
     response = _post(client, HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()))
-    assert response.status_code == 501
-    assert response.json()["code"] == "not_implemented"
+    assert response.status_code == 404
     assert response["Cache-Control"] == "private, no-store"
 
 
 def test_contract_documents_the_payment_endpoint_with_every_agreed_answer():
     contract = _contract()
-    assert contract["info"]["version"] == "0.5.0"
+    assert contract["info"]["version"] == "0.5.1"
     operation = contract["paths"]["/api/v1/orders/{reference}/payments"]["post"]
     assert operation["operationId"] == "orders_payments_create"
-    assert {"200", "201", "400", "401", "403", "404", "409", "422", "429", "501"} <= set(
+    assert {"200", "201", "400", "401", "403", "404", "409", "422", "429"} <= set(
         operation["responses"]
     )
+    assert "501" not in operation["responses"]  # v0.5.1: built
     headers = [p for p in operation["parameters"] if p["in"] == "header"]
     assert [(h["name"], h["required"]) for h in headers] == [("Idempotency-Key", True)]
     conflicts = operation["responses"]["409"]["content"]["application/problem+json"]
@@ -153,7 +153,7 @@ def test_contract_text_carries_the_coordinator_gate_rules():
     assert "rider" not in examples["payment_not_expected"]["value"]["detail"]
     assert "already found a payment" in examples["order_already_paid"]["value"]["detail"]
     assert "records nothing" not in operation["description"]
-    assert "pending the owner (OW-1)" in operation["description"]
+    assert "owner decision D-107" in operation["description"]
     order = _contract()["components"]["schemas"]["Order"]["properties"]
     assert "never a placeholder" in order["payment_instructions"]["description"]
     assert "keeps its value after the order ends" in order["payment_attempts_left"]["description"]
