@@ -1,3 +1,4 @@
+import { ApiError } from "@/api/errors";
 import type { Order } from "@/features/checkout/checkout-api";
 import { answeredBeforeKeyCheck, isNoAnswer, outcomeUnknown } from "@/features/checkout/place-attempt";
 
@@ -10,7 +11,7 @@ import { answeredBeforeKeyCheck, isNoAnswer, outcomeUnknown } from "@/features/c
  *   that did reach the server comes back as a 200 replay, never a refusal and
  *   never "not paid";
  * - only automatic retries (no answer) resend without a press;
- * - any answer from the server ends the attempt.
+ * - any answer from the server ends the attempt (a 501 "not built yet" too).
  * Kept in memory for the tab's life: after a reload the order itself shows
  * whether the code arrived.
  */
@@ -70,7 +71,9 @@ export async function sendPayment(
           continue;
         }
       }
-      const unknown = outcomeUnknown(error) || (unanswered && answeredBeforeKeyCheck(error));
+      // 501 is the server saying P-1 is not built yet (contract v0.5.0): a clear answer, nothing taken.
+      const notBuilt = error instanceof ApiError && error.code === "not_implemented";
+      const unknown = !notBuilt && (outcomeUnknown(error) || (unanswered && answeredBeforeKeyCheck(error)));
       if (!unknown) kept.delete(attempt.reference);
       throw error;
     }

@@ -48,6 +48,12 @@ describe("payment attempts", () => {
     expect(keptAttempt("SF-TEST0004")).toEqual(attempt);
   });
 
+  it("501 not_implemented (P-1 not built yet) is a clear answer: nothing was taken, the attempt ends", async () => {
+    const attempt = paymentAttempt("SF-TEST0007", "TEST1234AB", keys);
+    await expect(sendPayment(attempt, () => Promise.reject(answer(501, "not_implemented")), fastRetry)).rejects.toThrow();
+    expect(keptAttempt("SF-TEST0007")).toBeUndefined();
+  });
+
   it("a 401/403/429 after an unanswered send says nothing about that send: the attempt is kept", async () => {
     const attempt = paymentAttempt("SF-TEST0005", "TEST1234AB", keys);
     const send = vi.fn().mockRejectedValueOnce(noAnswer()).mockRejectedValueOnce(answer(429, "rate_limited"));

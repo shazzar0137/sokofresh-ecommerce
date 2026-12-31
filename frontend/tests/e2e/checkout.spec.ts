@@ -160,7 +160,7 @@ test.describe("checkout", () => {
     await step(page, "Review and place order");
     const totals = page.getByRole("definition").filter({ hasText: "KES" });
     await expect(totals.first()).toBeVisible();
-    await expect(page.getByText("Payment opens soon").first()).toBeVisible();
+    await expect(page.getByText("How you’ll pay")).toBeVisible();
 
     const orderRequests: Request[] = [];
     page.on("request", (r) => {
@@ -170,7 +170,7 @@ test.describe("checkout", () => {
     await page.waitForURL(/\/orders\/SF-[0-9A-Z]{8}\?placed=1$/);
     await expect(page.getByRole("heading", { level: 1, name: "Thank you! Your order is placed" })).toBeFocused();
     await expect(page.getByText("Waiting for payment").first()).toBeVisible();
-    await expect(page.getByText(/We’re holding your items until/)).toBeVisible();
+    await expect(page.getByText(/Time left to pay: about \d+ minutes/)).toBeVisible();
     expect(orderRequests).toHaveLength(1);
     expect(orderRequests[0]!.headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
 

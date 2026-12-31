@@ -1,32 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "@/api/errors";
 import { ErrorState } from "@/components/common/error-state";
 import { EmptyState, LoadingState } from "@/components/common/states";
-import { Notice } from "@/components/checkout/notice";
+import { LoadFailed, onDemand } from "@/components/checkout/on-demand";
 import { OrderTotals } from "@/components/checkout/order-totals";
-import {
-  payNowExplanation,
-  PAYMENT_OPENS_SOON,
-} from "@/components/checkout/payment-step";
 import type { Order } from "@/features/checkout/checkout-api";
 import {
   formatDateTime,
   formatDay,
   formatEta,
-  formatTime,
   formatTimeRange,
-  PAYMENT_TIME_ENDED,
   PAYMENT_WORDS,
   statusWords,
 } from "@/features/checkout/checkout-format";
 import { useOrder } from "@/features/checkout/checkout-queries";
+import { paymentView } from "@/features/payments/payment-view";
 import { formatKESOrDash } from "@/utils/money";
 
 import { OrderStatusBadge } from "./order-status-badge";
+
+/** The pay panel downloads only for orders that need it (D-102; Coordinator, FG-3). */
+const PayPanel = onDemand(() => import("./pay-panel").then((m) => m.PayPanel));
 
 /**
  * One order: confirmation (just placed), detail and tracking. Shows only what
@@ -46,9 +44,10 @@ export function OrderDetail({
   const loaded = order.data !== undefined;
   const [now, setNow] = useState(() => Date.now());
   const waiting = order.data?.status === "awaiting_payment";
+  // The time left to pay is shown to the minute; a 15 s tick keeps it close.
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(timer);
   }, [waiting]);
 
@@ -93,7 +92,9 @@ export function OrderDetail({
   const data = order.data;
   const paymentEnds = data.status === "awaiting_payment" && data.reserved_until ? Date.parse(data.reserved_until) : NaN;
   const paymentEnded = paymentEnds <= now; // false when there is no end
-  const words = paymentEnded ? { explain: PAYMENT_TIME_ENDED } : statusWords(data.status);
+  const pay = paymentView(data, now);
+  // A pay-now order whose time has run out: the pay panel says what happened, so no second sentence.
+  const words = paymentEnded ? { explain: "" } : statusWords(data.status);
   // The thank-you wording only fits a live order; a reload of an old link shows the plain title.
   const thank =
     justPlaced &&
@@ -131,8 +132,12 @@ export function OrderDetail({
         ) : null}
       </div>
 
-      {data.status === "awaiting_payment" && data.reserved_until && !paymentEnded ? (
-        <PaymentHold until={data.reserved_until} placedAt={data.placed_at} now={now} />
+      {pay && pay.kind !== "pay_on_delivery" && pay.kind !== "nothing_to_pay" ? (
+        <LoadFailed>
+          <Suspense fallback={<LoadingState label="Loading payment" rows={2} />}>
+            <PayPanel order={data} view={pay} now={now} />
+          </Suspense>
+        </LoadFailed>
       ) : null}
 
       <section aria-labelledby="order-delivery" className="flex flex-col gap-2">
@@ -150,7 +155,11 @@ export function OrderDetail({
         <p className="text-ink">{deliveryWords(data)}</p>
         <p className="text-ink">
           Payment: {PAYMENT_WORDS[data.payment_timing] ?? "—"}
+          {pay?.kind === "pay_on_delivery" ? ". Pay when your order arrives." : null}
         </p>
+        {pay?.kind === "nothing_to_pay" ? (
+          <p className="text-ink">There’s nothing to pay for this order.</p>
+        ) : null}
       </section>
 
       <section aria-labelledby="order-items" className="flex flex-col gap-2">
@@ -219,8 +228,10 @@ export function OrderDetail({
         </ol>
       </section>
 
+      {/* No prefetch without a tap: prefetching downloads the order list's code in this page's first view (D-102). */}
       <Link
         href="/orders"
+        prefetch={false}
         className="self-start font-semibold text-brand underline underline-offset-2"
       >
         All your orders
@@ -241,26 +252,4 @@ function deliveryWords(order: Order): string {
     return `${delivery.zone.name}: ${formatDay(delivery.slot.starts_at)}, ${formatTimeRange(delivery.slot.starts_at, delivery.slot.ends_at)}`;
   const eta = formatEta(delivery.eta_min_minutes, delivery.eta_max_minutes);
   return `${delivery.zone.name}: fast delivery${eta ? `, usually ${eta} after the order is confirmed` : ""}`;
-}
-
-/** Pay-now hold (A-1): shown only while waiting for payment. Payment itself is Phase 7. */
-function PaymentHold({ until, placedAt, now }: { until: string; placedAt: string; now: number }) {
-  const end = Date.parse(until);
-  const minutes = Number.isNaN(end)
-    ? null
-    : Math.max(0, Math.ceil((end - now) / 60_000));
-  const held = Math.round((end - Date.parse(placedAt)) / 60_000);
-  return (
-    <Notice tone="warning" title="Payment opens soon">
-      <p>
-        {minutes === null
-          ? null
-          : `We’re holding your items until ${formatTime(until)} (about ${minutes} minute${minutes === 1 ? "" : "s"} left).`}
-      </p>
-      {Number.isFinite(held) && held > 0 ? (
-        <p className="text-small">{payNowExplanation(held)}</p>
-      ) : null}
-      <p className="text-small">{PAYMENT_OPENS_SOON}</p>
-    </Notice>
-  );
 }

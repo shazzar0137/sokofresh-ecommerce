@@ -294,7 +294,7 @@ describe("Words that match what the shop can do", () => {
       }),
     );
     renderWithQuery(<OrderDetail reference={placed.reference} justPlaced />);
-    expect(await screen.findByText(/The time to pay has run out/)).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "The time to pay has ended" })).toBeVisible();
     expect(screen.queryByText(/holding your items/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Thank you/)).not.toBeInTheDocument();
   });

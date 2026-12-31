@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 import { ApiError } from "@/api/errors";
 
-import { getOrder, getQuote, listAddresses, listOrders } from "./checkout-api";
+import { getOrder, getQuote, listAddresses, listOrders, type Order } from "./checkout-api";
 
 /**
  * TanStack Query reads for checkout and orders. Nothing is kept in the
@@ -43,6 +43,22 @@ export function useOrders(page: number) {
   return useQuery({ queryKey: ["orders", "list", page], queryFn: () => listOrders(page), placeholderData: keepPreviousData, staleTime: 0, retry: retryNoAnswer });
 }
 
+/**
+ * Staff decisions are not pushed (contract v0.5.0): while a code is being checked,
+ * the order is read again every 30 s (only while the tab is visible).
+ */
+export function orderRefreshMs(order: Order | undefined): number | false {
+  if (!order) return false;
+  const checking = order.status === "awaiting_verification" || order.payments.some((p) => p.status === "awaiting_verification" || p.status === "late");
+  return checking ? 30_000 : false;
+}
+
 export function useOrder(reference: string) {
-  return useQuery({ queryKey: ["orders", "detail", reference.toUpperCase()], queryFn: () => getOrder(reference), staleTime: 0, retry: retryNoAnswer });
+  return useQuery({
+    queryKey: ["orders", "detail", reference.toUpperCase()],
+    queryFn: () => getOrder(reference),
+    staleTime: 0,
+    retry: retryNoAnswer,
+    refetchInterval: (query) => orderRefreshMs(query.state.data),
+  });
 }
