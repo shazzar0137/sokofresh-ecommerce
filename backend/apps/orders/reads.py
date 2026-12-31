@@ -1,7 +1,9 @@
-"""What a customer sees of an order (contract v0.4.0 Order / OrderSummary).
+"""What a customer sees of an order (contract v0.5.0 Order / OrderSummary).
 
 Snapshots only: lines, address and slot as placed. The history shows status and
-time; staff notes, actors and reasons are never shown to customers.
+time; staff notes, actors and reasons are never shown to customers. Payments
+show each code's status and times only: never who checked it, the amount
+received, the payer's number or reasons (contract v0.5.0).
 """
 
 from __future__ import annotations
@@ -10,7 +12,11 @@ from django.db.models import Prefetch, Sum
 from django.http import Http404
 from django.utils import timezone
 
+from apps.payments.models import Payment
+
 from .models import MAX_PAYMENT_CODES, Order, OrderStatusEvent
+
+_PAYMENTS_NEWEST_FIRST = Payment.objects.order_by("-submitted_at", "-id")
 
 
 def orders_for(customer):
@@ -19,7 +25,9 @@ def orders_for(customer):
         Order.objects.filter(customer=customer)
         .select_related("zone")
         .prefetch_related(
-            "lines", Prefetch("events", queryset=OrderStatusEvent.objects.order_by("id"))
+            "lines",
+            Prefetch("events", queryset=OrderStatusEvent.objects.order_by("id")),
+            Prefetch("payments", queryset=_PAYMENTS_NEWEST_FIRST),
         )
     )
 
@@ -45,6 +53,7 @@ def summaries_for(customer):
     return (
         Order.objects.filter(customer=customer)
         .annotate(item_count=Sum("lines__quantity"))
+        .prefetch_related(Prefetch("payments", queryset=Payment.objects.only("order_id", "status")))
         .order_by("-placed_at", "-id")
     )
 
@@ -60,22 +69,43 @@ def summary_data(order: Order) -> dict:
         "placed_at": timezone.localtime(order.placed_at),
         "item_count": order.item_count or 0,
         "total_kes": order.total_kes,
-        # Contract v0.5.0: no payment records exist until Phase 7 B1 builds them.
-        "payment_status": None,
+        "payment_status": payment_status(p.status for p in order.payments.all()),
     }
 
 
+def payment_status(statuses) -> str | None:
+    """Contract v0.5.0: the order-level status, the first of the precedence list
+    that any code has, so a refund due is never hidden behind a later code."""
+    from .serializers import PAYMENT_STATUS_PRECEDENCE
+
+    present = set(statuses)
+    return next((s for s in PAYMENT_STATUS_PRECEDENCE if s in present), None)
+
+
 def _payment_fields(order: Order) -> dict:
-    """Contract v0.5.0 payment fields. Until Phase 7 B1 builds payment records
-    there is no payment, every pay-now order still has all its codes, and no
-    instructions are shown (Pay now is switched off meanwhile, P7-2)."""
+    """Contract v0.5.0 payment fields (built in Phase 7 B1)."""
+    from apps.payments.gateway import get_gateway
+    from apps.store.models import StoreSettings
+
+    payments = list(order.payments.all())  # newest first (prefetched)
+    pay_now = order.payment_timing == Order.PaymentTiming.PAY_NOW
+    rejected = sum(1 for p in payments if p.status == Payment.Status.REJECTED and not p.late)
     return {
-        "payment_status": None,
-        "payments": [],
-        "payment_attempts_left": (
-            MAX_PAYMENT_CODES if order.payment_timing == Order.PaymentTiming.PAY_NOW else None
+        "payment_status": payment_status(p.status for p in payments),
+        "payments": [
+            {
+                "mpesa_code": p.mpesa_code,
+                "status": p.status,
+                "submitted_at": timezone.localtime(p.submitted_at),
+                "decided_at": timezone.localtime(p.decided_at) if p.decided_at else None,
+            }
+            for p in payments
+        ],
+        # P7-3: kept after the order ends (0 on a cancelled order = third rejection).
+        "payment_attempts_left": max(MAX_PAYMENT_CODES - rejected, 0) if pay_now else None,
+        "payment_instructions": (
+            get_gateway().instructions(order, StoreSettings.current()) if pay_now else None
         ),
-        "payment_instructions": None,
     }
 
 

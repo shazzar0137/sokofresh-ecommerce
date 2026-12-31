@@ -1,9 +1,9 @@
 # ruff: noqa: E501  (this file is mostly contract text: error descriptions and examples)
 """Checkout API: addresses, delivery quote and slots, placing and reading orders.
 
-Contract v0.5.0 (shared/documentation/CONTRACTS.md; v0.4.0 agreed 2026-12-17,
-v0.4.1 by the Architect, D-099). Every Phase 6 endpoint is built; the Phase 7
-payment endpoint answers 501 until B1 builds it. All endpoints need a
+Contract v0.5.1 (shared/documentation/CONTRACTS.md; v0.4.0 agreed 2026-12-17,
+v0.4.1 by the Architect, D-099, v0.5.0 by the Coordinator, D-105). Every
+endpoint is built; the Phase 7 payment endpoint since B1. All endpoints need a
 signed-in customer and CSRF on writes; answers carry ``Cache-Control: private,
 no-store`` (addresses and pins are personal data).
 """
@@ -576,7 +576,7 @@ class OrderDetailView(CheckoutDraftView):
         return Response(OrderSerializer(reads.order_data(order)).data)
 
 
-# --- Payments (Phase 7, contract v0.5.0; answers 501 until B1 builds it) -----------
+# --- Payments (Phase 7 B1, contract v0.5.1) ------------------------------------------
 
 _PAY_400 = (
     400,
@@ -638,11 +638,8 @@ _PAY_409 = (
         ),
     ],
 )
-_PAY_501 = (
-    501,
-    "Not built yet (Phase 7 B1). Contract v0.5.0 documents the agreed behaviour.",
-    [("not_implemented", "This endpoint is not built yet.", {})],
-)
+# The customer-facing text of each 409 (never says whose order used a code).
+PAYMENT_REFUSALS = {code: detail for code, detail, _ext in _PAY_409[2]}
 
 
 class OrderPaymentView(CheckoutDraftView):
@@ -652,7 +649,7 @@ class OrderPaymentView(CheckoutDraftView):
         operation_id="orders_payments_create",
         summary="Send the M-Pesa code for a pay-now order",
         description=(
-            "**Contract v0.5.0, answers 501 until Phase 7 B1 builds it.** The customer pays "
+            "**Contract v0.5.1 (built in Phase 7 B1).** The customer pays "
             "the order's `payment_instructions` with Pochi la Biashara and sends the "
             "confirmation code (also allowed on an `expired` or `cancelled` pay-now order: "
             '"Already paid? Send your code"). The payer\'s number is never sent: staff read '
@@ -673,8 +670,9 @@ class OrderPaymentView(CheckoutDraftView):
             "`awaiting_payment` with a new `payment_hold_minutes`; rejecting the **third** code "
             "cancels the order and returns its stock, P7-3).\n"
             "- Refunds are sent by the owner by phone; the system never moves money and the "
-            "API never shows a refund amount or number. Where the refund goes, and how staff "
-            "learn the payer's number (Pochi may hide it), is pending the owner (OW-1).\n"
+            "API never shows a refund amount or number. Before a refund the owner confirms the "
+            "payer's number with the customer and checks its M-Pesa name matches the payment "
+            "(owner decision D-107).\n"
             "- Staff may reopen a code rejected too early, and the superuser may move a code "
             "typed on the wrong order: neither ever revives an `expired` or `cancelled` order "
             "(rows in CONTRACTS.md).\n\n"
@@ -722,8 +720,42 @@ class OrderPaymentView(CheckoutDraftView):
                 OrderSerializer, description="Identical retry: the order as it is now."
             ),
         },
-        extensions=x_errors(_PAY_400, _AUTH, _CSRF, _PAY_404, _PAY_409, _PAY_422, _RATE, _PAY_501),
+        extensions=x_errors(_PAY_400, _AUTH, _CSRF, _PAY_404, _PAY_409, _PAY_422, _RATE),
         tags=["orders"],
     )
     def post(self, request: Request, reference: str) -> Response:
-        return problem_response(501, "not_implemented", "This endpoint is not built yet.")
+        from apps.payments import services as payments
+
+        # Contract check order: header (400) → body (422) → order (404) → the rest.
+        try:
+            key = uuid.UUID(request.headers.get("Idempotency-Key", "").strip())
+        except ValueError:
+            return problem_response(
+                400,
+                "idempotency_key_invalid",
+                "Send an Idempotency-Key header with a new UUID each time you press Send.",
+            )
+        body = SubmitPaymentSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        code = payments.clean_code(body.validated_data["mpesa_code"])
+        if not payments.code_is_valid(code):
+            raise ValidationError(
+                {"mpesa_code": ["Type the 10 letters and digits from your M-Pesa message."]}
+            )
+        order = reads.customer_order(request.user, reference)
+        result = payments.submit_code(
+            order=order, customer=request.user, idempotency_key=key, code=code
+        )
+        if result.problem == "idempotency_key_reused":
+            return problem_response(
+                422,
+                "idempotency_key_reused",
+                "This Idempotency-Key was used for a different payment code.",
+            )
+        if result.problem:
+            return problem_response(409, result.problem, PAYMENT_REFUSALS[result.problem])
+        current = reads.orders_for(request.user).get(pk=result.order.pk)
+        return Response(
+            OrderSerializer(reads.order_data(current)).data,
+            status=201 if result.created else 200,
+        )

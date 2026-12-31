@@ -362,14 +362,14 @@ export interface paths {
         put?: never;
         /**
          * Send the M-Pesa code for a pay-now order
-         * @description **Contract v0.5.0, answers 501 until Phase 7 B1 builds it.** The customer pays the order's `payment_instructions` with Pochi la Biashara and sends the confirmation code (also allowed on an `expired` or `cancelled` pay-now order: "Already paid? Send your code"). The payer's number is never sent: staff read it from the statement. Staff check every code against the business M-Pesa statement (ADR-0012); the API never marks a payment paid by itself.
+         * @description **Contract v0.5.1 (built in Phase 7 B1).** The customer pays the order's `payment_instructions` with Pochi la Biashara and sends the confirmation code (also allowed on an `expired` or `cancelled` pay-now order: "Already paid? Send your code"). The payer's number is never sent: staff read it from the statement. Staff check every code against the business M-Pesa statement (ADR-0012); the API never marks a payment paid by itself.
          *
          *     **Outcomes (plan §3.3; full table in CONTRACTS.md):**
          *     - `awaiting_payment`, hold not overdue, codes left: **201**, the order becomes `awaiting_verification` and the code `awaiting_verification`. The hold no longer expires while staff check (no automatic end, P7-4).
          *     - An overdue hold is expired first (as other writes do, D-098), so the code is then late.
          *     - The order is `expired` or `cancelled`: the code is still recorded (**201**, payment `late`, D-093). It never revives the order; staff mark it `refund_due` if they find the money, else `rejected`. One late code at a time is checked (`payment_pending`) and at most 3 late codes per order (`payment_attempts_exhausted`).
          *     - Staff later mark a code `paid` (order `confirmed`) or `rejected` (order back to `awaiting_payment` with a new `payment_hold_minutes`; rejecting the **third** code cancels the order and returns its stock, P7-3).
-         *     - Refunds are sent by the owner by phone; the system never moves money and the API never shows a refund amount or number. Where the refund goes, and how staff learn the payer's number (Pochi may hide it), is pending the owner (OW-1).
+         *     - Refunds are sent by the owner by phone; the system never moves money and the API never shows a refund amount or number. Before a refund the owner confirms the payer's number with the customer and checks its M-Pesa name matches the payment (owner decision D-107).
          *     - Staff may reopen a code rejected too early, and the superuser may move a code typed on the wrong order: neither ever revives an `expired` or `cancelled` order (rows in CONTRACTS.md).
          *
          *     **Idempotency-Key** (required header, UUID, unique per customer among payment codes; a separate set from `POST /orders` keys): same key, same order and same code → **200** with that order as it is now; same key with a different order or a different code, after that key recorded a payment → 422 `idempotency_key_reused`. A refused request creates no payment and changes no order; a 409 refusal is listed for staff (customer, order, code, reason), once per customer, order and code, so money that was really sent is found and refunded. It never tells the customer whose order used a code. "Same code" = the code after all whitespace is removed and the letters a–z made capital.
@@ -2701,15 +2701,6 @@ export interface operations {
             };
             /** @description Too many requests; see `Retry-After`. */
             429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ProblemDetail"];
-                };
-            };
-            /** @description Not built yet (Phase 7 B1). Contract v0.5.0 documents the agreed behaviour. */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -190,6 +190,55 @@ def submit_code(*, order: Order, customer, idempotency_key, code: str) -> Submis
     return Submission(locked, problem=problem)
 
 
+AT_THE_DOOR = (S.OUT_FOR_DELIVERY, S.DELIVERED)
+
+
+def record_delivery_code(*, order: Order, recorded_by, code: str) -> Submission:
+    """Pay on delivery (plan §3.2): the rider records the customer's code at the
+    door. Its own rule, because ``payment_window_open`` is only for pay now: the
+    order is out for delivery or delivered, nothing is found or waiting yet, and
+    the code is unused. The order's status never changes (contract PD-1; the
+    rider API is B3). Refusals are listed for staff like the customer's."""
+    problem = None
+    with transaction.atomic():
+        locked = Order.objects.select_for_update().get(pk=order.pk)
+        statuses = set(Payment.objects.filter(order=locked).values_list("status", flat=True))
+        if (
+            locked.payment_timing != Order.PaymentTiming.PAY_ON_DELIVERY
+            or locked.status not in AT_THE_DOOR
+        ):
+            problem = "payment_not_expected"
+        elif statuses & set(FOUND):
+            problem = "order_already_paid"
+        elif P.AWAITING_VERIFICATION in statuses:
+            problem = "payment_pending"
+        elif Payment.objects.filter(mpesa_code=code).exists():
+            problem = "mpesa_code_used"
+        if problem is None:
+            try:
+                with transaction.atomic():
+                    payment = Payment.objects.create(
+                        order=locked,
+                        mpesa_code=code,
+                        status=P.AWAITING_VERIFICATION,
+                        amount_expected_kes=locked.total_kes,
+                        pochi_number_shown=StoreSettings.current().pochi_number,
+                        source=Payment.Source.RIDER,
+                        submitted_by=recorded_by,
+                    )
+            except IntegrityError as exc:
+                if "payments_payment_mpesa_code_key" not in str(exc):
+                    raise
+                problem = "mpesa_code_used"
+            else:
+                _event(payment, PaymentEvent.Action.SUBMITTED, "", recorded_by)
+                gateway = get_gateway()
+                transaction.on_commit(lambda: gateway.code_recorded(payment))
+                return Submission(locked, created=True)
+    _record_refusal(locked.customer, locked, code, problem)
+    return Submission(locked, problem=problem)
+
+
 # --- Staff decisions (payments.verify_payment, P7-6) --------------------------------
 
 
@@ -484,11 +533,3 @@ def order_cancelled(order: Order, actor_user) -> None:
             )
         elif payment.status == P.AWAITING_VERIFICATION:
             _event(payment, PaymentEvent.Action.ORDER_CANCELLED, payment.status, actor_user)
-
-
-def payment_status(statuses) -> str | None:
-    """Contract v0.5.0: the order-level status, by precedence."""
-    from apps.orders.serializers import PAYMENT_STATUS_PRECEDENCE
-
-    present = set(statuses)
-    return next((s for s in PAYMENT_STATUS_PRECEDENCE if s in present), None)
