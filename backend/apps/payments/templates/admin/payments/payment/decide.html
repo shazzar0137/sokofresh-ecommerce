@@ -12,12 +12,15 @@
 
 {% block content %}
 <p>Check this code on the business M-Pesa statement only, never on a message or screenshot the customer shows.</p>
+{% if claimed_elsewhere %}<p class="errornote">Another customer also sent this code and was refused. One of them may be using someone else's payment: only the owner can mark it paid. See Payments &rsaquo; Refused codes.</p>{% endif %}
 <table>
   <tr><th>M-Pesa code</th><td>{{ payment.mpesa_code }}</td></tr>
   <tr><th>Order</th><td>{{ payment.order.reference }} ({{ payment.order.get_status_display }})</td></tr>
   <tr><th>Customer</th><td>{{ customer }}</td></tr>
   <tr><th>Amount to match</th><td>KES {{ payment.amount_expected_kes }}</td></tr>
   <tr><th>Status</th><td>{{ payment.get_status_display }}</td></tr>
+  {% if payment.amount_received_kes is not None %}<tr><th>Amount received (typed by staff)</th><td>KES {{ payment.amount_received_kes }}</td></tr>{% endif %}
+  {% if payment.decided_by %}<tr><th>Decided by</th><td>{{ payment.decided_by }}</td></tr>{% endif %}
   {% if payment.pochi_number_shown %}<tr><th>Pochi number the order showed</th><td>{{ payment.pochi_number_shown }}</td></tr>{% endif %}
 </table>
 <form method="post">

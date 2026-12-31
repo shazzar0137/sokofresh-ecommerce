@@ -116,7 +116,7 @@ Contents of each PR: `docs/PHASE_7_PLAN.md` §9.
 - [x] P0 plan, prompts and corrected records.
 - [x] K1 payment contract v0.5.0 (with O-14): **AGREED at `e9a79a0`** (D-105, 2026-12-30), PR #24 (`feature/phase-7-contract-payments`); closes when the owner merges it.
 - [x] F0 page sizes (D-102) with KI-049: built on `feature/phase-7-page-sizes` (2026-12-25, D-106); every page ≤ 170 kB and held by CI; closes when its PR merges. Follow-up: KI-052 (thin headroom).
-- [ ] B1 payments and staff checking.
+- [ ] B1 payments and staff checking: **built and reviewed on `feature/phase-7-payments` (2026-12-31)**, draft PR; contract v0.5.1 needs the Coordinator's acknowledgement; the owner merges. Owner question: KI-055 (fake codes holding stock).
 - [ ] F1 payment screen.
 - [ ] B2 messages, jobs and daily reconciliation.
 - [ ] K2 rider and deletion contract v0.6.0.

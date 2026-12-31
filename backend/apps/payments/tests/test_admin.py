@@ -155,6 +155,7 @@ def test_recording_a_refund_keeps_the_number_only_on_the_payment(admin_login, su
         payment,
         payer_phone="0799000001",
         name_checked="on",
+        statement_checked="on",
         note="Sent by M-Pesa",
     )
     payment.refresh_from_db()

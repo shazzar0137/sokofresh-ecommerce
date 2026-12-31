@@ -169,13 +169,16 @@ class StoreSettings(models.Model):
         return "Store settings"
 
     def save(self, *args, **kwargs):
-        """Record when the Pochi number changes (staff see a warning, plan §5)."""
+        """Record when the Pochi number or name changes (staff see a warning, plan §5;
+        customers check the name before they pay, SEC-B1-07)."""
         previous = (
-            StoreSettings.objects.filter(pk=self.pk).values_list("pochi_number", flat=True).first()
+            StoreSettings.objects.filter(pk=self.pk)
+            .values_list("pochi_number", "pochi_name")
+            .first()
             if self.pk
-            else ""
-        )
-        if self.pochi_number != (previous or ""):
+            else None
+        ) or ("", "")
+        if (self.pochi_number, self.pochi_name) != (previous[0] or "", previous[1] or ""):
             self.pochi_changed_at = timezone.now()
             if kwargs.get("update_fields") is not None:
                 kwargs["update_fields"] = {*kwargs["update_fields"], "pochi_changed_at"}

@@ -133,8 +133,13 @@ def transition(
     *,
     reason: str = "",
     note: str = "",
+    now=None,
 ) -> Order:
-    """Move an order to ``to_status``, or raise TransitionError (nothing written)."""
+    """Move an order to ``to_status``, or raise TransitionError (nothing written).
+
+    ``now``: a caller that already holds the order lock and decided on the
+    payment window with one clock reading passes it, so both decisions agree
+    (a hold must not end between them)."""
     order_id = order if isinstance(order, int) else order.pk
     with transaction.atomic():
         locked = _lock_order(order_id)
@@ -154,11 +159,11 @@ def transition(
             raise TransitionError("Say why (a reason is required).", "reason_required")
         if len(reason) > 40:
             raise TransitionError("The reason code is too long (40 characters).", "reason_too_long")
+        now = now or timezone.now()  # read after the lock (A-3)
         if to_status == S.EXPIRED:
-            now = timezone.now()  # read after the lock (A-3)
             if payment_window_open(locked, now):
                 raise TransitionError("The payment time has not ended yet.", "hold_not_ended")
-        if to_status == S.AWAITING_VERIFICATION and not payment_window_open(locked):
+        if to_status == S.AWAITING_VERIFICATION and not payment_window_open(locked, now):
             # A-3 under the same lock as expiry: a code after the hold ran out is late.
             raise TransitionError("The payment time has ended.", "payment_window_closed")
         if to_status == S.CONFIRMED and from_status == S.AWAITING_VERIFICATION:

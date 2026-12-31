@@ -34,6 +34,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 
 from apps.orders.models import Order
+from apps.orders.services import TransitionError
 from apps.store.models import StoreSettings
 
 from . import services
@@ -105,6 +106,10 @@ class RefundSentForm(forms.Form):
         required=False,
         label="I checked that the M-Pesa name for this number matches the payment",
     )
+    statement_checked = forms.BooleanField(
+        required=False,
+        label="I found the amount received for this code on the business statement myself",
+    )
     note = NoteField(required=True, label="How the refund was sent")
 
 
@@ -145,6 +150,7 @@ def _run(name: str, payment: Payment, user, data: dict) -> None:
             user,
             payer_phone=data["payer_phone"],
             name_checked=data["name_checked"],
+            statement_checked=data["statement_checked"],
             note=note,
         )
 
@@ -311,7 +317,7 @@ class PaymentAdmin(admin.ModelAdmin):
             if form.is_valid():
                 try:
                     _run(name, payment, request.user, form.cleaned_data)
-                except PaymentError as exc:
+                except (PaymentError, TransitionError) as exc:
                     self.message_user(request, f"Not done: {exc}", level=messages.ERROR)
                     return None
                 self.log_change(request, payment, title)
@@ -329,6 +335,7 @@ class PaymentAdmin(admin.ModelAdmin):
             "title": title,
             "payment": payment,
             "customer": str(payment.order.customer),
+            "claimed_elsewhere": services.claimed_by_others(payment),
             "form": form,
             "action": name,
             "action_checkbox_name": helpers.ACTION_CHECKBOX_NAME,

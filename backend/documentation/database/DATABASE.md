@@ -66,12 +66,35 @@ _Updated 2026-11-30 (Phase 4 catalogue slice, after its independent review). The
 - Reversing `inventory 0004/0005` fails once order stock movements exist (the old
   reason CHECK comes back); that is expected.
 
-## Locks and lock order (authoritative, Phase 6)
+## Tables added in Phase 7 (B1 payments)
+
+- `orders_order.status` and `orders_orderstatusevent.from_status/to_status`
+  widened from 20 to 25 characters for `awaiting_verification` (21; a varchar
+  widening rewrites nothing). CHECK: only pay-now orders wait for verification.
+- `payments_payment`: one M-Pesa code. `mpesa_code` unique for good (rejected
+  codes included) and stored cleaned (CHECK `^[A-Z0-9]{10}$`); `amount_expected_kes`
+  equals the order total (trigger, on insert and on a move); `paid` only with
+  `amount_received_kes` equal to it (CHECK); at most one `paid`, one
+  `awaiting_verification` and one `late` per order (partial unique indexes);
+  `used_attempt` marks a code rejected while the order waited for it (one of
+  the 3 tries; a reopen on an open order or a move gives it back, payments 0004);
+  `decided_at` set exactly when not waiting (CHECK); never deleted, and its code,
+  sender, source, time and key never change (triggers); `(submitted_by,
+  idempotency_key)` unique when a key is set. `payer_phone` lives only here so
+  account deletion can clear it (plan §8).
+- `payments_paymentevent`: append-only history of every decision (trigger); no
+  phone column.
+- `payments_paymentrefusal`: codes the API refused (409), unique per
+  `(customer, order, mpesa_code)`, with a count and a "checked" mark.
+- `store_storesettings` gains `pochi_number` (CHECK `^0[17][0-9]{8}$` or empty),
+  `pochi_name` (required with a number) and `pochi_changed_at`.
+
+## Locks and lock order (authoritative, Phase 6; payments added in Phase 7 B1)
 
 Every path takes row locks in this one order, so two transactions can wait for
 each other but never deadlock:
 
-**basket row → address row → order row → stock rows (ascending product id) → slot row**
+**basket row → address row → order row → payment rows → stock rows (ascending product id) → slot row**
 
 | Path | Locks, in order | Notes |
 |---|---|---|
@@ -82,6 +105,10 @@ each other but never deadlock:
 | Lazy expiry on reads (`orders/lazy_expiry.py`): quote, product and meal-kit reads | none until something is overdue; then the expiry path above (`skip_locked`, one short transaction per order) | Catalogue reads check at most once per 30 s per process; never inside another transaction |
 | Address create / update / delete (`delivery/services.py`) | create: user row (FOR NO KEY UPDATE) → insert; update: address row; delete: address row (then Django sets orders' link to NULL) | Google is called **before** any lock |
 | Slot admin edits | slot row | — |
+| Send an M-Pesa code (`payments/services.py submit_code`, `record_delivery_code`) | order row → (an overdue hold is expired through `transition`: order → stock) → insert the payment → `transition` to `awaiting_verification` (order row again, re-entrant) | The code's uniqueness is the unique index; a code taken meanwhile is caught in a savepoint and answered 409. A refused code is listed for staff in its **own** short transaction after the main one |
+| Staff decisions (`verify`, `found_wrong_amount`, `reject`, `reopen`, `close_refund`) | order row → payment row → (`transition`: order, then stock rows on cancel) | `_lock` reads the payment's order id without a lock, locks the order, then the payment; if a move changed it meanwhile it **refuses** ("try again") and the transaction rolls back, rather than lock a second order while holding the payment (B1 race review L2). Each path reads the clock **once**, after the order lock, and passes it to `transition(now=...)` (race review M1) |
+| Move a code (`move`, superuser) | both order rows in ascending id order → payment row → `transition` on either order | Never holds a stock lock while waiting for an order lock |
+| Cancel (`transition` → `payments.order_cancelled`) | order row → payment rows (ascending id) → stock rows | A paid code becomes refund due; one being checked stays on the list |
 
 No path waits for an order lock while holding a stock, slot or address lock.
 Inserts take KEY SHARE on the rows they reference (user, zone, product, kit,

@@ -304,12 +304,13 @@ def test_instructions_while_paying_with_a_pochi_number_and_attempts_after_reject
         "pochi_number": "0799000001",
         "pochi_name": "SokoFresh Demo",
     }
-    make_payment(order, status="rejected", decided_at=timezone.now())
-    make_payment(order, status="rejected", decided_at=timezone.now())
+    for _ in range(2):  # rejected while the order waited: each used a try
+        make_payment(order, status="rejected", decided_at=timezone.now(), used_attempt=True)
+    make_payment(order, status="rejected", decided_at=timezone.now(), late=True)  # no try
     detail = client.get(f"/api/v1/orders/{order.reference}").json()
     assert detail["payment_attempts_left"] == 1
     assert detail["payment_status"] == "rejected"
-    assert [p["status"] for p in detail["payments"]] == ["rejected", "rejected"]
+    assert [p["status"] for p in detail["payments"]] == ["rejected"] * 3
     summary = client.get("/api/v1/orders").json()["results"][0]
     assert summary["payment_status"] == "rejected"
 

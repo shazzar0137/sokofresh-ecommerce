@@ -1,9 +1,8 @@
 """Contract v0.5.0 (Phase 7 K1, agreed D-105) and v0.5.1 (B1: built, the 501 removed).
 
 The payment endpoint exists, is guarded like every checkout write (sign-in,
-CSRF), and answers 501 ``not_implemented``; orders carry the agreed payment
-fields with the values the server can truthfully give before payment records
-exist (docs/PHASE_7_PLAN.md §3, §9 contract gate)."""
+CSRF) and is built (B1: no 501); orders carry the agreed payment fields
+(docs/PHASE_7_PLAN.md §3, §9 contract gate)."""
 
 import uuid
 from datetime import timedelta

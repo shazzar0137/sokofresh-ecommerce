@@ -7,13 +7,16 @@ side just after it read, so the unsafe version fails **on every run**:
 1. Two checkers decide the same code at once: exactly one decision.
 2. Mark paid against cancel: the order ends cancelled with a refund due, stock
    is released once, and neither staff member gets an error page.
-3. A code against expiry: an overdue hold is expired exactly once, the code is
-   late, stock is released once, and the customer never gets an error.
+3. A code against expiry, both ways round: (a) the job holds the order first,
+   so the code is late and the order expires once; (b) the code's request holds
+   the order as the hold ends, so the job skips it and the code is kept.
 4. The same code on two orders at once: one 201 and one clean 409.
 
-**Proof that the sides meet at the lock:** the first side to take the order
-lock is held there until PostgreSQL shows another connection waiting for a
-lock (events, not sleeping). ``PAYMENT_RACE_RUNS`` (default 5) sets the runs.
+**Proof that the sides meet at the lock:** in races 1, 2 and 3a the first side
+to take the order lock is held there until PostgreSQL shows another connection
+of this database waiting for a lock; 3b orders the two sides with events (the
+job never waits: it skips a held order). Events, not sleeping.
+``PAYMENT_RACE_RUNS`` (default 5) sets the runs.
 """
 
 import os
@@ -85,6 +88,8 @@ def _others_waiting() -> bool:
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT count(*) FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()"
+            " AND (database IS NULL OR database ="
+            " (SELECT oid FROM pg_database WHERE datname = current_database()))"
         )
         return cursor.fetchone()[0] > 0
 
@@ -298,28 +303,45 @@ def test_control_mark_paid_against_cancel_without_the_lock_fails():
 # --- 3. A code against expiry -----------------------------------------------------------
 
 
-def _code_vs_expiry(order, gate=None):
-    def expire():
-        if gate is not None:
-            time.sleep(0.05)
-        return orders.expire_overdue(actor=orders.SYSTEM_COMMAND)
+_in_expiry = threading.local()
 
-    return _together(
-        lambda: services.submit_code(
-            order=order, customer=order.customer, idempotency_key=uuid.uuid4(), code=fake_code()
-        ),
-        expire,
+
+def _expiry_job():
+    _in_expiry.on = True
+    return orders.expire_overdue(actor=orders.SYSTEM_COMMAND)
+
+
+def _submit(order):
+    return services.submit_code(
+        order=order, customer=order.customer, idempotency_key=uuid.uuid4(), code=fake_code()
     )
 
 
 @pytest.mark.parametrize("run", range(RUNS))
-def test_a_code_against_expiry_is_late_and_expires_once(run):
+def test_expiry_first_then_the_code_is_late_and_expires_once(run):
+    """3a. The expiry job holds the order (gated until the code's request waits
+    for the lock); the code then sees an expired order and is kept as late."""
     order = pay_now_order(reserved_until=timezone.now() - timedelta(seconds=1))
     product = _held(order)
-    results = _code_vs_expiry(order)
+    gate, job_holds = Gate(), threading.Event()
+    real_open = orders.payment_window_open
+
+    def gated_open(o, now=None):
+        if getattr(_in_expiry, "on", False):
+            job_holds.set()
+            gate.hold_if_first()  # the job holds the order lock here
+        return real_open(o, now)
+
+    def submit_once_the_job_holds():
+        assert job_holds.wait(TIMEOUT), "the job did not take the order"
+        return _submit(order)
+
+    with mock.patch.object(orders, "payment_window_open", gated_open):
+        results = _together(submit_once_the_job_holds, _expiry_job)
+    assert gate.met, "the two sides did not meet at the lock"
     assert [kind for kind, _ in results] == ["ok", "ok"], results
-    submission = results[0][1]
-    assert submission.created and submission.problem is None
+    assert results[1][1].expired == 1
+    assert results[0][1].created and results[0][1].problem is None
     order.refresh_from_db()
     assert order.status == S.EXPIRED
     assert order.events.filter(to_status=S.EXPIRED).count() == 1
@@ -327,40 +349,63 @@ def test_a_code_against_expiry_is_late_and_expires_once(run):
     assert _released_once(order, product)
 
 
-def test_control_a_code_against_expiry_without_the_lock_fails():
-    """Without the order lock (and the expiry first), the code is taken on an
-    order that expires meanwhile: the customer gets an error, no code is kept."""
-    order = pay_now_order(reserved_until=timezone.now() - timedelta(seconds=1))
+def _code_while_the_hold_ends(order):
+    """3b. The code's request has checked the payment time and holds the order
+    when the hold runs out; the expiry job runs now. Events, not luck: the job
+    starts only once the request has checked, and the request goes on only once
+    the job has finished."""
+    checked, job_done = threading.Event(), threading.Event()
+    real_refusal = services._refusal
+
+    def pause_after_the_check(*args, **kwargs):
+        checked.set()
+        assert job_done.wait(TIMEOUT), "the expiry job did not finish"
+        return real_refusal(*args, **kwargs)
+
+    def job():
+        assert checked.wait(TIMEOUT), "the code's request did not start"
+        while timezone.now() <= order.reserved_until:
+            time.sleep(0.02)
+        try:
+            return _expiry_job()
+        finally:
+            job_done.set()
+
+    with mock.patch.object(services, "_refusal", pause_after_the_check):
+        return _together(lambda: _submit(order), job)
+
+
+@pytest.mark.parametrize("run", range(RUNS))
+def test_the_job_skips_an_order_whose_code_is_being_recorded(run):
+    order = pay_now_order(reserved_until=timezone.now() + timedelta(milliseconds=600))
+    product = _held(order)
+    results = _code_while_the_hold_ends(order)
+    assert [kind for kind, _ in results] == ["ok", "ok"], results
+    assert results[1][1].expired == 0  # skipped: the request held the order
+    assert results[0][1].created and results[0][1].problem is None
+    order.refresh_from_db()
+    assert order.status == S.AWAITING_VERIFICATION  # the hold stops expiring
+    assert Payment.objects.get(order=order).status == P.AWAITING_VERIFICATION
+    assert StockLevel.objects.get(product=product).quantity_available == 8  # still held
+
+
+class _OrderWithoutLock:
+    def __init__(self):
+        self.objects = mock.Mock(wraps=Order.objects)
+        self.objects.select_for_update = lambda **kw: Order.objects.all()
+
+    def __getattr__(self, name):
+        return getattr(Order, name)
+
+
+def test_control_without_the_order_lock_the_job_expires_it_and_the_code_is_lost():
+    order = pay_now_order(reserved_until=timezone.now() + timedelta(milliseconds=600))
     _held(order)
-    pause = threading.Barrier(2)
-    real_select = Order.objects.select_for_update
-
-    def no_expiry_first(o):
-        pause.wait(timeout=TIMEOUT)  # expiry runs and commits now
-        time.sleep(0.3)
-        return o
-
-    with (
-        mock.patch.object(services, "_expire_if_overdue", no_expiry_first),
-        mock.patch.object(type(Order.objects), "select_for_update", lambda self, **kw: self.all()),
-    ):
-
-        def expire():
-            pause.wait(timeout=TIMEOUT)
-            return orders.expire_overdue(actor=orders.SYSTEM_COMMAND)
-
-        results = _together(
-            lambda: services.submit_code(
-                order=order,
-                customer=order.customer,
-                idempotency_key=uuid.uuid4(),
-                code=fake_code(),
-            ),
-            expire,
-        )
-    assert real_select is not None
+    with mock.patch.object(services, "Order", _OrderWithoutLock()):
+        results = _code_while_the_hold_ends(order)
+    assert results[1] == ("ok", results[1][1]) and results[1][1].expired == 1
     assert results[0][0] == "error"  # what the lock prevents: an error page
-    assert not Payment.objects.filter(order=order).exists()
+    assert not Payment.objects.filter(order=order).exists()  # and the code is lost
 
 
 # --- 4. The same code on two orders at once ---------------------------------------------

@@ -89,7 +89,7 @@ def _payment_fields(order: Order) -> dict:
 
     payments = list(order.payments.all())  # newest first (prefetched)
     pay_now = order.payment_timing == Order.PaymentTiming.PAY_NOW
-    rejected = sum(1 for p in payments if p.status == Payment.Status.REJECTED and not p.late)
+    rejected = sum(1 for p in payments if p.used_attempt)  # tries used (P7-3)
     return {
         "payment_status": payment_status(p.status for p in payments),
         "payments": [

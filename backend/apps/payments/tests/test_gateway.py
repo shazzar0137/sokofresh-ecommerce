@@ -65,15 +65,18 @@ def test_a_name_is_needed_with_a_number():
         StoreSettings.objects.filter(pk=store.pk).update(pochi_number=DEMO_NUMBER, pochi_name="")
 
 
-def test_changing_the_number_records_when_it_changed():
+def test_changing_the_number_or_the_name_records_when_it_changed():
     store = _set_pochi()
     first = store.pochi_changed_at
     assert first is not None
+    store.save()
+    assert store.pochi_changed_at == first  # saving without a change is not a change
     store.pochi_name = "SokoFresh"
     store.save()
-    assert store.pochi_changed_at == first  # the name alone is not a number change
+    assert store.pochi_changed_at > first  # customers check the name too (SEC-B1-07)
+    renamed = store.pochi_changed_at
     _set_pochi(number="0799000002")
-    assert StoreSettings.current().pochi_changed_at > first
+    assert StoreSettings.current().pochi_changed_at > renamed
 
 
 @override_settings(PAYMENT_GATEWAY="apps.payments.gateway.TestGateway")

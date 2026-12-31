@@ -63,6 +63,11 @@ class Payment(models.Model):
         default=False,
         help_text="Received after the order had expired or was cancelled: it never revives it.",
     )
+    used_attempt = models.BooleanField(
+        default=False,
+        help_text="Rejected while the order waited for it, so it used one of the 3 tries "
+        "(a reopen or a move gives it back; contract v0.5.0).",
+    )
     amount_expected_kes = models.PositiveIntegerField(
         editable=False, help_text="The order total when the code was sent (never edited)."
     )
@@ -158,7 +163,8 @@ class Payment(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.mpesa_code} ({self.get_status_display()})"
+        # No code in str(): it goes into the admin change log (SEC-B1-08).
+        return f"Payment for {self.order.reference} ({self.get_status_display()})"
 
 
 class PaymentEvent(models.Model):
@@ -220,7 +226,7 @@ class PaymentEvent(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.payment.mpesa_code}: {self.get_action_display()}"
+        return f"{self.order.reference}: {self.get_action_display()}"
 
 
 class PaymentRefusal(models.Model):
@@ -260,4 +266,4 @@ class PaymentRefusal(models.Model):
         ]
 
     def __str__(self) -> str:
-        return f"{self.mpesa_code} refused ({self.reason})"
+        return f"Refused code for {self.order.reference} ({self.reason})"

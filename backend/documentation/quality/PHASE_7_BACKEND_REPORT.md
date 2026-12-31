@@ -2,6 +2,94 @@
 
 _Backend chat, Phase 7 (plan `docs/PHASE_7_PLAN.md`, approved D-103). One PR at a time: K1, B1, B2, K2, B3, B4, B5. This file is updated at each milestone; the newest report to the Coordinator is at the top._
 
+## B1: payments and staff checking (2026-12-31)
+
+Branch `feature/phase-7-payments` from `main` `0f98787`. Draft PR, base `main`.
+Contract **v0.5.1** (text only) needs the Coordinator's acknowledgement in the PR.
+
+### What is built
+
+- **M1 records and rules.** Order status `awaiting_verification` (O-14 fields widened to 25 characters). `Payment` (one M-Pesa code), `PaymentEvent` (append-only history), `PaymentRefusal` (every 409, for staff). Database rules: a code cleaned and unique for good, rejected ones included; `paid` only with the exact amount; one paid, one waiting and one late code per order; history and payments never deleted; code, sender, time and key never change; the expected amount always equals the order total (triggers). The payer's number lives only on the payment. `PaymentGateway` with `ManualPochiGateway`; production refuses a test gateway at start-up.
+- **M2 customer sends a code** (`POST /orders/{reference}/payments`): Idempotency-Key, 10 an hour, the payment time checked under the order lock with one clock reading; the order waits for staff and its hold stops expiring; a late code is kept and revives nothing; "code already used" never says whose order. Pay on delivery has its own rule (rider at the door). Orders waiting for a check count as open (`max_open_orders`); slots already counted them (tested).
+- **M3 staff queue in admin** (Payments → Payments, oldest first, ⚠ after 30 minutes): mark paid (exact amount and D-107 name check), found with the wrong amount (refund due), not found (new payment time; the third cancels), reopen; move a code and record a refund are superuser-only. Refused-codes list. "Payment checkers" group; the Pochi number and name are superuser-only, audited, with a 7-day warning. Staff guide: `backend/documentation/admin/ADMIN_GUIDE.md` § Payments.
+- **M4 races on real PostgreSQL** with threads, each with a control that fails when the guard is removed: two checkers; mark paid against cancel; a code against expiry, both ways round (job first; request first while the hold ends); the same code on two orders.
+
+### Tests (real commands, local PostgreSQL 16)
+
+| Check | Result |
+|---|---|
+| `uv run pytest` (full backend) | **1628 passed** (1455 at K1; B1 adds the payments tests and adapted order tests) |
+| Payments tests (`apps/payments`) | 158: models 23, gateway 13, submit 41, decisions 23, admin 13, races 29, review fixes 16 |
+| Races at `PAYMENT_RACE_RUNS=20` | **104 passed** (5 races × 20 + 4 controls) |
+| `ruff check`, `ruff format --check`, `makemigrations --check` | clean, no changes |
+| `spectacular --fail-on-warn` | 0 warnings; identical to `shared/contracts/openapi.yaml` (v0.5.1) |
+| Migrations up, down (payments to 0003 and zero, store 0005, orders 0005), up on a clean database | OK |
+| Frontend: `api:check`, `typecheck`, `lint`, Vitest | types up to date, 0 errors, clean, **942 passed** |
+| Frontend: `build` + `check:production` | passed; page sizes unchanged from main (largest 169.8 kB) |
+
+### Independent reviews (read-only agents that did not write the code)
+
+| Reviewer | Question | Result |
+|---|---|---|
+| security-auditor | Can anyone get goods without paying, pay or refund themselves, or reach others' data? | No Critical or High. Medium SEC-B1-01 (a checker deciding their own order; refund without a statement check) **fixed**; SEC-B1-02 (a code another customer also claimed) **fixed**: red warning, superuser decides; SEC-B1-03 (fake codes hold stock) **owner question KI-055**. Low 04–08 **fixed** (04 and 05 as below; move only within one customer; Pochi name change warns; no codes in the admin log) |
+| code-reviewer | Do money, order and stock always agree? | **High H1 fixed:** a reopened code found on an order already paid gave an error page; now `refund_due` (`already_paid`). Medium M1 (attempts changed after reopen on an ended order) and M2 (retry after a move gave an error page) **fixed**. Low L1/L2 contract wording **corrected in v0.5.1**; L3, L4, L5 **fixed** |
+| general-purpose | Races and the race tests | No High. **Medium fixed:** the hold could end between two clock readings, losing a real payment behind an error page; now one reading per request (`transition(now=...)`), with a test that failed first. L1–L4 fixed as above. Race-test weaknesses fixed: test 3 rebuilt as two forced orders with a narrow control; lock-wait check limited to this database. Noted for B5: run the gateway's after-commit call so a failure never answers 500 |
+
+Every fix has a test that failed before it (`apps/payments/tests/test_review_fixes.py`, the rebuilt race 3). No Critical or High finding is open.
+
+### Decisions made within the approved plan
+
+- **D-109:** attempts recorded on the payment (`used_attempt`, payments 0004); paid twice becomes refund due; the staff safety rules; one clock reading; the v0.5.1 wording.
+
+### Contract
+
+- **v0.5.1 (text only, needs Coordinator acknowledgement):** P-1 is built, so its 501 and "until B1" text are removed; the refund sentence states D-107; two staff-side table rows match what the database allows (reopen while another code waits is refused; a move goes only to the same customer's order with no code waiting, late or found). No path, field, status, problem code or success shape changed; regenerated types give no frontend code change.
+
+### K2 proposal (v0.6.0): public shop contact
+
+Facts: `StoreSettings` already has `support_phone`, `whatsapp_phone` and `support_email`, and public `GET /api/v1/store-settings` already returns them (null when blank). Proposal for v0.6.0:
+
+1. Keep those three fields as the **one public shop contact**; no second set.
+2. Add `contact_hours` (text, e.g. "Mon–Sat 8:00–18:00", null when blank), so the pay screen and refused-code messages can say when someone answers.
+3. Document in the contract which screens show it: the payment refusals (`mpesa_code_used`, `payment_attempts_exhausted`, refund due) and the order page. The frontend shows WhatsApp first when set, else the phone.
+4. Store-setting rule: the public numbers must never be the Pochi number field's value unless the owner chooses so (admin help text only, no check), because the Pochi number is for payments only (D-107).
+
+Waiting for the owner: the shop's real contact values are typed in admin by the owner, never in chat or code.
+
+### Waiting for the owner
+
+- **KI-055** (fake codes holding stock): choose (a) at most 2 orders waiting for a check per customer (recommended), (b) pay on delivery only after repeated rejected codes, (c) a long automatic end outside shop hours, or accept the risk.
+- Merge the B1 PR ("Create a merge commit") after the Coordinator acknowledges v0.5.1 and CI is green.
+
+### Next
+
+B2 (django-tasks-db proof first), then K2 (v0.6.0), as planned. B5 (Daraja sandbox) is not started.
+
+### Report to the Coordinator (ready to paste)
+
+```
+Workstream: Phase 7 backend, B1 payments and staff checking
+Branch: feature/phase-7-payments (from main 0f98787)
+Exact commit: see the PR head (CI checked on it)
+PR: draft, base main
+Milestone: B1 M1–M4 built; three independent reviews done and fixed
+Tests run: backend 1628 passed; payments 158; races 104/104 at 20 runs;
+  ruff, format, makemigrations, spectacular (0 warnings, identical) clean;
+  migrations up/down/up OK; frontend api:check, typecheck, lint, Vitest 942,
+  build and check:production passed
+Reviews: security-auditor (no Critical/High; Mediums fixed, SEC-B1-03 to owner
+  as KI-055); code-reviewer (High H1 fixed; M1, M2, L1–L5 fixed or worded);
+  general-purpose races (Medium clock race fixed; race test 3 rebuilt)
+Contract changes: v0.5.1 text only — 501 removed (P-1 built), D-107 refund
+  sentence, two staff-side rows reworded (reopen while another code waits is
+  refused; move only within one customer's orders). Please acknowledge.
+Decisions: D-109 (within the plan)
+Waiting for owner: KI-055 (fake codes holding stock); merge after acknowledgement
+Blocked: nothing
+Next step: B2 (django-tasks-db proof first), then K2 v0.6.0 (shop contact proposal
+  in the report)
+```
+
 ## K1: payment contract v0.5.0 (2026-12-25)
 
 ### Agreed (2026-12-30)

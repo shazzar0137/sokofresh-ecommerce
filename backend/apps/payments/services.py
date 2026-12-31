@@ -106,7 +106,10 @@ def _refusal(order: Order, customer) -> str | None:
         # Only late codes count on an ended order.
         if any(status == P.LATE for status, _ in payments):
             return "payment_pending"
-        if sum(1 for _, late in payments if late) >= MAX_LATE_CODES:
+        sent_late = PaymentEvent.objects.filter(
+            order=order, action=PaymentEvent.Action.SUBMITTED, to_status=P.LATE
+        ).count()
+        if sent_late >= MAX_LATE_CODES:
             return "payment_attempts_exhausted"
         return None
     if any(status == P.AWAITING_VERIFICATION for status, _ in payments):
@@ -128,11 +131,14 @@ def _record_refusal(customer, order: Order, code: str, reason: str) -> None:
             )
 
 
-def _expire_if_overdue(order: Order) -> Order:
+def _expire_if_overdue(order: Order, now) -> Order:
     """Under the order lock: an overdue hold is expired first (D-098), so a code
-    that arrives after the hold ran out is late (A-3)."""
-    if order.status == S.AWAITING_PAYMENT and not orders.payment_window_open(order):
-        return orders.transition(order, S.EXPIRED, orders.SYSTEM_API, reason=orders.EXPIRY_REASON)
+    that arrives after the hold ran out is late (A-3). ``now`` is the one clock
+    reading the caller also passes to ``transition`` (race review M1)."""
+    if order.status == S.AWAITING_PAYMENT and not orders.payment_window_open(order, now):
+        return orders.transition(
+            order, S.EXPIRED, orders.SYSTEM_API, reason=orders.EXPIRY_REASON, now=now
+        )
     return order
 
 
@@ -143,14 +149,16 @@ def submit_code(*, order: Order, customer, idempotency_key, code: str) -> Submis
     problem = None
     with transaction.atomic():
         locked = Order.objects.select_for_update().get(pk=order.pk)
-        locked = _expire_if_overdue(locked)
+        now = timezone.now()  # one reading, after the lock
+        locked = _expire_if_overdue(locked, now)
         existing = Payment.objects.filter(
             submitted_by=customer, idempotency_key=idempotency_key
         ).first()
         if existing is not None:
             if existing.request_hash != request_hash:
                 return Submission(locked, problem="idempotency_key_reused")
-            return Submission(Order.objects.get(pk=existing.order_id))
+            # The order in the URL, as it is now (even if the code was moved since).
+            return Submission(locked)
         problem = _refusal(locked, customer)
         if problem is None and Payment.objects.filter(mpesa_code=code).exists():
             problem = "mpesa_code_used"
@@ -171,6 +179,8 @@ def submit_code(*, order: Order, customer, idempotency_key, code: str) -> Submis
                         request_hash=request_hash,
                     )
             except IntegrityError as exc:
+                if "payment_unique_key" in str(exc):  # the same key sent at once elsewhere
+                    return Submission(locked, problem="idempotency_key_reused")
                 if "payments_payment_mpesa_code_key" not in str(exc):
                     raise
                 problem = "mpesa_code_used"
@@ -181,6 +191,7 @@ def submit_code(*, order: Order, customer, idempotency_key, code: str) -> Submis
                         locked,
                         S.AWAITING_VERIFICATION,
                         orders.Actor("customer", customer, "api"),
+                        now=now,
                     )
                 gateway = get_gateway()
                 transaction.on_commit(lambda: gateway.code_recorded(payment))
@@ -247,6 +258,24 @@ def _need(user, permission: str) -> None:
         raise PaymentError("You cannot make this decision.", "permission_denied")
 
 
+def _not_own(staff, order: Order, payment: Payment) -> None:
+    """No one checks their own payment (SEC-B1-01); the owner (superuser) may."""
+    if staff.is_superuser:
+        return
+    if staff.pk in (order.customer_id, payment.submitted_by_id):
+        raise PaymentError("Someone else must check a payment for your own order.", "own_order")
+
+
+def claimed_by_others(payment: Payment) -> bool:
+    """Another customer also sent this code and was refused (SEC-B1-02): one of
+    them may be using someone else's payment."""
+    return (
+        PaymentRefusal.objects.filter(mpesa_code=payment.mpesa_code)
+        .exclude(customer_id=payment.order.customer_id)
+        .exists()
+    )
+
+
 def _need_superuser(user) -> None:
     if not (user and user.is_active and user.is_superuser):
         raise PaymentError("Only the superuser can do this.", "permission_denied")
@@ -254,16 +283,17 @@ def _need_superuser(user) -> None:
 
 def _lock(payment_id: int) -> tuple[Order, Payment]:
     """Lock order then payment (lock order). The payment's order is read first
-    without a lock; if a move changed it meanwhile, read again."""
-    for _ in range(3):
-        order_id = Payment.objects.filter(pk=payment_id).values_list("order_id", flat=True).first()
-        if order_id is None:
-            raise PaymentError("That payment does not exist.", "not_found")
-        order = Order.objects.select_for_update().get(pk=order_id)
-        payment = Payment.objects.select_for_update().get(pk=payment_id)
-        if payment.order_id == order.pk:
-            return order, payment
-    raise PaymentError("The payment changed meanwhile; try again.", "conflict")  # pragma: no cover
+    without a lock; if a move changed it meanwhile, refuse (the caller's
+    transaction rolls back and frees both locks) rather than lock a second order
+    while holding the payment, which would break the lock order."""
+    order_id = Payment.objects.filter(pk=payment_id).values_list("order_id", flat=True).first()
+    if order_id is None:
+        raise PaymentError("That payment does not exist.", "not_found")
+    order = Order.objects.select_for_update().get(pk=order_id)
+    payment = Payment.objects.select_for_update().get(pk=payment_id)
+    if payment.order_id != order.pk:  # pragma: no cover - a move landed in between
+        raise PaymentError("The payment changed meanwhile; try again.", "conflict")
+    return order, payment
 
 
 def _set(payment: Payment, status: str, actor, *, decided: bool, **fields) -> str:
@@ -290,6 +320,12 @@ def verify(payment_id: int, staff, *, amount_received_kes: int, name_checked: bo
         order, payment = _lock(payment_id)
         if payment.status not in (P.AWAITING_VERIFICATION, P.LATE):
             raise PaymentError("This payment is not waiting for a check.", "not_waiting")
+        _not_own(staff, order, payment)
+        if claimed_by_others(payment) and not staff.is_superuser:
+            raise PaymentError(
+                "Another customer also sent this code: the owner must decide who paid.",
+                "claimed_by_another_customer",
+            )
         if amount_received_kes != payment.amount_expected_kes:
             raise PaymentError(
                 f"The amount must be exactly KES {payment.amount_expected_kes}. For a different "
@@ -297,8 +333,11 @@ def verify(payment_id: int, staff, *, amount_received_kes: int, name_checked: bo
                 "amount_mismatch",
             )
         ended = payment.late or order.status in ENDED
-        if ended:
-            # Money for an order that cannot go ahead: refund due (P7-5).
+        already_paid = (
+            Payment.objects.filter(order=order, status__in=FOUND).exclude(pk=payment.pk).exists()
+        )
+        if ended or already_paid:
+            # Money for an order that cannot go ahead, or paid twice: refund due (P7-5).
             previous = _set(
                 payment, P.REFUND_DUE, staff, decided=True, amount_received_kes=amount_received_kes
             )
@@ -308,7 +347,7 @@ def verify(payment_id: int, staff, *, amount_received_kes: int, name_checked: bo
                 previous,
                 staff,
                 amount_received_kes=amount_received_kes,
-                reason="order_ended",
+                reason="already_paid" if already_paid else "order_ended",
                 note=note[:500],
             )
             return payment
@@ -340,6 +379,12 @@ def found_wrong_amount(payment_id: int, staff, *, amount_received_kes: int, note
             raise PaymentError("That is the exact amount: mark it paid instead.", "amount_matches")
         if amount_received_kes < 1:
             raise PaymentError("Type the amount on the statement.", "amount_required")
+        _not_own(staff, order, payment)
+        if amount_received_kes > payment.amount_expected_kes * 10 and not staff.is_superuser:
+            raise PaymentError(
+                "That is more than ten times the order total: the owner must record it.",
+                "amount_needs_superuser",
+            )
         previous = _set(
             payment, P.REFUND_DUE, staff, decided=True, amount_received_kes=amount_received_kes
         )
@@ -364,8 +409,10 @@ def found_wrong_amount(payment_id: int, staff, *, amount_received_kes: int, note
 
 
 def rejected_codes(order: Order) -> int:
-    """Codes staff rejected on this order (late codes never use a try, P7-3)."""
-    return Payment.objects.filter(order=order, status=P.REJECTED, late=False).count()
+    """Tries used on this order: codes rejected while the order waited for them
+    (P7-3). Late codes, codes rejected after the order ended, reopened and moved
+    codes use none (contract v0.5.0)."""
+    return Payment.objects.filter(order=order, used_attempt=True).count()
 
 
 def reject(payment_id: int, staff, *, note=""):
@@ -376,7 +423,15 @@ def reject(payment_id: int, staff, *, note=""):
         order, payment = _lock(payment_id)
         if payment.status not in (P.AWAITING_VERIFICATION, P.LATE):
             raise PaymentError("This payment is not waiting for a check.", "not_waiting")
-        previous = _set(payment, P.REJECTED, staff, decided=True)
+        _not_own(staff, order, payment)
+        uses_try = order.status == S.AWAITING_VERIFICATION and not payment.late
+        previous = _set(
+            payment,
+            P.REJECTED,
+            staff,
+            decided=True,
+            used_attempt=payment.used_attempt or uses_try,
+        )
         _event(
             payment,
             PaymentEvent.Action.REJECTED,
@@ -404,7 +459,9 @@ def reopen(payment_id: int, staff, *, note: str):
         order, payment = _lock(payment_id)
         if payment.status != P.REJECTED:
             raise PaymentError("Only a rejected payment can be reopened.", "not_rejected")
-        order = _expire_if_overdue(order)
+        _not_own(staff, order, payment)
+        now = timezone.now()  # one reading, after the lock
+        order = _expire_if_overdue(order, now)
         waiting = Payment.objects.filter(
             order=order, status__in=(P.AWAITING_VERIFICATION, P.LATE)
         ).exclude(pk=payment.pk)
@@ -413,12 +470,17 @@ def reopen(payment_id: int, staff, *, note: str):
                 "Another code for this order is waiting: check that one first.", "other_waiting"
             )
         if order.status in ENDED:
+            # Attempts keep their value after the order ends (contract v0.5.0).
             previous = _set(payment, P.LATE, staff, decided=False, late=True)
         else:
-            previous = _set(payment, P.AWAITING_VERIFICATION, staff, decided=False)
+            previous = _set(
+                payment, P.AWAITING_VERIFICATION, staff, decided=False, used_attempt=False
+            )
         _event(payment, PaymentEvent.Action.REOPENED, previous, staff, note=note[:500])
         if order.status == S.AWAITING_PAYMENT:
-            orders.transition(order, S.AWAITING_VERIFICATION, orders.Actor("staff", staff, "admin"))
+            orders.transition(
+                order, S.AWAITING_VERIFICATION, orders.Actor("staff", staff, "admin"), now=now
+            )
     return payment
 
 
@@ -447,9 +509,13 @@ def move(payment_id: int, superuser, *, to_order: Order, note: str):
         source, target = locked[source_id], locked[to_order.pk]
         if payment.status not in (P.AWAITING_VERIFICATION, P.LATE, P.REJECTED):
             raise PaymentError("A paid or refunded code cannot be moved.", "not_movable")
+        if target.customer_id != source.customer_id:
+            # A customer can send a code only on their own orders (SEC-B1-06).
+            raise PaymentError("Codes move only between one customer's orders.", "other_customer")
         if target.payment_timing != Order.PaymentTiming.PAY_NOW:
             raise PaymentError("Codes can be moved only to a pay-now order.", "not_pay_now")
-        target = _expire_if_overdue(target)
+        now = timezone.now()  # one reading, after the locks
+        target = _expire_if_overdue(target, now)
         if Payment.objects.filter(
             order=target, status__in=(P.AWAITING_VERIFICATION, P.LATE, *FOUND)
         ).exists():
@@ -466,6 +532,7 @@ def move(payment_id: int, superuser, *, to_order: Order, note: str):
             superuser,
             decided=False,
             late=late,
+            used_attempt=False,  # A gets its try back; B has used none
         )
         _event(
             payment,
@@ -488,14 +555,28 @@ def move(payment_id: int, superuser, *, to_order: Order, note: str):
         if was == P.AWAITING_VERIFICATION and source.status == S.AWAITING_VERIFICATION:
             orders.transition(source, S.AWAITING_PAYMENT, actor, reason="code_moved", note=note)
         if target.status == S.AWAITING_PAYMENT:
-            orders.transition(target, S.AWAITING_VERIFICATION, actor)
+            orders.transition(target, S.AWAITING_VERIFICATION, actor, now=now)
     return payment
 
 
-def close_refund(payment_id: int, superuser, *, payer_phone: str, name_checked: bool, note: str):
+def close_refund(
+    payment_id: int,
+    superuser,
+    *,
+    payer_phone: str,
+    name_checked: bool,
+    note: str,
+    statement_checked: bool = False,
+):
     """The owner sent the money back by phone (P7-5). D-107: the payer's number
-    was confirmed with the customer and its M-Pesa name matches the payment."""
+    was confirmed with the customer and its M-Pesa name matches the payment. The
+    owner also found the amount on the statement himself (SEC-B1-01)."""
     _need_superuser(superuser)
+    if not statement_checked:
+        raise PaymentError(
+            "Find the amount received for this code on the business statement yourself first.",
+            "statement_not_checked",
+        )
     if not name_checked:
         raise PaymentError(
             "Confirm the M-Pesa name for that number matches the payment.", "name_not_checked"

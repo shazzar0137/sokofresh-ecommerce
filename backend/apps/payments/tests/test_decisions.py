@@ -314,16 +314,31 @@ def test_recording_a_refund_needs_the_confirmed_number_and_the_name_check():
     superuser = _superuser()
     with pytest.raises(PaymentError) as caught:
         services.close_refund(
-            payment.pk, superuser, payer_phone="0799000001", name_checked=False, note="Sent"
+            payment.pk,
+            superuser,
+            payer_phone="0799000001",
+            name_checked=False,
+            statement_checked=True,
+            note="Sent",
         )
     assert caught.value.code == "name_not_checked"
     with pytest.raises(PaymentError) as caught:
         services.close_refund(
-            payment.pk, superuser, payer_phone="12345", name_checked=True, note="Sent"
+            payment.pk,
+            superuser,
+            payer_phone="12345",
+            name_checked=True,
+            statement_checked=True,
+            note="Sent",
         )
     assert caught.value.code == "phone_invalid"
     services.close_refund(
-        payment.pk, superuser, payer_phone="0799 000 001", name_checked=True, note="Sent by phone"
+        payment.pk,
+        superuser,
+        payer_phone="0799 000 001",
+        name_checked=True,
+        statement_checked=True,
+        note="Sent by phone",
     )
     payment.refresh_from_db()
     assert (payment.status, payment.payer_phone) == (P.REFUNDED, "0799000001")

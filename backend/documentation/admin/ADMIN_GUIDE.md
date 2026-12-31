@@ -300,6 +300,18 @@ Open the business M-Pesa statement and find the code.
    The customer gets that try back. Reopening never brings back an expired or
    cancelled order: there the code becomes a late payment to check.
 
+**Safety rules the system enforces** (B1 security review):
+
+- **Never your own order.** Someone else must check a payment for an order you
+  placed; the system refuses it.
+- **"Another customer also sent this code."** If the page shows this red
+  warning, one of the two may be using someone else's payment. Do not decide:
+  tell the owner, who checks both customers and decides.
+- **Wrong amount far above the total.** More than ten times the order total can
+  only be recorded by the owner.
+- **Paid twice.** If a reopened code is found on an order that is already paid,
+  it becomes a refund due (the customer paid twice).
+
 **Late payments.** A code sent after an order expired or was cancelled is kept
 (**Late**). Check it the same way: found means **refund due** (the order stays
 ended); not found means reject.
@@ -317,12 +329,16 @@ choose **Mark checked against the statement**.
 money owed back. The system never sends money: the owner sends it by M-Pesa.
 Before sending, **confirm the payer's number with the customer and check that
 the M-Pesa name for that number matches the payment** (D-107). Then choose
-**Record refund sent… (superuser)**, type that number, tick the name check, say
-how it was sent, and save. The number is kept only on that payment and is removed
+**Record refund sent… (superuser)**, type that number, tick the name check,
+tick that **you found the amount received for this code on the business
+statement yourself** (the page shows the amount and who decided it), say how it
+was sent, and save. The number is kept only on that payment and is removed
 if the customer deletes their account.
 
 **Typed on the wrong order? (superuser)** Choose **Move to another order…
-(superuser)**, type the right order reference and why. A paid code cannot be moved.
+(superuser)**, type the right order reference and why. A paid code cannot be
+moved, and a code moves only between **one customer's own orders** (a customer
+can send a code only on their own orders).
 
 **The Pochi number (superuser only).** **Store settings → Payments: Pochi la
 Biashara**: the number and the name M-Pesa shows. Use it **only for online
