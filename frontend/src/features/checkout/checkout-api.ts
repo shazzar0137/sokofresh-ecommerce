@@ -1,5 +1,6 @@
 import { api, unwrap } from "@/api/client";
 import type { components } from "@/api/schema";
+import { noteServerDate } from "@/features/payments/server-clock";
 
 /**
  * The checkout endpoints of contract v0.4.0 (C-1…C-9). Every call needs a
@@ -51,5 +52,8 @@ export function listOrders(page = 1): Promise<OrderPage> {
 }
 
 export function getOrder(reference: string): Promise<Order> {
-  return unwrap(api.GET("/api/v1/orders/{reference}", { params: { path: { reference } } }));
+  const result = api.GET("/api/v1/orders/{reference}", { params: { path: { reference } } });
+  // The pay screen counts time by the server's clock, not the phone's (KI-054).
+  void result.then((r) => noteServerDate(r.response.headers.get("Date")), () => {});
+  return unwrap(result);
 }

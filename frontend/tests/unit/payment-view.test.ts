@@ -59,6 +59,11 @@ describe("paymentView: pay now", () => {
     expect(paymentView(order({ payment_instructions: null }), NOW)).toEqual({ kind: "details_unavailable", until: LATER });
   });
 
+  it("the phone's clock says the time is over but the server still gives the details: keep showing them (follow the server)", () => {
+    const view = paymentView(order({ reserved_until: EARLIER }), NOW);
+    expect(view).toMatchObject({ kind: "waiting", pochiNumber: expect.any(String) });
+  });
+
   it("the time ran out but the server has not expired it yet: time ended, a late code may be sent", () => {
     expect(paymentView(order({ reserved_until: EARLIER, payment_instructions: null }), NOW)).toEqual({ kind: "ended", reason: "time", canSendCode: true, lastRejected: false });
   });

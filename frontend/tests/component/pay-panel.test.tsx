@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OrderDetail } from "@/components/orders/order-detail";
 import type { Order } from "@/features/checkout/checkout-api";
 import { orderRefreshMs } from "@/features/checkout/checkout-queries";
+import { noteServerDate } from "@/features/payments/server-clock";
 import { MOCK_POCHI } from "@/mocks/fixtures/checkout";
 import { MOCK_SMS_CODE } from "@/mocks/fixtures/store";
 import { mockCheckout, mockStore } from "@/mocks/handlers";
@@ -54,7 +55,10 @@ async function openCodeField(user: ReturnType<typeof userEvent.setup>, name: Reg
 }
 
 beforeEach(() => setCsrfCookie());
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  noteServerDate(new Date().toUTCString()); // the server-clock difference is per tab: reset it between tests
+});
 
 describe("Pay panel: paying now", () => {
   it("shows the Pochi number and name, the exact amount, the order number, time left and 'M-Pesa charges may apply'", async () => {
@@ -156,8 +160,8 @@ describe("Pay panel: paying now", () => {
       const field = await openCodeField(user);
       await user.type(field, "TEST12");
       await user.click(screen.getByRole("heading", { name: "Pay with M-Pesa" })); // focus leaves the field
-      vi.setSystemTime(Date.parse(String(order.reserved_until)) + 1000);
-      await vi.advanceTimersByTimeAsync(16_000); // the page's clock tick
+      // 30 minutes pass; just after the end the page asks the server, which says the time is over.
+      await vi.advanceTimersByTimeAsync(Date.parse(String(order.reserved_until)) - Date.now() + 16_000);
       expect(await screen.findByRole("heading", { name: "The time to pay has ended" })).toBeVisible();
       const after = screen.getByLabelText("M-Pesa code");
       expect(after).toHaveValue("TEST12");
@@ -192,6 +196,30 @@ describe("Pay panel: paying now", () => {
     await user.type(screen.getByLabelText("M-Pesa code"), "TEST0000C3");
     await user.click(screen.getByRole("button", { name: "Send code" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("You can’t send M-Pesa codes here yet. Please try again later.");
+  });
+
+  it("a phone clock one hour fast: the details stay and the time left follows the server (KI-054)", async () => {
+    const order = placeOrder("pay_now");
+    const serverTime = Date.now();
+    hooks().setClock(() => new Date(serverTime)); // the server's clock stays right (it runs in this process here)
+    server.use(
+      http.get("*/api/v1/orders/:reference", ({ params }) =>
+        HttpResponse.json(mockCheckout().checkout.getOrder(SID, String(params.reference)).body as object, {
+          headers: { Date: new Date(serverTime).toUTCString() },
+        }),
+      ),
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["Date"] });
+    try {
+      vi.setSystemTime(serverTime + 60 * 60_000); // the phone: one hour ahead
+      renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
+      const panel = await screen.findByRole("region", { name: "Pay with M-Pesa" });
+      expect(within(panel).getByText(MOCK_POCHI.number)).toBeVisible();
+      expect(within(panel).getByText(/Time left to pay: about 30 minutes \(until /)).toBeVisible();
+      expect(screen.queryByText(/time to pay has ended/i)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("no Pochi number set: says payment details aren't available, never shows a made-up number", async () => {

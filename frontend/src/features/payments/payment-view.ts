@@ -64,10 +64,14 @@ export function paymentView(order: Order, now: number): PaymentView | null {
   if (order.payment_timing !== "pay_now") return null;
   switch (order.status) {
     case "awaiting_payment": {
-      const ends = order.reserved_until ? Date.parse(order.reserved_until) : NaN;
-      if (Number.isFinite(ends) && ends <= now) return { kind: "ended", reason: "time", canSendCode: true, lastRejected };
+      // Follow the server (KI-054): while it gives the payment details, show them, whatever the clock says.
+      // `now` is the server's time (server-clock.ts); without details, a passed end means the time is over.
       const pay = order.payment_instructions;
-      if (!pay) return { kind: "details_unavailable", until: order.reserved_until };
+      if (!pay) {
+        const ends = order.reserved_until ? Date.parse(order.reserved_until) : NaN;
+        if (Number.isFinite(ends) && ends <= now) return { kind: "ended", reason: "time", canSendCode: true, lastRejected };
+        return { kind: "details_unavailable", until: order.reserved_until };
+      }
       return {
         kind: "waiting",
         total: order.totals.total_kes,

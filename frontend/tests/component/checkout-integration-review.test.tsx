@@ -282,7 +282,7 @@ describe("Keyboard focus", () => {
 });
 
 describe("Words that match what the shop can do", () => {
-  it("a pay-now order whose time has ended no longer says the items are held", async () => {
+  it("a pay-now order whose time has ended (the server gives no details any more) no longer says the items are held", async () => {
     startCheckout();
     const address = (mockCheckout().checkout.listAddresses(SID).body as { id: string }[])[0]!;
     const quote = mockCheckout().checkout.quote(SID, { address: address.id }).body as { total_kes: number };
@@ -290,7 +290,8 @@ describe("Words that match what the shop can do", () => {
     server.use(
       http.get("*/api/v1/orders/:reference", async () => {
         const order = mockCheckout().checkout.getOrder(SID, placed.reference).body as object;
-        return HttpResponse.json({ ...order, reserved_until: new Date(Date.now() - 60_000).toISOString() });
+        // As the server answers after the end: still awaiting payment until its next check, no payment details.
+        return HttpResponse.json({ ...order, reserved_until: new Date(Date.now() - 60_000).toISOString(), payment_instructions: null });
       }),
     );
     renderWithQuery(<OrderDetail reference={placed.reference} justPlaced />);

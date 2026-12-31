@@ -19,6 +19,7 @@ import {
 } from "@/features/checkout/checkout-format";
 import { useOrder } from "@/features/checkout/checkout-queries";
 import { paymentView } from "@/features/payments/payment-view";
+import { serverNow } from "@/features/payments/server-clock";
 import { formatKESOrDash } from "@/utils/money";
 
 import { OrderStatusBadge } from "./order-status-badge";
@@ -43,16 +44,25 @@ export function OrderDetail({
   const heading = useRef<HTMLHeadingElement>(null);
   const focused = useRef(false);
   const loaded = order.data !== undefined;
-  const [now, setNow] = useState(() => Date.now());
+  // The server's time, not the phone's (KI-054), read on every render: the first order answer sets the
+  // difference, so the time left is right from the first view. A 15 s tick re-renders while waiting.
+  const [, setTick] = useState(0);
+  const now = serverNow();
   // After the customer sends a code, the next payment state's heading takes focus.
   const [codeSent, setCodeSent] = useState(false);
   const waiting = order.data?.status === "awaiting_payment";
+  const ends = waiting && order.data?.reserved_until ? Date.parse(order.data.reserved_until) : NaN;
+  const { refetch } = order;
   // The time left to pay is shown to the minute; a 15 s tick keeps it close.
   useEffect(() => {
     if (!waiting) return;
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    const timer = setInterval(() => {
+      setTick((n) => n + 1);
+      // Once the time is over by the server's clock, ask the server every tick until it says so (KI-054).
+      if (ends <= serverNow()) void refetch();
+    }, 15_000);
     return () => clearInterval(timer);
-  }, [waiting]);
+  }, [waiting, ends, refetch]);
 
   // Focus the heading once when the order first appears, not on every background refresh.
   useEffect(() => {
@@ -93,8 +103,6 @@ export function OrderDetail({
   }
 
   const data = order.data;
-  const paymentEnds = data.status === "awaiting_payment" && data.reserved_until ? Date.parse(data.reserved_until) : NaN;
-  const paymentEnded = paymentEnds <= now; // false when there is no end
   const pay = paymentView(data, now);
   // After a send, each new payment state's heading takes focus (so it is read out) until the check ends.
   const settledFocus = () => {
@@ -106,7 +114,7 @@ export function OrderDetail({
   // The thank-you wording only fits a live order; a reload of an old link shows the plain title.
   const thank =
     justPlaced &&
-    !paymentEnded &&
+    pay?.kind !== "ended" &&
     (data.status === "awaiting_payment" || data.status === "confirmed");
   return (
     <article aria-labelledby="order-heading" className="flex flex-col gap-6">
