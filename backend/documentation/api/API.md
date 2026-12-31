@@ -78,7 +78,8 @@ Every error from `/api/v1/` and `/_allauth/` paths that Django itself produces (
 | 409 | `address_limit` | More than 20 saved addresses |
 | 422 | `address_outside_zone` | Pin does not fit the zone (with `pin_county`): saving an address, the quote and placing an order |
 | 422 | `idempotency_key_reused` | Same `Idempotency-Key`, different order request |
-| 501 | `not_implemented` | Never sent (every checkout endpoint is built); kept in the code enum only (v0.4.1) |
+| 409 | `payment_not_expected`, `order_already_paid`, `payment_pending`, `payment_attempts_exhausted`, `mpesa_code_used` | Sending an M-Pesa code (contract v0.5.0, Phase 7) |
+| 501 | `not_implemented` | `POST /orders/{reference}/payments` until Phase 7 B1 builds it (v0.5.0 draft); no other endpoint |
 | 503 | `geo_unavailable` | Map check unavailable when saving an address |
 
 The complete list is published as an enum on `ProblemDetail.code` in the contract (from `PROBLEM_CODES` in `apps/core/exceptions.py`); a new code must be added there.
@@ -130,6 +131,14 @@ Signed-in customers only; writes need `X-CSRFToken`. **Built:** addresses, quote
 | `GET /api/v1/orders/{reference}` | One order with its status history (others' references: 404) |
 
 `GET /api/v1/store-settings` also returns `payment_hold_minutes` (10–120, default 30; A-1).
+
+## Endpoints (Phase 7: payments, contract v0.5.0 draft)
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/api/v1/orders/{reference}/payments` | The customer sends the M-Pesa code for a pay-now order (header `Idempotency-Key`; 10 per hour per customer). **Answers 501 until B1.** Staff check every code in admin (ADR-0012) |
+
+Orders gain `payments` (every code), `payment_status`, `payment_attempts_left`, `payment_instructions` (Pochi number, only on a pay-now order waiting for payment) and the status `awaiting_verification`; the order list gains `payment_status`. Semantics, outcomes and the 409 order: `shared/documentation/CONTRACTS.md` ("Phase 7: contract v0.5.0").
 
 ## Endpoints (Phase 3)
 

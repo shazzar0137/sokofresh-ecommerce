@@ -94,6 +94,7 @@ def test_configured_limits():
         "address_write": "20/hour",  # Phase 6: address saves call Google (v0.4.0 review)
         "delivery_quote": "60/hour",  # Phase 6: the quote calls Google Routes
         "order_place": "10/hour",  # Phase 6: each order holds stock (review SEC-101)
+        "payment_submit": "10/hour",  # Phase 7: M-Pesa codes per customer (v0.5.0)
     }
     assert settings.REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"] == [
         "apps.core.ratelimit.AnonAtomicThrottle",

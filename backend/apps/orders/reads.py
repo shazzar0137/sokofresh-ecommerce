@@ -10,7 +10,7 @@ from django.db.models import Prefetch, Sum
 from django.http import Http404
 from django.utils import timezone
 
-from .models import Order, OrderStatusEvent
+from .models import MAX_PAYMENT_CODES, Order, OrderStatusEvent
 
 
 def orders_for(customer):
@@ -60,6 +60,22 @@ def summary_data(order: Order) -> dict:
         "placed_at": timezone.localtime(order.placed_at),
         "item_count": order.item_count or 0,
         "total_kes": order.total_kes,
+        # Contract v0.5.0: no payment records exist until Phase 7 B1 builds them.
+        "payment_status": None,
+    }
+
+
+def _payment_fields(order: Order) -> dict:
+    """Contract v0.5.0 payment fields. Until Phase 7 B1 builds payment records
+    there is no payment, every pay-now order still has all its codes, and no
+    instructions are shown (Pay now is switched off meanwhile, P7-2)."""
+    return {
+        "payment_status": None,
+        "payments": [],
+        "payment_attempts_left": (
+            MAX_PAYMENT_CODES if order.payment_timing == Order.PaymentTiming.PAY_NOW else None
+        ),
+        "payment_instructions": None,
     }
 
 
@@ -123,4 +139,5 @@ def order_data(order: Order) -> dict:
             {"status": event.to_status, "changed_at": timezone.localtime(event.changed_at)}
             for event in order.events.all()  # prefetched by id (orders_for)
         ],
+        **_payment_fields(order),
     }

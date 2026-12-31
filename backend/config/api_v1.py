@@ -26,6 +26,7 @@ from apps.orders.views import (
     DeliverySlotListView,
     OrderDetailView,
     OrderListView,
+    OrderPaymentView,
 )
 from apps.store.views import StoreSettingsView
 
@@ -54,6 +55,8 @@ urlpatterns = [
     path("delivery/slots", DeliverySlotListView.as_view(), name="delivery-slots"),
     path("orders", OrderListView.as_view(), name="order-list"),
     path("orders/<str:reference>", OrderDetailView.as_view(), name="order-detail"),
+    # Payments (Phase 7, contract v0.5.0; 501 until B1)
+    path("orders/<str:reference>/payments", OrderPaymentView.as_view(), name="order-payments"),
 ]
 
 if settings.API_DOCS_ENABLED:

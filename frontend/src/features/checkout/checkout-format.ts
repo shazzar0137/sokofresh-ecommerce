@@ -52,6 +52,8 @@ export const PAYMENT_WORDS: Record<PaymentTiming, string> = {
 /** Customer words for each status (plain, no staff detail). */
 export const STATUS_WORDS: Record<OrderStatus, { label: string; explain: string }> = {
   awaiting_payment: { label: "Waiting for payment", explain: "We’re holding your items while you pay." },
+  // Contract v0.5.0: backend placeholder wording for WS-4 (F1) to review.
+  awaiting_verification: { label: "Checking payment", explain: "We’re checking your M-Pesa code." },
   confirmed: { label: "Confirmed", explain: "We have your order and will start packing it soon." },
   preparing: { label: "Being packed", explain: "We’re picking and packing your items." },
   out_for_delivery: { label: "On the way", explain: "Your rider is bringing your order." },

@@ -114,7 +114,7 @@ _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase
 ## Phase 7: Payments, riders, messages, account deletion (approved 2026-12-25, D-103)
 Contents of each PR: `docs/PHASE_7_PLAN.md` §9.
 - [x] P0 plan, prompts and corrected records.
-- [ ] K1 payment contract v0.5.0 (with O-14).
+- [x] K1 payment contract v0.5.0 (with O-14): **AGREED at `e9a79a0`** (D-105, 2026-12-30), PR #24 (`feature/phase-7-contract-payments`); closes when the owner merges it.
 - [x] F0 page sizes (D-102) with KI-049: built on `feature/phase-7-page-sizes` (2026-12-25, D-106); every page ≤ 170 kB and held by CI; closes when its PR merges. Follow-up: KI-052 (thin headroom).
 - [ ] B1 payments and staff checking.
 - [ ] F1 payment screen.
@@ -125,7 +125,7 @@ Contents of each PR: `docs/PHASE_7_PLAN.md` §9.
 - [ ] F2 rider and account pages.
 - [ ] B5 Daraja sandbox.
 - [ ] QA report, integration review, completion report.
-- [ ] **Owner:** how staff check a Pochi payment (before B1 milestone 3).
+- [x] **Owner:** how staff check a Pochi payment, including **OW-1**: decided 2026-12-30 (**D-107**): code, exact amount and sender's name (contact the customer first if the name differs); Pochi number for online orders only; before a refund, confirm the payer's number with the customer and check its M-Pesa name. B1 writes this into the staff guide.
 - [ ] **Owner:** add the 24 December acceptance report.
 
 ## Phase 6: Checkout & orders (started 2026-12-16, closed 2026-12-25)

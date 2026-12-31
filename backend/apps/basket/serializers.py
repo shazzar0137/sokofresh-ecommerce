@@ -154,6 +154,11 @@ class NotMergedItemSerializer(serializers.Serializer):
     slug = serializers.CharField()
     name_en = serializers.CharField()
     name_sw = serializers.CharField(allow_null=True)
+    quantity = serializers.IntegerField(
+        min_value=1,
+        help_text="How many the guest basket had that were not moved (O-14, v0.5.0), "
+        'e.g. 3 for "3 × Tomatoes".',
+    )
 
 
 class BasketWarningSerializer(serializers.Serializer):
