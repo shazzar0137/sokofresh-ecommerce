@@ -2,7 +2,17 @@
 
 All notable changes to this project are recorded here. Newest entries first.
 
-## [Phase 7 F0 frontend page sizes, D-102] - 2026-12-25 (`feature/phase-7-page-sizes`, not merged)
+## [Phase 7 F1 frontend pay screen, contract v0.5.0] - 2026-12-31 (`feature/phase-7-payment-screen`, not merged)
+
+### Added
+- Pay with M-Pesa on the order page: Pochi number and name, exact amount, order number, copy buttons, time left, "M-Pesa charges may apply", and the M-Pesa code field (opens from "I've paid: enter the M-Pesa code"). States for checking, paid, not found, time ended with late codes, refund due and refund sent. A lost answer says "We're checking your code" and resends with the same key. Real backend not yet proven (P-1 is 501 until B1).
+- CI measures the order page for a pay-now and a pay-on-delivery order.
+
+### Changed
+- No "You haven't been charged" anywhere; expired orders read "Time to pay ended".
+- Every page 2.4–2.9 kB smaller: the query library is no longer downloaded twice (D-108, KI-053).
+
+, D-102] - 2026-12-25 (`feature/phase-7-page-sizes`, not merged)
 
 ### Changed
 - Every page at or under 170 kB first-view JavaScript, enforced by CI on every page including `/sign-in` and `/checkout` signed in (saved and new address). `/sign-in` 203.0 → 165.2 kB; `/checkout` 173.7 → 166.2 kB (saved address) and 189.3 → 169.8 kB (new address).

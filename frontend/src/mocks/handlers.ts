@@ -131,6 +131,9 @@ export const handlers = [
     return reply(checkout.listOrders(SID, paging.page, paging.pageSize));
   }),
   http.get("*/api/v1/orders/:reference", ({ params }) => reply(checkout.getOrder(SID, String(params.reference)))),
+  http.post("*/api/v1/orders/:reference/payments", async ({ request, params }) =>
+    csrfMissing(request) ?? reply(checkout.submitPayment(SID, String(params.reference), request.headers.get("Idempotency-Key"), await readJson(request))),
+  ),
 
   http.get("*/api/v1/health", () => HttpResponse.json<Health>(healthy, { headers: mockHeaders })),
 

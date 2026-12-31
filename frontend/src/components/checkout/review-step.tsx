@@ -13,7 +13,7 @@ import { formatKESOrDash } from "@/utils/money";
 
 import { Notice } from "./notice";
 import { OrderTotals, type TotalsView } from "./order-totals";
-import { payNowExplanation, PAYMENT_OPENS_SOON } from "./payment-step";
+import { PAY_NOW_HOW, payNowExplanation } from "./payment-step";
 
 /**
  * The attempt whose outcome is unknown, kept by CheckoutFlow (not this step), so leaving and
@@ -225,9 +225,9 @@ export function ReviewStep({ address, quote, slot, timing, holdMinutes, items, o
       <OrderTotals totals={totals} />
 
       {timing === "pay_now" ? (
-        <Notice title="Payment opens soon">
+        <Notice title="How you’ll pay">
           <p>{payNowExplanation(holdMinutes)}</p>
-          <p className="text-small">{PAYMENT_OPENS_SOON}</p>
+          <p className="text-small">{PAY_NOW_HOW}</p>
         </Notice>
       ) : null}
 

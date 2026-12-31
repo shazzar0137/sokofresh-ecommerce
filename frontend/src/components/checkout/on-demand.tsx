@@ -28,7 +28,7 @@ export function onDemand<P extends object>(load: () => Promise<ComponentType<P>>
  * or a new version of the site). The rest of the checkout stays; a reload
  * fetches the code again (React keeps a failed download, so only a reload helps).
  */
-export class LoadFailed extends Component<{ children: ReactNode }, { failed: boolean }> {
+export class LoadFailed extends Component<{ children: ReactNode; title?: string; message?: string }, { failed: boolean }> {
   override state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -39,8 +39,8 @@ export class LoadFailed extends Component<{ children: ReactNode }, { failed: boo
     if (!this.state.failed) return this.props.children;
     return (
       <ErrorState
-        title="This part of the checkout didn’t load"
-        message="Check your connection, then reload the page. Your basket is kept."
+        title={this.props.title ?? "This part of the checkout didn’t load"}
+        message={this.props.message ?? "Check your connection, then reload the page. Your basket is kept."}
         headingLevel={3}
         action={
           <Button variant="outline" onClick={() => window.location.reload()}>

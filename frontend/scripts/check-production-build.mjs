@@ -16,7 +16,8 @@
 //     idle for 3 s at 360 px (Phase 6 plan §7, O-13 Option B, D-091, D-102;
 //     measured by scripts/measure-first-view.mjs; 1 kB = 1000 bytes). Pages:
 //     /, /shop, /meal-kits, a product page, /basket, /orders, /sign-in, /checkout
-//     signed out, and /checkout signed in (made-up customers on the stub backend)
+//     signed out, /checkout signed in, and the order page of a pay-now and a
+//     pay-on-delivery order (made-up customers on the stub backend; F1, D-108)
 //     with a saved address and with none (the new-address form). There is no
 //     exception: D-102's temporary 190 kB for the new-address checkout ended
 //     when the map moved to a tap (F0). The old initial-HTML gzip figure is
@@ -43,7 +44,7 @@ const BUDGET_ROUTES = ["/", "/shop", "/meal-kits", "/products/sukuma-wiki"];
 /** Same ceiling, but measured signed out and without the storefront's product list. */
 const BUDGET_ROUTES_NO_LIST = ["/basket", "/orders", "/sign-in", "/checkout"];
 /** Invented numbers for the stub's made-up customers (never real people). */
-const STUB_CUSTOMERS = { newAddress: "+254700000901", savedAddress: "+254700000902" };
+const STUB_CUSTOMERS = { newAddress: "+254700000901", savedAddress: "+254700000902", payNow: "+254700000903", payOnDelivery: "+254700000904" };
 
 const failures = [];
 const fail = (msg) => failures.push(msg);
@@ -135,10 +136,12 @@ if (backend && !(await backendAnswers())) {
 
 /**
  * Signs in a made-up customer on the stub backend (its fixed test code) with one
- * item in the basket, optionally with a saved address; returns the cookies for the
- * measurement. Stub only: nothing here can reach a real backend or send an SMS.
+ * item in the basket, optionally with a saved address, and optionally places an
+ * order with it (`order`: "pay_now" or "pay_on_delivery"); returns the cookies for
+ * the measurement and the order's reference. Stub only: nothing here can reach a
+ * real backend, send an SMS or take a payment.
  */
-async function stubCustomer(phone, { savedAddress }) {
+async function stubCustomer(phone, { savedAddress, order = null }) {
   const jar = new Map();
   const call = async (method, path, body, headers = {}) => {
     const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
@@ -152,19 +155,31 @@ async function stubCustomer(phone, { savedAddress }) {
       const [name, ...value] = pair.split("=");
       jar.set(name.trim(), value.join("="));
     }
-    return res.status;
+    return res;
   };
   await call("GET", "/_allauth/browser/v1/auth/session");
   await call("POST", "/_allauth/browser/v1/auth/code/request", { phone }, { "X-Turnstile-Token": "stub-pass" });
-  const signedIn = await call("POST", "/_allauth/browser/v1/auth/code/confirm", { code: "123456" }); // the stub's MOCK_SMS_CODE
-  const added = await call("POST", "/api/v1/basket/lines", { product: "sukuma-wiki" });
-  const address = savedAddress
-    ? await call("POST", "/api/v1/addresses", { label: "Home", address_text: "Plot 12, Test Road", zone: "kilimani", pin_confirmed: true, place_id: null, latitude: "-1.292100", longitude: "36.782100" })
-    : 201;
+  const signedIn = (await call("POST", "/_allauth/browser/v1/auth/code/confirm", { code: "123456" })).status; // the stub's MOCK_SMS_CODE
+  const added = (await call("POST", "/api/v1/basket/lines", { product: "sukuma-wiki" })).status;
+  let address = 201;
+  let reference = null;
+  if (savedAddress || order) {
+    const res = await call("POST", "/api/v1/addresses", { label: "Home", address_text: "Plot 12, Test Road", zone: "kilimani", pin_confirmed: true, place_id: null, latitude: "-1.292100", longitude: "36.782100" });
+    address = res.status;
+    if (order && address === 201) {
+      const { id } = await res.json();
+      const quote = await call("POST", "/api/v1/delivery/quote", { address: id });
+      const { total_kes } = quote.ok ? await quote.json() : {};
+      const placed = await call("POST", "/api/v1/orders", { address: id, payment_timing: order, slot: null, expected_total_kes: total_kes }, { "Idempotency-Key": crypto.randomUUID() });
+      if (placed.status === 201) reference = (await placed.json()).reference;
+      else fail(`stub order (${order}) was not placed: HTTP ${placed.status}`);
+    }
+  }
   if (signedIn !== 200 || added >= 300 || address !== 201) {
     fail(`stub customer setup failed (sign-in ${signedIn}, basket ${added}, address ${address})`);
   }
-  return ["sessionid", "csrftoken"].filter((k) => jar.has(k)).map((k) => `${k}=${jar.get(k)}`).join(";");
+  const cookie = ["sessionid", "csrftoken"].filter((k) => jar.has(k)).map((k) => `${k}=${jar.get(k)}`).join(";");
+  return { cookie, reference };
 }
 
 // Own process group, so the whole tree (npx → next → next-server) is stopped afterwards,
@@ -253,9 +268,14 @@ try {
   const signedIn = [];
   if (stub) {
     signedIn.push(
-      { path: "/checkout", label: "/checkout (signed in, new address)", cookie: await stubCustomer(STUB_CUSTOMERS.newAddress, { savedAddress: false }) },
-      { path: "/checkout", label: "/checkout (signed in, saved address)", cookie: await stubCustomer(STUB_CUSTOMERS.savedAddress, { savedAddress: true }) },
+      { path: "/checkout", label: "/checkout (signed in, new address)", cookie: (await stubCustomer(STUB_CUSTOMERS.newAddress, { savedAddress: false })).cookie },
+      { path: "/checkout", label: "/checkout (signed in, saved address)", cookie: (await stubCustomer(STUB_CUSTOMERS.savedAddress, { savedAddress: true })).cookie },
     );
+    // The order page (F1): the pay panel of a pay-now order, and a pay-on-delivery order.
+    for (const [timing, phone, name] of [["pay_now", STUB_CUSTOMERS.payNow, "pay now"], ["pay_on_delivery", STUB_CUSTOMERS.payOnDelivery, "pay on delivery"]]) {
+      const { cookie, reference } = await stubCustomer(phone, { savedAddress: true, order: timing });
+      if (reference) signedIn.push({ path: `/orders/${reference}`, label: `/orders/<ref> (signed in, ${name})`, cookie });
+    }
   } else if (process.env.CI) {
     fail("signed-in checkout was not measured: CI must use the stub backend");
   } else {
@@ -283,6 +303,10 @@ try {
       fail(`${r.label}: the new-address form was not shown; the view was not measured`);
     if (r.label?.includes("saved address") && !r.savedAddressList)
       fail(`${r.label}: the saved address was not shown; the view was not measured`);
+    if (r.label?.includes("pay now") && !r.payPanel)
+      fail(`${r.label}: the pay panel was not shown; the view was not measured`);
+    if (r.label?.includes("pay on delivery") && !r.payOnDelivery)
+      fail(`${r.label}: the pay-on-delivery order was not shown; the view was not measured`);
     if (r.brotli11 > FIRST_VIEW_BUDGET_BYTES) {
       fail(
         `${r.label ?? r.path} first-view JavaScript ${kb2(r.brotli11)} kB Brotli-11 is over the ${kb(FIRST_VIEW_BUDGET_BYTES)} kB budget`,

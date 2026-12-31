@@ -138,6 +138,8 @@ async function measurePage(browser, baseUrl, path, cookie) {
   // What the page showed once idle (checkout: which address view was measured). Read only.
   const newAddressForm = (await page.getByRole("form", { name: "New delivery address" }).count()) > 0;
   const savedAddressList = (await page.getByRole("button", { name: "Deliver to this address" }).count()) > 0;
+  const payPanel = (await page.getByRole("heading", { name: "Pay with M-Pesa" }).count()) > 0;
+  const payOnDelivery = (await page.getByText("Pay when your order arrives").count()) > 0;
   await context.close();
 
   const files = [...scripts.entries()].map(([url, { body, afterLoad }]) => ({
@@ -154,6 +156,8 @@ async function measurePage(browser, baseUrl, path, cookie) {
     addButtons: (html.match(/data-item-slug=/g) ?? []).length,
     newAddressForm,
     savedAddressList,
+    payPanel,
+    payOnDelivery,
     files: files.length,
     raw: sum(files, "raw"),
     gzip9: sum(files, "gzip9"),

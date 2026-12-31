@@ -69,7 +69,7 @@ export default defineConfig({
     { name: "chromium-mobile", use: { ...devices["Pixel 7"] } },
   ],
   // Fixture-based specs need the stub; the real-backend spec needs Django.
-  testIgnore: realBackend ? ["**/catalogue.spec.ts", "**/visual.spec.ts", "**/rewrites.spec.ts"] : ["**/real-backend.spec.ts"],
+  testIgnore: realBackend ? ["**/catalogue.spec.ts", "**/visual.spec.ts", "**/rewrites.spec.ts", "**/payment.spec.ts"] : ["**/real-backend.spec.ts"],
   webServer: [
     {
       // Stand-in for Django, to prove the /api/v1 and /_allauth rewrites (QA-6).

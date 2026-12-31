@@ -23,10 +23,11 @@ export function payNowExplanation(holdMinutes: number): string {
   return `We hold your items for ${holdMinutes} minutes after you order, while you pay.`;
 }
 
-export const PAYMENT_OPENS_SOON =
-  "Payment opens soon: online payment isn’t switched on yet. A pay-now order that isn’t paid within the time is cancelled and its items go back on sale.";
+/** How paying now works (F1, contract v0.5.0): shown in the payment and review steps. */
+export const PAY_NOW_HOW =
+  "After you place the order, we show you where to pay with M-Pesa (Pochi la Biashara). Pay the exact amount with M-Pesa, then send us the code from your M-Pesa message. If it isn’t paid in time, the order is cancelled and its items go back on sale.";
 
-/** Step 3: when the customer pays. Payment itself is Phase 7; this only records the choice. */
+/** Step 3: when the customer pays. This records the choice; paying happens on the order page (F1). */
 export function PaymentStep({ options, holdMinutes, selected, notice, onContinue, onCheckAgain }: PaymentStepProps) {
   const [choice, setChoice] = useState<PaymentTiming | null>(selected && options.includes(selected) ? selected : options.length === 1 ? options[0]! : null);
   const [missing, setMissing] = useState(false);
@@ -73,7 +74,7 @@ export function PaymentStep({ options, holdMinutes, selected, notice, onContinue
               {timing === "pay_now" ? (
                 <>
                   <span className="text-ink">{payNowExplanation(holdMinutes)}</span>
-                  <span className="text-small text-ink-muted">{PAYMENT_OPENS_SOON}</span>
+                  <span className="text-small text-ink-muted">{PAY_NOW_HOW}</span>
                 </>
               ) : (
                 <span className="text-ink">Pay the rider when your order arrives.</span>

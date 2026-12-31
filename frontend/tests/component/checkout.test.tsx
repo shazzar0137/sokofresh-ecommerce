@@ -275,12 +275,13 @@ describe("DeliveryStep", () => {
 });
 
 describe("PaymentStep", () => {
-  it("offers only the allowed options; pay now explains the hold and that payment opens soon", async () => {
+  it("offers only the allowed options; pay now explains the hold and how to pay (F1)", async () => {
     const onContinue = vi.fn();
     const { unmount } = renderWithQuery(<PaymentStep options={["pay_now", "pay_on_delivery"]} holdMinutes={45} selected={null} notice={null} onContinue={onContinue} />);
     expect(screen.getAllByRole("radio")).toHaveLength(2);
     expect(screen.getByText("We hold your items for 45 minutes after you order, while you pay.")).toBeVisible();
-    expect(screen.getByText(/Payment opens soon/)).toBeVisible();
+    expect(screen.getByText(/Pay the exact amount with M-Pesa, then send us the code from your M-Pesa message/)).toBeVisible();
+    expect(screen.queryByText(/Payment opens soon/)).not.toBeInTheDocument();
     unmount();
     renderWithQuery(<PaymentStep options={["pay_on_delivery"]} holdMinutes={45} selected={null} notice={null} onContinue={onContinue} />);
     expect(screen.getAllByRole("radio")).toHaveLength(1);
@@ -660,7 +661,7 @@ describe("OrderDetail", () => {
     const heading = await screen.findByRole("heading", { level: 1, name: "Thank you! Your order is placed" });
     await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getAllByText(order.reference).length).toBeGreaterThan(0);
-    expect(screen.getByText(/We’re holding your items until .* \(about 30 minutes left\)/)).toBeVisible();
+    expect(await screen.findByText(/Time left to pay: about 30 minutes \(until /)).toBeVisible(); // F1 pay panel
     expect(within(screen.getByRole("region", { name: "Order progress" })).getByText("Waiting for payment")).toBeVisible();
     const violations = await axeViolations(container);
     expect(violations, describeViolations(violations)).toEqual([]);
@@ -673,7 +674,7 @@ describe("OrderDetail", () => {
     // ?placed=1 on an order that is no longer live shows the plain title, not "Thank you".
     expect(await screen.findByRole("heading", { level: 1, name: `Order ${order.reference}` })).toBeVisible();
     expect(screen.queryByText(/We’re holding your items/)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Not paid in time").length).toBeGreaterThanOrEqual(2); // badge and history
+    expect(screen.getAllByText("Time to pay ended").length).toBeGreaterThanOrEqual(2); // badge and history
   });
 
   it("someone else's order, or an unknown reference, is not found", async () => {

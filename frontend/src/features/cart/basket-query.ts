@@ -36,7 +36,7 @@ export const BASKET_QUERY_KEY = ["basket"] as const;
 let readsOnTheWay = 0;
 const settledWaiters = new Set<() => void>();
 
-async function readBasket(): Promise<Basket> {
+export async function readBasket(): Promise<Basket> {
   const { getBasket } = await import("./basket-api"); // a slow download is not "on the network"
   await waitForSignIn();
   // Counted from here, with no await in between: a sign-in that starts after
