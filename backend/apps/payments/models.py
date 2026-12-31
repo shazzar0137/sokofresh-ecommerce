@@ -247,6 +247,8 @@ class PaymentRefusal(models.Model):
     )
 
     class Meta:
+        verbose_name = "refused code"
+        verbose_name_plural = "refused codes"
         ordering = ("checked_at", "first_at", "id")
         constraints = [
             models.UniqueConstraint(
