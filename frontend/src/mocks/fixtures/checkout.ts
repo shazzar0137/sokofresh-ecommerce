@@ -87,7 +87,17 @@ interface CustomerState {
   addresses: AddressState[];
   /** Idempotency key (lower case) → the request hash and the order it placed. */
   keys: Map<string, { hash: string; reference: string }>;
+  /** P-1 Idempotency keys (lower case, a separate set) → the order and cleaned code they recorded. */
+  paymentKeys: Map<string, { reference: string; code: string }>;
+  /** Times of this customer's P-1 requests in the last hour (10 per hour, PD-5). */
+  paymentRequests: number[];
 }
+
+/** Staff actions in Django admin (contract v0.5.0 outcomes table), for tests. */
+export type StaffDecision = "found" | "not_found" | "wrong_amount" | "refund_sent" | "cancel";
+
+/** Test values for the store's Pochi la Biashara setting (made up; never a real number). */
+export const MOCK_POCHI = { number: "0700000999", name: "SokoFresh Test Shop" } as const;
 
 function problem(status: number, code: Problem["code"], title: string, extra: Partial<Problem> = {}): MockResponse {
   const body: Problem = { type: "about:blank", title, status, detail: title, code, errors: [], ...extra };
@@ -127,11 +137,46 @@ export function createCheckoutMock(deps: CheckoutDeps) {
   /** Store setting `max_open_orders` (D-098/D-099; default 5, 1–20; not in store-settings). */
   let maxOpenOrders = 5;
   let now = (): Date => new Date();
+  /** The store's Pochi setting (superuser only on the real backend); null number = not set. */
+  let pochi: { number: string | null; name: string } = { ...MOCK_POCHI };
+  /** False: answer P-1 with 501, as the backend does before Phase 7 B1. */
+  let paymentsBuilt = true;
+  /** Every code ever recorded, rejected ones included: unique for good (plan §5). */
+  const usedCodes = new Set<string>();
+  /** Late codes per ended order (at most 3, PD-5). */
+  const lateCounts = new Map<string, number>();
+
+  const PAYMENT_ORDER: S["PaymentStatusEnum"][] = ["refund_due", "paid", "awaiting_verification", "late", "refunded", "rejected"];
+
+  /** Order-level payment status: the first of PAYMENT_ORDER any of its codes has (v0.5.0). */
+  function refreshPaymentStatus(order: S["Order"]) {
+    order.payment_status = PAYMENT_ORDER.find((status) => order.payments.some((p) => p.status === status)) ?? null;
+  }
+
+  function moveTo(order: S["Order"], status: S["OrderStatusEnum"]) {
+    order.status = status;
+    order.history.push({ status, changed_at: nairobiIso(now()) });
+  }
+
+  /** An overdue pay-now hold is expired first (D-098) before a code is looked at. */
+  function expireIfOverdue(order: S["Order"]) {
+    if (order.status === "awaiting_payment" && order.reserved_until !== null && new Date(order.reserved_until) <= now()) moveTo(order, "expired");
+  }
+
+  /** The order as the API shows it now: instructions only while awaiting_payment, before reserved_until, with a Pochi number set. */
+  function present(order: S["Order"]): S["Order"] {
+    const open = order.payment_timing === "pay_now" && order.status === "awaiting_payment" && order.reserved_until !== null && new Date(order.reserved_until) > now();
+    return {
+      ...order,
+      payments: [...order.payments],
+      payment_instructions: open && pochi.number ? { method: "pochi_la_biashara", pochi_number: pochi.number, pochi_name: pochi.name } : null,
+    };
+  }
 
   function customerState(key: string): CustomerState {
     let state = customers.get(key);
     if (!state) {
-      state = { addresses: [], keys: new Map() };
+      state = { addresses: [], keys: new Map(), paymentKeys: new Map(), paymentRequests: [] };
       customers.set(key, state);
     }
     return state;
@@ -303,6 +348,56 @@ export function createCheckoutMock(deps: CheckoutDeps) {
         found.order.status = status;
         found.order.history.push({ status, changed_at: nairobiIso(now()) });
       },
+      /** The store's Pochi setting; a null number means not set (instructions become null). */
+      setPochi(number: string | null, name: string = MOCK_POCHI.name) {
+        pochi = { number, name };
+      },
+      /** false: P-1 answers 501 not_implemented, as before Phase 7 B1. */
+      setPaymentsBuilt(built: boolean) {
+        paymentsBuilt = built;
+      },
+      /**
+       * A staff decision on the code being checked (newest awaiting_verification or
+       * late code), or on the order, as in the contract's outcomes table.
+       */
+      decidePayment(reference: string, decision: StaffDecision) {
+        const found = orders.get(reference.trim().toUpperCase());
+        if (!found) return;
+        const { order } = found;
+        const stamp = nairobiIso(now());
+        const checked = order.payments.find((p) => p.status === "awaiting_verification" || p.status === "late");
+        const ended = order.status === "expired" || order.status === "cancelled";
+        const alreadyPaid = order.payments.some((p) => p.status === "paid");
+        if (decision === "found" && checked) {
+          const late = checked.status === "late" || ended;
+          checked.status = late || alreadyPaid ? "refund_due" : "paid";
+          checked.decided_at = stamp;
+          if (checked.status === "paid") moveTo(order, "confirmed");
+        } else if (decision === "not_found" && checked) {
+          const wasLate = checked.status === "late";
+          checked.status = "rejected";
+          checked.decided_at = stamp;
+          if (!wasLate && !ended && order.payment_attempts_left !== null) {
+            order.payment_attempts_left = Math.max(0, order.payment_attempts_left - 1);
+            if (order.payment_attempts_left === 0) moveTo(order, "cancelled"); // the 3rd rejection cancels it (PD-9)
+            else {
+              order.reserved_until = nairobiIso(new Date(now().getTime() + deps.settings().payment_hold_minutes * 60_000));
+              moveTo(order, "awaiting_payment");
+            }
+          }
+        } else if (decision === "wrong_amount" && checked) {
+          checked.status = "refund_due";
+          checked.decided_at = stamp;
+          if (!ended) moveTo(order, "cancelled");
+        } else if (decision === "refund_sent") {
+          const due = order.payments.find((p) => p.status === "refund_due");
+          if (due) Object.assign(due, { status: "refunded", decided_at: stamp });
+        } else if (decision === "cancel" && !ended) {
+          for (const payment of order.payments) if (payment.status === "paid") Object.assign(payment, { status: "refund_due", decided_at: stamp });
+          moveTo(order, "cancelled");
+        }
+        refreshPaymentStatus(order);
+      },
     },
 
     listAddresses(sid: string): MockResponse {
@@ -446,7 +541,7 @@ export function createCheckoutMock(deps: CheckoutDeps) {
       const seen = state.keys.get(idempotencyKey.trim().toLowerCase());
       if (seen) {
         if (seen.hash !== hash) return problem(422, "idempotency_key_reused", "Idempotency-Key already used for another request");
-        return { status: 200, body: orders.get(seen.reference)!.order, headers: NO_STORE };
+        return { status: 200, body: present(orders.get(seen.reference)!.order), headers: NO_STORE };
       }
       if (deps.lines(sid).length === 0) return problem(400, "basket_empty", "Basket empty");
       const address = state.addresses.find((a) => a.id === request.address.toLowerCase());
@@ -519,7 +614,7 @@ export function createCheckoutMock(deps: CheckoutDeps) {
       deps.clearBasket(sid);
       orders.set(order.reference, { owner: key, order });
       state.keys.set(idempotencyKey.trim().toLowerCase(), { hash, reference: order.reference });
-      return { status: 201, body: order, headers: NO_STORE };
+      return { status: 201, body: present(order), headers: NO_STORE };
     },
 
     listOrders(sid: string, page: number, pageSize: number): MockResponse {
@@ -551,7 +646,53 @@ export function createCheckoutMock(deps: CheckoutDeps) {
       if (typeof key !== "string") return key;
       const found = orders.get(reference.trim().toUpperCase());
       if (!found || found.owner !== key) return problem(404, "not_found", "Not found.");
-      return { status: 200, body: found.order, headers: NO_STORE };
+      return { status: 200, body: present(found.order), headers: NO_STORE };
+    },
+
+    /**
+     * P-1, contract v0.5.0 ("Phase 7: contract v0.5.0"). Check order: 401 → (403 in
+     * the handler) → 429 → 400 key → 422 body → 404 → overdue hold expired → existing
+     * key: 200 / 422 reused → the 409s in their order → recorded (201).
+     */
+    submitPayment(sid: string, reference: string, idempotencyKey: string | null, body: unknown): MockResponse {
+      const key = signedIn(sid);
+      if (typeof key !== "string") return key;
+      if (!paymentsBuilt) return problem(501, "not_implemented", "Not implemented yet");
+      const state = customerState(key);
+      const hourAgo = now().getTime() - 3600_000;
+      state.paymentRequests = state.paymentRequests.filter((t) => t > hourAgo);
+      if (state.paymentRequests.length >= 10) return { ...problem(429, "rate_limited", "Too many requests"), headers: { "Content-Type": "application/problem+json", "Retry-After": "600" } };
+      state.paymentRequests.push(now().getTime());
+      if (!idempotencyKey || !UUID.test(idempotencyKey.trim())) return problem(400, "idempotency_key_invalid", "Idempotency-Key missing or invalid");
+      const raw = record(body)?.mpesa_code;
+      if (typeof raw !== "string" || raw.length < 1 || raw.length > 40) return fieldError("mpesa_code", "Enter the M-Pesa code.");
+      const code = raw.replace(/\s+/g, "").toUpperCase();
+      if (!/^[A-Z0-9]{10}$/.test(code)) return fieldError("mpesa_code", "Enter the 10 letters and digits of the M-Pesa code.");
+      const found = orders.get(reference.trim().toUpperCase());
+      if (!found || found.owner !== key) return problem(404, "not_found", "Not found.");
+      const { order } = found;
+      expireIfOverdue(order);
+      const lowerKey = idempotencyKey.trim().toLowerCase();
+      const seen = state.paymentKeys.get(lowerKey);
+      if (seen) {
+        if (seen.reference !== order.reference || seen.code !== code) return problem(422, "idempotency_key_reused", "Idempotency-Key already used for another request");
+        return { status: 200, body: present(order), headers: NO_STORE };
+      }
+      const ended = order.status === "expired" || order.status === "cancelled";
+      if (order.payment_timing === "pay_on_delivery") return problem(409, "payment_not_expected", "This order is paid on delivery");
+      if (order.payments.some((p) => p.status === "paid" || p.status === "refund_due" || p.status === "refunded")) return problem(409, "order_already_paid", "This order is already paid");
+      const pending = ended ? order.payments.some((p) => p.status === "late") : order.payments.some((p) => p.status === "awaiting_verification");
+      if (pending) return problem(409, "payment_pending", "A code for this order is being checked");
+      if (ended && (lateCounts.get(order.reference) ?? 0) >= 3) return problem(409, "payment_attempts_exhausted", "No more codes for this order");
+      if (usedCodes.has(code)) return problem(409, "mpesa_code_used", "This code was already used");
+      const late = ended || order.status !== "awaiting_payment";
+      order.payments.unshift({ mpesa_code: code, status: late ? "late" : "awaiting_verification", submitted_at: nairobiIso(now()), decided_at: null });
+      usedCodes.add(code);
+      if (late) lateCounts.set(order.reference, (lateCounts.get(order.reference) ?? 0) + 1);
+      else moveTo(order, "awaiting_verification"); // the hold stops expiring while staff check (P7-4)
+      refreshPaymentStatus(order);
+      state.paymentKeys.set(lowerKey, { reference: order.reference, code });
+      return { status: 201, body: present(order), headers: NO_STORE };
     },
   };
 }

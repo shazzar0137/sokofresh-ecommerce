@@ -179,7 +179,8 @@ async function shop(req, res, url) {
   const line = url.pathname.match(/^\/api\/v1\/basket\/lines\/([^/]+)$/)?.[1];
   const addressId = url.pathname.match(/^\/api\/v1\/addresses\/([^/]+)$/)?.[1];
   const reference = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)$/)?.[1];
-  const path = line ? "/api/v1/basket/lines/:id" : addressId ? "/api/v1/addresses/:id" : reference ? "/api/v1/orders/:reference" : url.pathname;
+  const paying = url.pathname.match(/^\/api\/v1\/orders\/([^/]+)\/payments$/)?.[1];
+  const path = line ? "/api/v1/basket/lines/:id" : addressId ? "/api/v1/addresses/:id" : reference ? "/api/v1/orders/:reference" : paying ? "/api/v1/orders/:reference/payments" : url.pathname;
   const route = `${req.method} ${path}`;
   switch (route) {
     // Checkout (contract v0.4.0, C-1…C-9)
@@ -196,6 +197,8 @@ async function shop(req, res, url) {
       return send(checkout.listOrders(sid, p.page, p.pageSize)), true;
     }
     case "GET /api/v1/orders/:reference": return send(checkout.getOrder(sid, decodeURIComponent(reference))), true;
+    // P-1 (contract v0.5.0)
+    case "POST /api/v1/orders/:reference/payments": return send(checkout.submitPayment(sid, decodeURIComponent(paying), req.headers["idempotency-key"] ?? null, body)), true;
     case "GET /api/v1/basket": return send(store.getBasket(sid)), true;
     case "POST /api/v1/basket/lines": return send(store.addLine(sid, body)), true;
     case "PATCH /api/v1/basket/lines/:id": return send(store.updateLine(sid, line, body)), true;
@@ -221,8 +224,26 @@ async function shop(req, res, url) {
   }
 }
 
+/**
+ * Test-only hook, never part of the API: plays a staff decision in Django admin
+ * (contract v0.5.0 outcomes) so browser tests can follow a payment. This stub only
+ * runs in browser tests.
+ */
+const DECISIONS = new Set(["found", "not_found", "wrong_amount", "refund_sent", "cancel"]);
+async function stubHooks(req, res, url) {
+  const ref = url.pathname.match(/^\/__stub\/orders\/([^/]+)\/decide$/)?.[1];
+  if (!ref || req.method !== "POST") return false;
+  const input = await readBody(req);
+  if (!DECISIONS.has(input?.decision)) return json(res, 400, { error: "unknown decision" }), true;
+  checkout.checkoutHooks.decidePayment(decodeURIComponent(ref), input.decision);
+  res.writeHead(204);
+  res.end();
+  return true;
+}
+
 createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://stub.local");
+  if (await stubHooks(req, res, url)) return;
   if (catalogue(req, res, url)) return;
   if (await shop(req, res, url)) return;
   const body = JSON.stringify({
