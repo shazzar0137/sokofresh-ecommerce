@@ -23,8 +23,9 @@ import { formatKESOrDash } from "@/utils/money";
 
 import { OrderStatusBadge } from "./order-status-badge";
 
-/** The pay panel downloads only for orders that need it (D-102; Coordinator, FG-3). */
+/** The pay panel's parts download only for orders that need them (D-102; Coordinator, FG-3). */
 const PayPanel = onDemand(() => import("./pay-panel").then((m) => m.PayPanel));
+const PayStatus = onDemand(() => import("./pay-status").then((m) => m.PayStatus));
 
 /**
  * One order: confirmation (just placed), detail and tracking. Shows only what
@@ -43,6 +44,8 @@ export function OrderDetail({
   const focused = useRef(false);
   const loaded = order.data !== undefined;
   const [now, setNow] = useState(() => Date.now());
+  // After the customer sends a code, the next payment state's heading takes focus.
+  const [codeSent, setCodeSent] = useState(false);
   const waiting = order.data?.status === "awaiting_payment";
   // The time left to pay is shown to the minute; a 15 s tick keeps it close.
   useEffect(() => {
@@ -135,7 +138,11 @@ export function OrderDetail({
       {pay && pay.kind !== "pay_on_delivery" && pay.kind !== "nothing_to_pay" ? (
         <LoadFailed>
           <Suspense fallback={<LoadingState label="Loading payment" rows={2} />}>
-            <PayPanel order={data} view={pay} now={now} />
+            {pay.kind === "waiting" || pay.kind === "ended" ? (
+              <PayPanel order={data} view={pay} now={now} onSent={() => setCodeSent(true)} />
+            ) : (
+              <PayStatus order={data} view={pay} now={now} focus={codeSent} />
+            )}
           </Suspense>
         </LoadFailed>
       ) : null}

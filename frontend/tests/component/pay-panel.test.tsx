@@ -45,6 +45,14 @@ function noForbiddenWords() {
   for (const words of NEVER) expect(pageText()).not.toMatch(words);
 }
 
+/** The code field opens from a button (its code downloads then, D-102 / D-108); it takes focus. */
+async function openCodeField(user: ReturnType<typeof userEvent.setup>, name: RegExp = /enter the M-Pesa code/) {
+  await user.click(await screen.findByRole("button", { name }));
+  const field = await screen.findByLabelText("M-Pesa code");
+  await waitFor(() => expect(field).toHaveFocus());
+  return field;
+}
+
 beforeEach(() => setCsrfCookie());
 afterEach(() => vi.restoreAllMocks());
 
@@ -59,9 +67,13 @@ describe("Pay panel: paying now", () => {
     expect(within(panel).getByText(order.reference)).toBeVisible();
     expect(within(panel).getByText(/Time left to pay: about 30 minutes \(until /)).toBeVisible();
     expect(within(panel).getByText("M-Pesa charges may apply.")).toBeVisible();
-    expect(within(panel).getByLabelText("M-Pesa code")).toHaveAccessibleDescription(/10 letters and numbers at the start of your M-Pesa message/);
+    expect(within(panel).getByRole("button", { name: "I’ve paid: enter the M-Pesa code" })).toBeVisible();
     noForbiddenWords();
-    const violations = await axeViolations(container);
+    let violations = await axeViolations(container);
+    expect(violations, describeViolations(violations)).toEqual([]);
+    const field = await openCodeField(userEvent.setup());
+    expect(field).toHaveAccessibleDescription(/10 letters and numbers at the start of your M-Pesa message/);
+    violations = await axeViolations(container);
     expect(violations, describeViolations(violations)).toEqual([]);
   });
 
@@ -84,7 +96,7 @@ describe("Pay panel: paying now", () => {
     let sent = 0;
     server.use(http.post("*/api/v1/orders/:reference/payments", () => void (sent += 1)));
     renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
-    const field = await screen.findByLabelText("M-Pesa code");
+    const field = await openCodeField(user);
     await user.type(field, "TEST123");
     await user.click(screen.getByRole("button", { name: "Send code" }));
     expect(screen.getByText("The M-Pesa code has 10 letters and numbers. Check your M-Pesa message.")).toBeVisible();
@@ -100,7 +112,7 @@ describe("Pay panel: paying now", () => {
       if (request.method === "POST" && request.url.endsWith("/payments")) seen.push({ key: request.headers.get("Idempotency-Key"), body: await request.clone().json() });
     });
     renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
-    await user.type(await screen.findByLabelText("M-Pesa code"), " test 1234 ab ");
+    await user.type(await openCodeField(user), " test 1234 ab ");
     await user.click(screen.getByRole("button", { name: "Send code" }));
     const heading = await screen.findByRole("heading", { name: "We’re checking your payment" });
     await waitFor(() => expect(heading).toHaveFocus());
@@ -123,7 +135,7 @@ describe("Pay panel: paying now", () => {
       }),
     );
     renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
-    await user.type(await screen.findByLabelText("M-Pesa code"), "TEST1234AB");
+    await user.type(await openCodeField(user), "TEST1234AB");
     await user.click(screen.getByRole("button", { name: "Send code" }));
     expect(await screen.findByText("We’re checking your code", {}, { timeout: 8000 })).toBeVisible();
     expect(screen.getByText(/Sending the same code again is safe/)).toBeVisible();
@@ -140,7 +152,7 @@ describe("Pay panel: paying now", () => {
     sendThroughMock(order.reference, "TEST0000A1");
     hooks().decidePayment(order.reference, "not_found");
     renderWithQuery(<OrderDetail reference={order.reference} justPlaced={false} />);
-    expect(await screen.findByText("We couldn’t find that payment")).toBeVisible();
+    expect(await screen.findByText(/^We couldn’t find that payment\. Check the code in your M-Pesa message and send it again\./)).toBeVisible();
     expect(screen.getByText(/You can send 2 more codes\./)).toBeVisible();
     expect(screen.getByRole("region", { name: "Pay with M-Pesa" })).toBeVisible();
   });
@@ -151,7 +163,7 @@ describe("Pay panel: paying now", () => {
     sendThroughMock(other.reference, "TEST0000B2");
     const user = userEvent.setup();
     renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
-    await user.type(await screen.findByLabelText("M-Pesa code"), "TEST0000B2");
+    await user.type(await openCodeField(user), "TEST0000B2");
     await user.click(screen.getByRole("button", { name: "Send code" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("That code has already been used. Check the code in your M-Pesa message. If you think this is wrong, please contact us.");
     expect(pageText()).not.toContain(other.reference); // never says whose order
@@ -169,6 +181,7 @@ describe("Pay panel: paying now", () => {
     expect(await screen.findByRole("heading", { name: "Payment details aren’t available right now" })).toBeVisible();
     expect(screen.queryByText(MOCK_POCHI.number)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("M-Pesa code")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /enter the M-Pesa code/ })).not.toBeInTheDocument();
   });
 });
 
@@ -210,9 +223,8 @@ describe("Pay panel: after paying, refunds and ended orders", () => {
     const user = userEvent.setup();
     renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
     expect(await screen.findByRole("heading", { name: "The time to pay has ended" })).toBeVisible();
-    expect(screen.getByText(/Already paid\? Send us the code from your M-Pesa message and we’ll check it\./)).toBeVisible();
     expect(screen.queryByText(/Thank you/)).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText("M-Pesa code"), "TEST0000G7");
+    await user.type(await openCodeField(user, /Already paid\? Enter the M-Pesa code/), "TEST0000G7");
     await user.click(screen.getByRole("button", { name: "Send code" }));
     expect(await screen.findByRole("heading", { name: "We’re checking your code" })).toBeVisible();
     expect(screen.getByText("This order has ended, so it won’t be delivered. If your money reached us, we’ll send it back.")).toBeVisible();
