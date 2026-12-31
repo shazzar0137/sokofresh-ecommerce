@@ -6,11 +6,20 @@
  * counts time with it. Second precision is enough for "minutes left".
  */
 let offsetMs = 0;
+let known = false;
 
 /** Records the difference from a response's `Date` header; a missing or unreadable header changes nothing. */
 export function noteServerDate(header: string | null, receivedAt: number = Date.now()): void {
   const server = header ? Date.parse(header) : NaN;
-  if (Number.isFinite(server)) offsetMs = server - receivedAt;
+  if (Number.isFinite(server)) {
+    offsetMs = server - receivedAt;
+    known = true;
+  }
+}
+
+/** Whether a server answer has given its time yet; until then nothing is decided from a clock. */
+export function serverTimeKnown(): boolean {
+  return known;
 }
 
 /** Now, by the server's clock (the phone's clock if no answer has been seen yet). */

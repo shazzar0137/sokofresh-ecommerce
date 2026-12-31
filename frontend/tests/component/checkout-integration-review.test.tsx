@@ -291,7 +291,10 @@ describe("Words that match what the shop can do", () => {
       http.get("*/api/v1/orders/:reference", async () => {
         const order = mockCheckout().checkout.getOrder(SID, placed.reference).body as object;
         // As the server answers after the end: still awaiting payment until its next check, no payment details.
-        return HttpResponse.json({ ...order, reserved_until: new Date(Date.now() - 60_000).toISOString(), payment_instructions: null });
+        return HttpResponse.json(
+          { ...order, reserved_until: new Date(Date.now() - 60_000).toISOString(), payment_instructions: null },
+          { headers: { Date: new Date().toUTCString() } }, // the server's time, as every real answer carries
+        );
       }),
     );
     renderWithQuery(<OrderDetail reference={placed.reference} justPlaced />);

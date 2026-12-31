@@ -43,7 +43,7 @@ export type PaymentView =
 const PAID_STATUSES = new Set<Order["status"]>(["confirmed", "preparing", "out_for_delivery", "delivered"]);
 const ENDED_STATUSES = new Set<Order["status"]>(["expired", "cancelled"]);
 
-export function paymentView(order: Order, now: number): PaymentView | null {
+export function paymentView(order: Order, now: number, { serverTimeKnown = true }: { serverTimeKnown?: boolean } = {}): PaymentView | null {
   const has = (status: Order["payments"][number]["status"]) => order.payments.some((p) => p.status === status);
   const lastRejected = order.payments[0]?.status === "rejected";
 
@@ -69,7 +69,7 @@ export function paymentView(order: Order, now: number): PaymentView | null {
       const pay = order.payment_instructions;
       if (!pay) {
         const ends = order.reserved_until ? Date.parse(order.reserved_until) : NaN;
-        if (Number.isFinite(ends) && ends <= now) return { kind: "ended", reason: "time", canSendCode: true, lastRejected };
+        if (serverTimeKnown && Number.isFinite(ends) && ends <= now) return { kind: "ended", reason: "time", canSendCode: true, lastRejected };
         return { kind: "details_unavailable", until: order.reserved_until };
       }
       return {

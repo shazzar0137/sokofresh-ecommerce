@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { focusManager } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -217,6 +218,38 @@ describe("Pay panel: paying now", () => {
       expect(within(panel).getByText(MOCK_POCHI.number)).toBeVisible();
       expect(within(panel).getByText(/Time left to pay: about 30 minutes \(until /)).toBeVisible();
       expect(screen.queryByText(/time to pay has ended/i)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a refresh that fails keeps the payment details on screen and says so (a weak network after leaving for M-Pesa)", async () => {
+    const order = placeOrder("pay_now");
+    renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
+    expect(await screen.findByText(MOCK_POCHI.number)).toBeVisible();
+    server.use(http.get("*/api/v1/orders/:reference", () => HttpResponse.json({ type: "about:blank", title: "Unavailable", status: 503, code: "service_unavailable" }, { status: 503, headers: { "Content-Type": "application/problem+json" } })));
+    focusManager.setFocused(false);
+    focusManager.setFocused(true); // back from the M-Pesa app: the page asks again, and the answer fails
+    // Two automatic retries first (about 3 s), then the notice.
+    expect(await screen.findByText(/We couldn’t refresh this order/, {}, { timeout: 8_000 })).toBeVisible();
+    expect(screen.getByText(MOCK_POCHI.number)).toBeVisible();
+    focusManager.setFocused(undefined);
+  }, 15_000);
+
+  it("a slow phone clock (one hour behind): the time left still follows the server", async () => {
+    const order = placeOrder("pay_now");
+    const serverTime = Date.now();
+    hooks().setClock(() => new Date(serverTime));
+    server.use(
+      http.get("*/api/v1/orders/:reference", ({ params }) =>
+        HttpResponse.json(mockCheckout().checkout.getOrder(SID, String(params.reference)).body as object, { headers: { Date: new Date(serverTime).toUTCString() } }),
+      ),
+    );
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["Date"] });
+    try {
+      vi.setSystemTime(serverTime - 60 * 60_000);
+      renderWithQuery(<OrderDetail reference={order.reference} justPlaced />);
+      expect(await screen.findByText(/Time left to pay: about 30 minutes \(until /)).toBeVisible();
     } finally {
       vi.useRealTimers();
     }

@@ -19,7 +19,7 @@ import {
 } from "@/features/checkout/checkout-format";
 import { useOrder } from "@/features/checkout/checkout-queries";
 import { paymentView } from "@/features/payments/payment-view";
-import { serverNow } from "@/features/payments/server-clock";
+import { serverNow, serverTimeKnown } from "@/features/payments/server-clock";
 import { formatKESOrDash } from "@/utils/money";
 
 import { OrderStatusBadge } from "./order-status-badge";
@@ -74,7 +74,10 @@ export function OrderDetail({
 
   if (order.isPending)
     return <LoadingState label="Loading your order" rows={3} />;
-  if (order.isError) {
+  // A failed background refresh keeps the order (and its payment details) on screen: only a first
+  // load that fails, or a 404, replaces the page.
+  const refreshFailed = order.isError && order.data !== undefined && !(order.error instanceof ApiError && order.error.status === 404);
+  if (order.isError && !refreshFailed) {
     if (order.error instanceof ApiError && order.error.status === 404) {
       return (
         <EmptyState
@@ -103,7 +106,7 @@ export function OrderDetail({
   }
 
   const data = order.data;
-  const pay = paymentView(data, now);
+  const pay = paymentView(data, now, { serverTimeKnown: serverTimeKnown() });
   // After a send, each new payment state's heading takes focus (so it is read out) until the check ends.
   const settledFocus = () => {
     if (pay?.kind === "paid" || pay?.kind === "refund_due" || pay?.kind === "refunded") setCodeSent(false);
@@ -134,6 +137,14 @@ export function OrderDetail({
             Order number{" "}
             <strong className="tabular-nums">{data.reference}</strong>. Keep it
             in case you need to contact us.
+          </p>
+        ) : null}
+        {refreshFailed ? (
+          <p role="status" className="text-small text-ink">
+            We couldn’t refresh this order, so it may be out of date.{" "}
+            <button type="button" className="font-semibold text-brand underline underline-offset-2" onClick={() => void order.refetch()}>
+              Try again
+            </button>
           </p>
         ) : null}
         {/* Polite live region: a status change found by a background refresh is announced. */}

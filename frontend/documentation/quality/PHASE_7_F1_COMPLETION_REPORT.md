@@ -85,6 +85,28 @@ No Critical or High finding is open.
 - **KI-054:** F1 follow-ups (sign-out clearing in-memory attempts; device-clock skew; time warning; session → order → panel chain; smaller copy and announcement points).
 - **Contact details** for "please contact us" are not in the app yet (owner to supply a number or WhatsApp link).
 
-## 7. Report to the Coordinator
+## 7. Follow-up after acceptance (2026-12-31)
+
+The Coordinator accepted F1 at `e1e5a88` and ruled:
+- KI-053 stays open and D-072 is unchanged.
+- The code field stays behind the button.
+- "Please contact us" gets its contact from Store settings in contract v0.6.0, so nothing is hard-coded.
+- The pay screen must follow the server's clock before Pay now is switched on.
+
+Work done:
+- **Merged `main`:** PR #27 (npm audit fix) was merged in at `a5c85e1`, with no rebase.
+- **Follows the server's clock (KI-054):**
+  - The difference between the phone and the server comes from the `Date` header of the order answer.
+  - While the server gives the payment details, they stay on screen, whatever the phone's clock says.
+  - The time left is counted on the server's clock.
+  - After the end, the page asks the server again every 15 s.
+  - "Time ended" is shown only once the server's time is known and the server gives no details.
+  - A failed background refresh keeps the order and the payment details on screen, with "We couldn't refresh this order… Try again". Before this, it replaced the whole page.
+- **New tests:** phone clock one hour fast; phone clock one hour slow; server time not yet known; a failed refresh; the server-clock unit tests. The fast-clock, not-yet-known and failed-refresh tests failed on the old code.
+- **Independent review** (code reviewer): no Critical or High.
+  - The Medium finding (a failed refresh hid the details) and Low 2 (the phone's clock without a server time) are fixed.
+  - Low 3 (a phone clock changed while the page stays open) and Low 5 (the checkout's just-placed link uses the phone's clock) are recorded in KI-054.
+
+## 8. Report to the Coordinator
 
 See the block in the final chat message; it is identical to this report's summary.

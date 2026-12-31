@@ -64,6 +64,10 @@ describe("paymentView: pay now", () => {
     expect(view).toMatchObject({ kind: "waiting", pochiNumber: expect.any(String) });
   });
 
+  it("no details and the end passed, but the server's time is not known yet: never 'time ended' from the phone's clock", () => {
+    expect(paymentView(order({ reserved_until: EARLIER, payment_instructions: null }), NOW, { serverTimeKnown: false })).toEqual({ kind: "details_unavailable", until: EARLIER });
+  });
+
   it("the time ran out but the server has not expired it yet: time ended, a late code may be sent", () => {
     expect(paymentView(order({ reserved_until: EARLIER, payment_instructions: null }), NOW)).toEqual({ kind: "ended", reason: "time", canSendCode: true, lastRejected: false });
   });
