@@ -2,6 +2,12 @@
 
 _Updated 2026-12-16 (Phase 5 closed; Phase 6 started). `main` = `5487b34`. Phase 6 itinerary: `docs/PHASE_6_ITINERARY_PROPOSAL.md` (owner answers Q-1…Q-6 next)._
 
+## Phase 7 F1 (2026-12-31)
+- [ ] Owner: merge the F1 PR (`feature/phase-7-payment-screen`, "Create a merge commit") after CI is green.
+- [ ] Frontend, after B1 merges: run the pay journey against the real backend (P-1 is 501 until then).
+- [ ] Owner: a contact number or WhatsApp link for "please contact us" (KI-054).
+- [ ] Coordinator/owner: decide on hoisting the API client into first load (KI-053; amends D-072).
+
 ## Owner decisions and actions
 - [x] Go-ahead for Phase 3 (Foundations) (2026-11-26).
 - [x] Claude GitHub App installed; branch pushed; CI green (2026-11-27).

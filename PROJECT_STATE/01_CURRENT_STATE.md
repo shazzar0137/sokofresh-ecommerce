@@ -1,5 +1,6 @@
 # 01 Current State
 
+> **2026-12-31 (verified on `feature/phase-7-payment-screen`, F1, not merged):** the order page has the M-Pesa pay screen (Pochi details, copy buttons, time left, code field behind a button, every payment state) on contract v0.5.0, against mocks only: the real P-1 is 501 until B1. Every page ≤ 170 kB (pay-now order page 167.1 kB). Vitest 1000, Playwright 266 passed.
 > **2026-12-25 (verified on `feature/phase-7-page-sizes`, F0, not merged):** every page is at or under 170 kB first-view JavaScript (sign-in 165.2, checkout 166.2 with a saved address and 169.8 with a new one) and CI enforces it on every page, including signed-in checkout. The checkout map opens on a tap; later steps download on demand. KI-049 fixed. Vitest 942, Playwright 254 passed. Payments still not built.
 > **2026-12-25 (verified, `main` = `3dba83f`):** Phase 6 is complete and closed: PR #20, #21 and #22 merged, CI green, local acceptance passed. The map works on the owner's machine with a Google demo key; a standard key with billing is needed before go-live. Payments, riders, order messages and account deletion are **not built**; they are planned in `docs/PHASE_7_PLAN.md`. Not deployable.
 
